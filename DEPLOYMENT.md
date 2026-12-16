@@ -2,14 +2,14 @@
 
 This application consists of two main parts that need to be deployed:
 
-1. **The Backend (PartyKit)**: Handles WebRTC signaling for multiplayer and chat.
-2. **The Frontend (Vite/React)**: The 3D game client.
+1. **PartyKit** handles WebRTC signaling. Peers exchange game state, chat and voice directly.
+2. **Vite and React** build the static 3D game client.
 
 ## Step 1: Deploy the PartyKit Backend
 
 The backend is powered by [PartyKit](https://docs.partykit.io/), which runs on Cloudflare Workers.
 
-1. Open your terminal in the project root (`z:\repos\friendslop-app`).
+1. Open a terminal at the project root and run `npm ci` with Node 24.
 2. Run the deployment command:
    ```bash
    npx partykit deploy
@@ -36,9 +36,9 @@ Because the frontend is a static Vite application, you can deploy it to any stat
 
 ### General Settings for Any Host
 
-- **Build Command**: `npm run build`
-- **Output Directory**: `dist`
-- **Node Version**: 18.x or higher
+- Run `npm run validate` and `npm run build` with Node 24.
+- Publish the contents of `dist/`.
+- For GitHub Pages, set the repository variable `VITE_PARTYKIT_HOST` to the hostname without a scheme. The [deployment workflow](.github/workflows/deploy.yml) builds with `--base=/friendslop-app/` on pushes to main.
 
 ### Option A: Deploying to Vercel (Recommended)
 

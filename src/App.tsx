@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef } from "react";
 import { Game } from "@/components/Game/Game";
 import { GameSyncProvider } from "./sync/GameSyncProvider";
 import { audioManager } from "./audio/AudioManager";
@@ -24,17 +24,6 @@ function App() {
 
     setStarted(true);
   };
-
-  // Hotkey: B = test sound
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "b" && document.activeElement?.tagName !== "INPUT") {
-        audioManager.playTestSound();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   return (
     <div className={css.root} onClick={!started ? handleStart : undefined}>

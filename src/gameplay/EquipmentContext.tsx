@@ -9,6 +9,7 @@ interface EquipmentContextType {
   registerBody: (id: number, body: RapierRigidBody | null) => void;
   registerVisual: (id: number, visual: THREE.Object3D | null) => void;
   heldPose: React.RefObject<HeldPose>;
+  worldActions: React.RefObject<Map<string, () => void>>;
   entityGameData: React.RefObject<Map<number, EntitySnapshot["gameData"]>>;
   ownerIds: React.RefObject<Map<number, number>>;
   bodyRefs: React.MutableRefObject<(RapierRigidBody | null)[]>;
@@ -41,6 +42,7 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
   const ownerIds = useRef(new Map<number, number>());
   const heldEntityRef = useRef(-1);
   const heldPose = useRef(new HeldPose());
+  const worldActions = useRef(new Map<string, () => void>());
   const ownedEntityIds = useRef<Set<number>>(new Set());
   const ownerVersions = useRef<Map<number, number>>(new Map());
   const grabCandidateRef = useRef(-1);
@@ -82,6 +84,7 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
         visualRefs,
         heldEntityRef,
         heldPose,
+        worldActions,
         ownedEntityIds,
         ownerVersions,
         grabCandidateRef,

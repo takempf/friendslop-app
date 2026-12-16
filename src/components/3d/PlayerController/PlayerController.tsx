@@ -90,6 +90,7 @@ export function PlayerController({
     if (!ref.current) return;
 
     if (!active) {
+      sprintToggleRef.current = false;
       const v = ref.current.linvel();
       ref.current.setLinvel({ x: 0, y: v.y, z: 0 }, true);
       return;
@@ -104,12 +105,9 @@ export function PlayerController({
       (crouchTarget - crouchRef.current) * Math.min(delta * 10, 1);
 
     // Sprint toggle handling (e.g. left stick click)
-    if (input.justPressed("sprint")) {
-      if (sprintToggleRef.current) {
-        sprintToggleRef.current = false;
-      } else if (isMoving) {
-        sprintToggleRef.current = true;
-      }
+    for (const { action, down } of input.transitions) {
+      if (action === "sprint" && down && isMoving)
+        sprintToggleRef.current = !sprintToggleRef.current;
     }
 
     // Reset sprint toggle if player stops moving or crouches
@@ -143,10 +141,6 @@ export function PlayerController({
     );
 
     const currentVelocity = ref.current.linvel();
-    ref.current.setLinvel(
-      { x: moveVel.x, y: currentVelocity.y, z: moveVel.z },
-      true,
-    );
 
     const pos = ref.current.translation();
     if (pos.y < -8) {
@@ -191,19 +185,19 @@ export function PlayerController({
       lastGroundPos.current[1] = pos.z;
     }
 
-    if (input.justPressed("jump") && isGrounded) {
-      ref.current.setLinvel(
-        { x: currentVelocity.x, y: JUMP_VELOCITY, z: currentVelocity.z },
-        true,
-      );
-    } else if (input.justReleased("jump")) {
-      // Early release - cut upward velocity for a short hop
-      const vy = ref.current.linvel().y;
-      if (vy > 0) {
-        const v = ref.current.linvel();
-        ref.current.setLinvel({ x: v.x, y: vy * JUMP_CUT_MULT, z: v.z }, true);
+    // A quick press and release in one sample still makes a short hop.
+    let vertical = currentVelocity.y;
+    let canJump = isGrounded;
+    for (const { action, down } of input.transitions) {
+      if (action !== "jump") continue;
+      if (down && canJump) {
+        vertical = JUMP_VELOCITY;
+        canJump = false;
+      } else if (!down && vertical > 0) {
+        vertical *= JUMP_CUT_MULT;
       }
     }
+    ref.current.setLinvel({ x: moveVel.x, y: vertical, z: moveVel.z }, true);
 
     // --- Sync & audio ---
     const now = performance.now();

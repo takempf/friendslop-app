@@ -1,6 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["party/index.ts"],
-  "project": ["src/**/*.{ts,tsx}", "party/**/*.ts"],
-  "ignoreDependencies": ["tailwindcss"]
+  "project": ["src/**/*.{ts,tsx,css}", "party/**/*.ts"],
+  "ignoreDependencies": [
+    "tailwindcss",
+    "@emnapi/core",
+    "@emnapi/runtime",
+    "@emnapi/wasi-threads"
+  ]
 }

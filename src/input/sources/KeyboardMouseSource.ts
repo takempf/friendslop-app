@@ -1,5 +1,5 @@
-import type { InputSource } from "../InputSource";
-import type { InputFrame } from "../actions";
+import type { InputEvents, InputSource } from "../InputSource";
+import { BUTTON_ACTIONS, type InputFrame } from "../actions";
 import { DEFAULT_KEYBOARD_BINDINGS, type KeyBindings } from "../bindings";
 import { isTextInputActive, subscribeToTextInput } from "../textInputMode";
 
@@ -36,7 +36,24 @@ export class KeyboardMouseSource implements InputSource {
     }
   }
 
-  public connect(): () => void {
+  public connect(events?: InputEvents): () => void {
+    const change = (code: string, down: boolean, time: number): void => {
+      if (this.heldKeys.has(code) === down) return;
+      if (down) this.heldKeys.add(code);
+      else this.heldKeys.delete(code);
+      for (const action of BUTTON_ACTIONS) {
+        const codes = this.bindings.buttons[action];
+        if (!codes.includes(code)) continue;
+        // Releasing one alias while another is held leaves the action down.
+        if (codes.some((key) => key !== code && this.heldKeys.has(key)))
+          continue;
+        events?.button(action, down, time);
+      }
+    };
+    const cancel = (): void => {
+      this.reset();
+      events?.cancel();
+    };
     const isBoundKey = (code: string): boolean => {
       if (this.bindings.forward.includes(code)) return true;
       if (this.bindings.backward.includes(code)) return true;
@@ -49,8 +66,14 @@ export class KeyboardMouseSource implements InputSource {
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (isTextInputActive()) return;
+      if (
+        events &&
+        !events.isGameplayActive() &&
+        !this.bindings.buttons.menu.includes(event.code)
+      )
+        return;
       if (isBoundKey(event.code)) {
-        this.heldKeys.add(event.code);
+        if (!event.repeat) change(event.code, true, event.timeStamp);
         // Prevent default for gameplay keys like Space or Arrow keys
         if (event.code === "Space") {
           event.preventDefault();
@@ -60,15 +83,12 @@ export class KeyboardMouseSource implements InputSource {
 
     const handleKeyUp = (event: KeyboardEvent): void => {
       if (isTextInputActive()) return;
-      this.heldKeys.delete(event.code);
+      change(event.code, false, event.timeStamp);
     };
 
     const handlePointerLockChange = (): void => {
-      if (typeof document !== "undefined" && document.pointerLockElement) {
-        this.isFirstMoveAfterLock = true;
-      }
-      this.heldKeys.delete("Mouse0");
-      this.heldKeys.delete("Mouse2");
+      if (!document.pointerLockElement) return cancel();
+      this.isFirstMoveAfterLock = true;
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
     };
@@ -98,22 +118,23 @@ export class KeyboardMouseSource implements InputSource {
 
     const handleMouseDown = (event: MouseEvent): void => {
       if (document.pointerLockElement && !isTextInputActive())
-        this.heldKeys.add(`Mouse${event.button}`);
+        change(`Mouse${event.button}`, true, event.timeStamp);
     };
     const handleMouseUp = (event: MouseEvent): void => {
-      this.heldKeys.delete(`Mouse${event.button}`);
+      change(`Mouse${event.button}`, false, event.timeStamp);
     };
-    const handleBlur = (): void => this.reset();
+    const handleVisibility = (): void => {
+      if (document.hidden) cancel();
+    };
     const unsubTextInput = subscribeToTextInput((active) => {
-      if (active) {
-        this.reset();
-      }
+      if (active) cancel();
     });
 
     if (typeof window !== "undefined") {
       window.addEventListener("mousedown", handleMouseDown);
       window.addEventListener("mouseup", handleMouseUp);
-      window.addEventListener("blur", handleBlur);
+      window.addEventListener("blur", cancel);
+      document.addEventListener("visibilitychange", handleVisibility);
       window.addEventListener("keydown", handleKeyDown);
       window.addEventListener("keyup", handleKeyUp);
       document.addEventListener("pointerlockchange", handlePointerLockChange);
@@ -125,7 +146,8 @@ export class KeyboardMouseSource implements InputSource {
       if (typeof window !== "undefined") {
         window.removeEventListener("mousedown", handleMouseDown);
         window.removeEventListener("mouseup", handleMouseUp);
-        window.removeEventListener("blur", handleBlur);
+        window.removeEventListener("blur", cancel);
+        document.removeEventListener("visibilitychange", handleVisibility);
         window.removeEventListener("keydown", handleKeyDown);
         window.removeEventListener("keyup", handleKeyUp);
         document.removeEventListener(
@@ -158,10 +180,9 @@ export class KeyboardMouseSource implements InputSource {
     frame.moveX += moveX;
     frame.moveY += moveY;
 
-    for (const [action, keys] of Object.entries(this.bindings.buttons)) {
-      const buttonAction = action as keyof typeof frame.buttons;
-      if (keys.some((k) => this.heldKeys.has(k))) {
-        frame.buttons[buttonAction] = true;
+    for (const action of BUTTON_ACTIONS) {
+      if (this.bindings.buttons[action].some((k) => this.heldKeys.has(k))) {
+        frame.buttons[action] = true;
       }
     }
 

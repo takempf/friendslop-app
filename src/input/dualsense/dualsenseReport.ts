@@ -45,7 +45,7 @@ const LAYOUTS: Record<DualSenseReportType, ReportLayout> = {
  * Standard-mapping button indices, so a parsed report can be sampled by the
  * same code that samples a Gamepad API pad.
  */
-export const PAD_BUTTON = {
+const PAD_BUTTON = {
   cross: 0,
   circle: 1,
   square: 2,

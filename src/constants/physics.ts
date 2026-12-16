@@ -1,12 +1,11 @@
 import { interactionGroups } from "@react-three/rapier";
 
 export const GRAVITY = -9.81; // m/s²
-export const GRAVITY_VEC3 = [0, GRAVITY, 0] as const;
 
-export const GROUP_ENVIRONMENT = 0;
-export const GROUP_PLAYER = 1;
-export const GROUP_BALL = 2;
-export const GROUP_REMOTE_PLAYER = 3;
+const GROUP_ENVIRONMENT = 0;
+const GROUP_PLAYER = 1;
+const GROUP_BALL = 2;
+const GROUP_REMOTE_PLAYER = 3;
 
 /** Local dynamic player collides with environment, balls, and remote players */
 export const PLAYER_COLLISION_GROUPS = interactionGroups(

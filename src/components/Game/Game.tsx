@@ -6,7 +6,7 @@ import { DiscWristIndicator } from "@/games/discGolf/DiscWristIndicator";
 import { DiscGolfCourse } from "@/games/discGolf/DiscGolfCourse";
 import { DiscGolfHUD } from "@/games/discGolf/DiscGolfScores";
 import { useRef, useState, useEffect, useCallback, type JSX } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Stats } from "@react-three/drei";
 import { Perf } from "r3f-perf";
 import { Physics } from "@react-three/rapier";
@@ -24,6 +24,7 @@ import { ChatOverlay } from "@/components/ChatOverlay/ChatOverlay";
 import { Reticle } from "@/components/HUD/Reticle/Reticle";
 import { TargetingManager } from "@/targeting/TargetingManager";
 import { usePointerLock } from "@/hooks/usePointerLock";
+import { GRAVITY } from "@/constants/physics";
 import { CRT_TARGET_HEIGHT } from "@/constants/render";
 import { gameConfig, subscribeToConfig } from "@/config";
 import { useActiveDevice, inputManager } from "@/input/useInput";
@@ -33,6 +34,15 @@ import css from "./Game.module.css";
 type UiMode = "playing" | "chat" | "menu";
 
 const IDLE_CURSOR_TIMEOUT_MS = 3000;
+
+/** Sample once before look, locomotion and targeting, even in menu mode. */
+function InputTicker({ onMenu }: { onMenu: () => void }): null {
+  useFrame((_, delta) => {
+    inputManager.update(delta);
+    if (inputManager.justPressed("menu")) onMenu();
+  }, -1.1);
+  return null;
+}
 
 function PostProcessingWrapper(): JSX.Element {
   const scanlines = gameConfig.renderHeight / 6;
@@ -72,13 +82,15 @@ export function Game(): JSX.Element {
   const [, tick] = useState(0);
 
   const switchMode = useCallback((newMode: UiMode): void => {
+    inputManager.setGameplayActive(newMode === "playing");
     modeRef.current = newMode;
     setMode(newMode);
   }, []);
 
   useEffect(() => {
-    modeRef.current = mode;
-  }, [mode]);
+    inputManager.setGameplayActive(modeRef.current === "playing");
+    return inputManager.connect();
+  }, []);
 
   useEffect(() => {
     return subscribeToConfig(() => tick((n) => n + 1));
@@ -176,31 +188,20 @@ export function Game(): JSX.Element {
     };
   }, [mode, switchMode]);
 
-  // Gamepad / Action-based menu toggle (e.g. Start button)
-  useEffect(() => {
-    let raf: number;
-    const checkMenuAction = (): void => {
-      if (inputManager.justPressed("menu")) {
-        if (modeRef.current === "playing") {
-          switchMode("menu");
-          if (document.pointerLockElement) {
-            document.exitPointerLock();
-          }
-        } else if (modeRef.current === "menu") {
-          switchMode("playing");
-          if (
-            inputManager.getActiveDevice() === "keyboard" &&
-            gameContainerRef.current
-          ) {
-            setPointerLockOnElement(gameContainerRef.current);
-          }
-        }
+  const handleMenuAction = (): void => {
+    if (modeRef.current === "playing") {
+      switchMode("menu");
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (modeRef.current === "menu") {
+      switchMode("playing");
+      if (
+        inputManager.getActiveDevice() === "keyboard" &&
+        gameContainerRef.current
+      ) {
+        setPointerLockOnElement(gameContainerRef.current);
       }
-      raf = requestAnimationFrame(checkMenuAction);
-    };
-    raf = requestAnimationFrame(checkMenuAction);
-    return (): void => cancelAnimationFrame(raf);
-  }, [setPointerLockOnElement, switchMode]);
+    }
+  };
 
   const handleContainerClick = (): void => {
     if (
@@ -251,13 +252,14 @@ export function Game(): JSX.Element {
         id="game-container"
         ref={gameContainerRef}
       >
+        <InputTicker onMenu={handleMenuAction} />
         <RenderResolution />
         <PartlyCloudySky />
         <EquipmentProvider>
           <FiringRangeProvider>
             <BasketballRules>
               <Physics
-                gravity={[0, -9.81, 0]}
+                gravity={[0, GRAVITY, 0]}
                 updatePriority={PHYSICS_PRIORITY}
               >
                 <TargetingManager />

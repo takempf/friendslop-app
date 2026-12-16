@@ -1,4 +1,4 @@
-import type { InputSource } from "../InputSource";
+import type { InputEvents, InputSource } from "../InputSource";
 import type { InputFrame } from "../actions";
 import { isTextInputActive } from "../textInputMode";
 import {
@@ -186,10 +186,11 @@ export class DualSenseHidSource implements InputSource {
     this.stateListeners.forEach((l) => l(state));
   }
 
-  public connect(): () => void {
+  public connect(events?: InputEvents): () => void {
     const hid = this.getHid();
     if (!hid) return () => {};
 
+    let disposed = false;
     const handleConnect = async (event: HIDDeviceEvent): Promise<void> => {
       if (
         !this.activeDevice &&
@@ -203,6 +204,7 @@ export class DualSenseHidSource implements InputSource {
     const handleDisconnect = (event: HIDDeviceEvent): void => {
       if (this.activeDevice === event.device) {
         this.detachDevice();
+        events?.cancel();
       }
     };
 
@@ -220,6 +222,7 @@ export class DualSenseHidSource implements InputSource {
     hid
       .getDevices()
       .then(async (devices) => {
+        if (disposed) return;
         const dualsense = devices.find((d) =>
           isDualSenseDevice(d.vendorId, d.productId),
         );
@@ -230,6 +233,7 @@ export class DualSenseHidSource implements InputSource {
       .catch(() => {});
 
     return (): void => {
+      disposed = true;
       hid.removeEventListener("connect", handleConnect);
       hid.removeEventListener("disconnect", handleDisconnect);
       this.detachDevice();

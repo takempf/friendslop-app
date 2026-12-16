@@ -13,8 +13,6 @@ export const TARGET_KINDS = {
   resetButton: "resetButton",
 } as const;
 
-export type TargetKind = (typeof TARGET_KINDS)[keyof typeof TARGET_KINDS];
-
 /** One thing the player could be aiming at, this frame. */
 export interface TargetCandidate {
   /** Stable identity across frames — required for hysteresis. e.g. "ball:3", "hoop", "button:reset". */

@@ -2,7 +2,7 @@ import { MathUtils } from "three";
 import type { WristAngles } from "./wristInput";
 import { WRIST_BANK_LIMIT, WRIST_NOSE_LIMIT } from "./wristInput";
 
-export interface WristIndicatorSnapshot {
+interface WristIndicatorSnapshot {
   bank: number;
   nose: number;
   x: number;

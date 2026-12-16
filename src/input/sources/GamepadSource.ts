@@ -1,4 +1,4 @@
-import type { InputSource } from "../InputSource";
+import type { InputEvents, InputSource } from "../InputSource";
 import type { InputFrame } from "../actions";
 import { DEFAULT_GAMEPAD_BINDINGS, type GamepadBindings } from "../bindings";
 import { PadSampler, type PadSnapshot } from "../padSampling";
@@ -78,9 +78,10 @@ export class GamepadSource implements InputSource {
       options.getIsHidClaimActive ?? ((): boolean => false);
   }
 
-  public connect(): () => void {
+  public connect(events?: InputEvents): () => void {
     const handleDisconnect = (): void => {
       this.reset();
+      events?.cancel();
     };
 
     if (typeof window !== "undefined") {

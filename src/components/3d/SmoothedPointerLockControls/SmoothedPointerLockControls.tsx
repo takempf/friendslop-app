@@ -29,17 +29,11 @@ export function SmoothedPointerLockControls({
   // Track previous lean to detect changes even when look input is still
   const prevLean = useRef(0);
 
-  // Process unified look input EXACTLY once per rendering frame at priority -1.
-  // This ensures camera rotation is updated before PlayerController (priority 0)
-  // calculates movement and held item positions, eliminating 1-frame jitter.
-  useFrame((_, delta): void => {
-    // 1. Update and merge input for this frame
-    input.update(delta);
+  // InputTicker has already sampled all sources. Apply look before locomotion.
+  useFrame((): void => {
     const frame = input.getFrame();
     if (captureLook?.(frame)) return;
 
-    // The manual-aim cursor rides the same look delta, so it advances here —
-    // once the frame is merged, before targeting reads it at priority 0.
     updateAimCursor(aimCursor, frame);
 
     const leanAngle = leanRef?.current ?? 0;

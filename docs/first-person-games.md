@@ -40,9 +40,17 @@ Reference: [Perfect Dark firing range](https://perfectdark.retropixel.net/pd/ci/
 
 `PlayerController` handles locomotion, grounding, jumping, crouching and camera placement. `EquipmentController` handles pickup/drop, charging, aiming and launching. `EquipmentBehavior` injects hold poses and either continuous tool use or charge/release throwing, plus the target kind. Tool use receives the existing assisted/manual aim ray; guns never enter the throw-charge lifecycle. `games/FirstPersonPlayer.tsx` composes the basketball, disc and gun behaviors; game rules are absent from the shared controller. Basketball keeps its dribble/gather animation and grounded two/three-point calculation in its own module.
 
-`WorldAction` registers world interactions with the existing reticle ranking and occlusion system. `WorldSign` supplies local canvas signs. Equipment pickup targeting works for every registered body. Additional games can register their own target providers and actions. The firing range registers shooting targets and permits its terminal actions while holding a gun. A selected world action consumes E / X before the equipment controller can drop the item. Gun magazine and reserve state travel with shared equipment; a fresh trial resupplies the selected gun.
+`WorldAction` registers world interactions with the existing reticle ranking and occlusion system. `WorldSign` supplies local canvas signs. Equipment pickup targeting works for every registered body. Additional games can register their own target providers and actions. The firing range registers shooting targets and permits its terminal actions while holding a gun. The equipment controller routes an E / X press to the selected world action before considering pickup or drop. Gun magazine and reserve state travel with shared equipment; a fresh trial resupplies the selected gun.
 
-Frame ordering is explicit: input/look (-1), locomotion (-0.8), targeting (-0.6), world actions (-0.4), equipment (-0.2), replication (-0.15), physics (-0.1), then held-item presentation and ordinary frame subscribers (0). Held items render from their camera-authored pose after Rapier interpolation, and replicate that same pose. Release/drop transfers the visible transform back to physics before dynamic motion begins. Disc lift, drag, fade and basket crossing checks use Rapier's fixed-step callbacks.
+### Input and frame order
+
+The game root owns the device connection. `InputTicker` samples once per rendered frame at priority -1.1. Look follows at -1, locomotion at -0.8, targeting at -0.6, world actions and equipment at -0.2, replication at -0.15, physics at -0.1, then held presentation at 0.
+
+Keyboard and mouse changes keep their dispatch order. Gamepad buttons are polled and simultaneous changes follow `BUTTON_ACTIONS` order, with interaction first. Use `input.transitions` to process each change before the next update. A short tap can produce both edges while `pressed()` is false. A gamepad tap entirely between polls is unobservable.
+
+Opening menus or chat, losing focus or pointer lock, hiding the document and disconnecting a controller cancel pending actions. A cancelled charge cannot launch the item. The queue holds up to 128 changes between samples. Overflow cancels the gesture. Use **Audio → Test audio** to check output without triggering gameplay.
+
+Held items render from their camera-authored pose after Rapier interpolation, and replicate that same pose. Release/drop transfers the visible transform back to physics before dynamic motion begins. Disc lift, drag, fade and basket crossing checks use Rapier's fixed-step callbacks.
 
 ## Multiplayer contract
 

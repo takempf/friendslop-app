@@ -4,8 +4,8 @@
 export const DUALSENSE_GYRO_MODES = ["aiming", "always", "disabled"] as const;
 export type DualSenseGyroMode = (typeof DUALSENSE_GYRO_MODES)[number];
 
-export const CRT_MASK_STYLES = ["aperture", "slot"] as const;
-export type CrtMaskStyle = (typeof CRT_MASK_STYLES)[number];
+const CRT_MASK_STYLES = ["aperture", "slot"] as const;
+type CrtMaskStyle = (typeof CRT_MASK_STYLES)[number];
 
 type GameConfig = {
   crtEnabled: boolean;

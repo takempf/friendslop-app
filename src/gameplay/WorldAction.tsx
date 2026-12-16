@@ -2,10 +2,7 @@ import { useEffect, useMemo } from "react";
 import { Vector3 } from "three";
 import { targetingSystem } from "@/targeting/TargetingSystem";
 import type { TargetProvider } from "@/targeting/types";
-import { useFrame } from "@react-three/fiber";
-import { useInput } from "@/input/useInput";
 import { useEquipment } from "./EquipmentContext";
-import { aimState } from "@/targeting/aimState";
 
 /** A world interaction uses the same reticle ranking, range and occlusion as pickups. */
 export function WorldAction({
@@ -19,8 +16,7 @@ export function WorldAction({
   onInteract: () => void;
   allowWhileHolding?: boolean;
 }) {
-  const input = useInput();
-  const { heldEntityRef } = useEquipment();
+  const { heldEntityRef, worldActions } = useEquipment();
   const [x, y, z] = position;
   const provider = useMemo<TargetProvider>(() => {
     const point = new Vector3(x, y, z);
@@ -34,13 +30,15 @@ export function WorldAction({
     };
   }, [id, x, y, z, allowWhileHolding]);
   useEffect(() => targetingSystem.registerProvider(provider), [provider]);
-  useFrame(() => {
-    if (
-      (allowWhileHolding || heldEntityRef.current === -1) &&
-      aimState.targetId === id &&
-      input.justPressed("interact")
-    )
-      onInteract();
-  }, -0.4);
+  // The equipment controller resolves each interaction in input order.
+  useEffect(() => {
+    const actions = worldActions.current;
+    actions.set(id, () => {
+      if (allowWhileHolding || heldEntityRef.current === -1) onInteract();
+    });
+    return () => {
+      actions.delete(id);
+    };
+  }, [worldActions, id, onInteract, allowWhileHolding, heldEntityRef]);
   return null;
 }

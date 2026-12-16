@@ -1,9 +1,10 @@
+// Polled buttons have no sub-frame order. Resolve possession before item actions.
 export const BUTTON_ACTIONS = [
-  "fire",
-  "reload",
-  "secondary",
-  "jump",
   "interact",
+  "secondary",
+  "reload",
+  "fire",
+  "jump",
   "chargeThrow",
   "aim",
   "sprint",
@@ -12,6 +13,13 @@ export const BUTTON_ACTIONS = [
 ] as const;
 
 export type ButtonAction = (typeof BUTTON_ACTIONS)[number];
+
+/** One logical change. Times are in milliseconds on the local input clock. */
+export interface ButtonTransition {
+  readonly action: ButtonAction;
+  readonly down: boolean;
+  readonly time: number;
+}
 
 export interface InputFrame {
   /** -1..1, analog magnitude preserved. Vector length clamped to 1 by the manager. */
@@ -25,14 +33,16 @@ export interface InputFrame {
 
 export type ActiveDevice = "keyboard" | "gamepad";
 
-/**
- * A zeroed frame. The manager allocates one per source per tick, so this is the
- * single place that has to learn about a new action.
- */
+/** Frames are reused by the manager. */
 export function createEmptyFrame(): InputFrame {
   const buttons = {} as Record<ButtonAction, boolean>;
   for (const action of BUTTON_ACTIONS) {
     buttons[action] = false;
   }
   return { moveX: 0, moveY: 0, lookYaw: 0, lookPitch: 0, buttons };
+}
+
+export function clearFrame(frame: InputFrame): void {
+  frame.moveX = frame.moveY = frame.lookYaw = frame.lookPitch = 0;
+  for (const action of BUTTON_ACTIONS) frame.buttons[action] = false;
 }

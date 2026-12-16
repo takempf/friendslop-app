@@ -33,20 +33,8 @@ export const inputManager: InputManager = new InputManager([
   dualSenseHidSource,
 ]);
 
-let isConnected = false;
-function ensureInputConnected(): () => void {
-  if (typeof window === "undefined" || isConnected) {
-    return () => {};
-  }
-  isConnected = true;
-  return inputManager.connect();
-}
-
+/** The game root owns the single connection, including Strict Mode teardown. */
 export function useInput(): InputManager {
-  useEffect(() => {
-    return ensureInputConnected();
-  }, []);
-
   return inputManager;
 }
 
@@ -56,7 +44,6 @@ export function useActiveDevice(): ActiveDevice {
   );
 
   useEffect(() => {
-    ensureInputConnected();
     return inputManager.subscribeActiveDevice((newDevice: ActiveDevice) => {
       setDevice(newDevice);
     });

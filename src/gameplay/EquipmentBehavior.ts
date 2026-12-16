@@ -3,7 +3,7 @@ import type { Camera, Quaternion, Vector3 } from "three";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { EquipmentKind } from "./equipment";
 
-export interface HoldContext {
+interface HoldContext {
   camera: Camera;
   delta: number;
   moving: boolean;
@@ -13,7 +13,7 @@ export interface HoldContext {
   bodyY: number;
   relativeRotation: Quaternion;
 }
-export interface ReleaseContext {
+interface ReleaseContext {
   camera: Camera;
   id: number;
   body: RapierRigidBody;
@@ -21,7 +21,7 @@ export interface ReleaseContext {
   chargeRatio: number;
   groundPosition: [number, number];
 }
-export interface UseContext {
+interface UseContext {
   camera: Camera;
   id: number;
   direction: Vector3;

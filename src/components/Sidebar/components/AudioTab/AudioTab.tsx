@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 import { audioManager } from "@/audio/AudioManager";
+import { Button } from "@/components/ui/Button/Button";
 import { Switch } from "@/components/ui/Switch/Switch";
 import {
   Progress,
@@ -132,7 +133,17 @@ export function AudioTab({
 
       {/* Audio devices */}
       <div className={styles.section}>
-        <h3 className={styles.sectionLabel}>Audio Devices (Press B to test)</h3>
+        <div className={styles.toggleRow}>
+          <h3 className={styles.sectionLabel}>Audio Devices</h3>
+          <Button
+            type="button"
+            size="sm"
+            disabled={masterMuted}
+            onClick={() => audioManager.playTestSound()}
+          >
+            Test audio
+          </Button>
+        </div>
         <div>
           <label className={styles.label}>Microphone</label>
           <Select

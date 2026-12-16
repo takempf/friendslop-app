@@ -4,7 +4,11 @@ export default class YWebrtcSignalingServer implements PartyServer {
   topics = new Map<string, Set<PartyConnection>>();
   subscribedTopics = new WeakMap<PartyConnection, Set<string>>();
 
-  constructor(readonly party: Party) {}
+  readonly party: Party;
+
+  constructor(party: Party) {
+    this.party = party;
+  }
 
   onConnect(conn: PartyConnection) {
     this.subscribedTopics.set(conn, new Set());

@@ -43,6 +43,7 @@ export function EquipmentController({
     visualRefs,
     heldEntityRef,
     heldPose,
+    worldActions,
     ownedEntityIds,
     ownerVersions,
     ownerIds,
@@ -53,6 +54,7 @@ export function EquipmentController({
     entityGameData,
   } = useEquipment();
   const charge = useRef(0);
+  const chargingId = useRef(-1);
   const releasedVisual = useRef(-1);
   useAfterPhysicsStep(() => {
     releasedVisual.current = -1;
@@ -66,15 +68,18 @@ export function EquipmentController({
   }, []);
   useFrame(({ camera, size }, delta) => {
     if (!active) {
+      chargingId.current = -1;
       charge.current = 0;
       if (meter.current) meter.current.style.display = "none";
       return;
     }
     const frame = input.getFrame();
-    if (
-      input.justPressed("interact") &&
-      aimState.targetKind !== "world-action"
-    ) {
+    const interact = () => {
+      if (aimState.targetKind === "world-action") {
+        if (aimState.targetId) worldActions.current.get(aimState.targetId)?.();
+        return;
+      }
+      chargingId.current = -1;
       const held = bodyRefs.current[heldEntityRef.current];
       if (held) {
         const id = heldEntityRef.current;
@@ -117,27 +122,35 @@ export function EquipmentController({
           charge.current = 0;
         } else if (buttonCandidateRef.current) broadcastReset();
       }
-    }
-    const id = heldEntityRef.current;
-    const body = bodyRefs.current[id];
-    const behavior = EQUIPMENT[id] ? behaviors[EQUIPMENT[id].kind] : undefined;
-    const charging = Boolean(
-      body && !behavior?.use && input.pressed("chargeThrow"),
-    );
-    if (charging)
-      charge.current = Math.min(
-        MAX_CHARGE_TIME,
-        charge.current + Math.min(delta, 0.05),
-      );
-    if (body && behavior) {
-      // Evaluate the current camera pose once, including on the release frame.
+    };
+
+    // Handle discrete actions in arrival order. Advance a held item's time
+    // once even if several commands target it in this render frame.
+    let advanced = -1;
+    const updateHeld = (
+      command?: "fire" | "reload" | "secondary" | "throw",
+    ) => {
+      const id = heldEntityRef.current;
+      const body = bodyRefs.current[id];
+      if (!body) return;
+      const behavior = behaviors[EQUIPMENT[id].kind];
+      const releasing = command === "throw";
+      const charging = id === chargingId.current;
+      const elapsed = advanced === id ? 0 : delta;
+      advanced = id;
+      if (charging && !releasing)
+        charge.current = Math.min(
+          MAX_CHARGE_TIME,
+          charge.current + Math.min(elapsed, 0.05),
+        );
+      // Evaluate the current camera pose on the release frame too.
       behavior.hold(
         {
           camera,
-          delta,
+          delta: elapsed,
           moving: Math.hypot(frame.moveX, frame.moveY) > 0.1,
           moveX: frame.moveX,
-          charging: charging || input.justReleased("chargeThrow"),
+          charging,
           chargeSeconds: charge.current,
           bodyY: camera.position.y - 0.83,
           relativeRotation: relativeRotation.current,
@@ -146,7 +159,7 @@ export function EquipmentController({
         rotation,
       );
       heldPose.current.set(id, position, rotation);
-      if (behavior.use || input.justReleased("chargeThrow")) {
+      if (behavior.use || releasing) {
         resolveEquipmentAim(
           camera,
           size.width / (size.height || 1),
@@ -166,12 +179,14 @@ export function EquipmentController({
           camera,
           id,
           direction: forward,
-          delta,
-          firing: input.pressed("fire") || input.pressed("chargeThrow"),
-          firePressed:
-            input.justPressed("fire") || input.justPressed("chargeThrow"),
-          reloadPressed: input.justPressed("reload"),
-          secondaryPressed: input.justPressed("secondary"),
+          delta: elapsed,
+          firing:
+            command === "fire" ||
+            (!command &&
+              (input.pressed("fire") || input.pressed("chargeThrow"))),
+          firePressed: command === "fire",
+          reloadPressed: command === "reload",
+          secondaryPressed: command === "secondary",
           release(velocity) {
             heldPose.current.release(id, body);
             releasedVisual.current = id;
@@ -184,7 +199,7 @@ export function EquipmentController({
             lastThrowRef.current = { idx: id, time: performance.now() };
           },
         });
-      } else if (input.justReleased("chargeThrow")) {
+      } else if (releasing) {
         const settings = behavior.throwSettings();
         const speed =
           settings.minThrowSpeed +
@@ -224,7 +239,40 @@ export function EquipmentController({
         body.setNextKinematicTranslation(position);
         body.setNextKinematicRotation(rotation);
       }
-    } else charge.current = 0;
+    };
+
+    for (const { action, down } of input.transitions) {
+      if (action === "interact" && down) {
+        interact();
+        continue;
+      }
+      const id = heldEntityRef.current;
+      if (id < 0) continue;
+      if (behaviors[EQUIPMENT[id].kind].use) {
+        if (!down) continue;
+        // The default gamepad trigger is bound to both actions.
+        if (action === "chargeThrow" && !input.pressed("fire"))
+          updateHeld("fire");
+        if (action === "fire" || action === "reload" || action === "secondary")
+          updateHeld(action);
+      } else if (action === "chargeThrow") {
+        if (down) {
+          chargingId.current = id;
+          charge.current = 0;
+        } else if (chargingId.current === id) {
+          updateHeld("throw");
+          chargingId.current = -1;
+        }
+      }
+    }
+    if (
+      !input.pressed("chargeThrow") ||
+      heldEntityRef.current !== chargingId.current
+    ) {
+      chargingId.current = -1;
+      charge.current = 0;
+    }
+    if (heldEntityRef.current !== advanced) updateHeld();
     if (meter.current && fill.current) {
       const ratio = charge.current / MAX_CHARGE_TIME;
       meter.current.style.display = ratio > 0 ? "flex" : "none";
