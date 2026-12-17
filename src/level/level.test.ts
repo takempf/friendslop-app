@@ -1,5 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { Matrix4, Vector3 } from "three";
+import { Box3, Matrix4, RectAreaLight, Vector3 } from "three";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import { createTrial, targetAt, inFiringBay } from "@/games/firingRange/trials";
 import {
@@ -20,6 +20,7 @@ import {
   RESET_BUTTON_POS,
 } from "@/constants/basketball";
 import { courtHeight } from "./court";
+import { createPanelLights } from "./panelLights";
 import { gates } from "./fixtures";
 import { plates } from "./plates";
 import { batchRoom } from "./geometry";
@@ -285,6 +286,50 @@ it("keeps glass on the sidelines with slim clips every two metres", () => {
   expect(ray([6, 1.8, -21], [16, 1.8, -21])?.timeOfImpact).toBeCloseTo(7.95);
 });
 
+it("aligns downward area lights with the faces of each bank of ceiling panels", () => {
+  const { group, update } = createPanelLights();
+  expect(group.children).toHaveLength(6);
+  for (const room of rooms) {
+    expect(room.diffusers).toHaveLength(
+      { court: 4, atrium: 2, range: 12 }[room.zone],
+    );
+    for (const {
+      center: [x, y, z],
+      size: [w, , d],
+    } of room.diffusers) {
+      update(z);
+      const light = group.children.find(
+        (l) => l.position.x === x && l.position.z === z,
+      );
+      if (!(light instanceof RectAreaLight))
+        throw Error("No area light at fixture");
+      expect(light.intensity).toBeGreaterThan(0);
+      expect(
+        new Vector3(0, 0, -1).applyQuaternion(light.quaternion).y,
+      ).toBeCloseTo(-1);
+      const faces = new Box3();
+      for (const piece of room.pieces) {
+        if (piece.finish !== "cool" || !("center" in piece)) continue;
+        const [u, v, s] = piece.center,
+          [a, b, c] = piece.size;
+        if (
+          Math.abs(v - y) > 0.1 ||
+          Math.abs(u - x) > w / 2 ||
+          Math.abs(s - z) > d / 2
+        )
+          continue;
+        faces.expandByPoint(new Vector3(u - a / 2, v - b / 2, s - c / 2));
+        faces.expandByPoint(new Vector3(u + a / 2, v - b / 2, s + c / 2));
+      }
+      expect(
+        faces.getCenter(new Vector3()).distanceTo(light.position),
+      ).toBeCloseTo(0);
+      expect(faces.max.x - faces.min.x).toBeCloseTo(light.width);
+      expect(faces.max.z - faces.min.z).toBeCloseTo(light.height);
+    }
+  }
+});
+
 it("keeps the concrete ceiling and all four light banks solid", () => {
   const { x, z } = COURT;
   expect(ray([x, 1, z], [x, 13, z])?.timeOfImpact).toBeCloseTo(courtHeight - 1);
@@ -393,20 +438,34 @@ it("places the valley below the summit and the forest outside the shell", () => 
   }
   expect(below).toBeGreaterThan(0);
   expect(peaks).toBeGreaterThan(0);
-  expect(view.forest.count).toBeGreaterThan(0);
+  // Smooth shared normals and a triangle budget that includes all instances.
+  const normals = view.terrain.attributes.normal;
+  let minUp = 1;
+  for (let i = 0; i < normals.count; i++)
+    minUp = Math.min(minUp, normals.getY(i));
+  expect(minUp).toBeGreaterThan(0);
+  expect(view.terrain.index!.count).toBeGreaterThan(position.count * 5);
+  const triangles = view.forest.reduce(
+    (n, trees) => n + (trees.count * trees.geometry.index!.count) / 3,
+    view.terrain.index!.count / 3,
+  );
+  expect(triangles).toBeLessThan(110000);
+  expect(view.forest.length).toBeLessThanOrEqual(9);
+  expect(view.forest.length).toBeGreaterThanOrEqual(7);
   const transform = new Matrix4();
-  for (let i = 0; i < view.forest.count; i++) {
-    view.forest.getMatrixAt(i, transform);
-    const [x, , z] = transform.elements.slice(12);
-    if (
-      rooms.some(
-        ({ floor: { center, size } }) =>
-          Math.abs(x - center[0]) < size[0] / 2 &&
-          Math.abs(z - center[2]) < size[2] / 2,
+  for (const trees of view.forest)
+    for (let i = 0; i < trees.count; i++) {
+      trees.getMatrixAt(i, transform);
+      const [x, , z] = transform.elements.slice(12);
+      if (
+        rooms.some(
+          ({ floor: { center, size } }) =>
+            Math.abs(x - center[0]) < size[0] / 2 &&
+            Math.abs(z - center[2]) < size[2] / 2,
+        )
       )
-    )
-      throw Error("Tree intersects building");
-  }
+        throw Error("Tree intersects building");
+    }
   view.dispose();
 });
 it("repeats the same solar orbit and fog for late joins while preserving indoor fill at night", () => {
@@ -425,4 +484,22 @@ it("repeats the same solar orbit and fog for late joins while preserving indoor 
   late.update((3 * DAY_MS) / 4 + 53 * DAY_MS);
   expect(late.sun.equals(sky.sun)).toBe(true);
   expect(late.uniforms.horizon.value.equals(sky.fog.color)).toBe(true);
+});
+
+it("tracks the illuminated moon at night and repeats moon and wind together", () => {
+  const sky = new Daylight();
+  const night = 0.75 * DAY_MS;
+  sky.update(night);
+  const moon = sky.moon.clone();
+  const phase = sky.uniforms.skyTime.value.y;
+  expect(moon.length()).toBeCloseTo(1);
+  expect(moon.dot(sky.sun)).toBeLessThan(-0.9);
+  expect(sky.lightDirection.equals(moon)).toBe(true);
+  const intensity = sky.intensity;
+  sky.update(night + 6 * DAY_MS);
+  expect(sky.moon.dot(sky.sun)).toBeGreaterThan(0.9);
+  expect(sky.intensity).toBeLessThan(intensity);
+  sky.update(night + 12 * DAY_MS);
+  expect(sky.moon.distanceTo(moon)).toBeCloseTo(0);
+  expect(sky.uniforms.skyTime.value.y).toBe(phase);
 });

@@ -1,6 +1,14 @@
 import { useState, useEffect, useRef, type JSX } from "react";
-import { useFrame } from "@react-three/fiber";
-import { BackSide, DirectionalLight, HemisphereLight, Object3D } from "three";
+import { useFrame, useLoader } from "@react-three/fiber";
+import {
+  BackSide,
+  DirectionalLight,
+  HemisphereLight,
+  Object3D,
+  TextureLoader,
+} from "three";
+import moonUrl from "@/level/sky/moon.webp";
+import { Stars } from "@/level/sky/Stars";
 import { Daylight } from "@/level/Daylight";
 import { skyFragment, skyVertex } from "@/level/skyShader";
 import { VolumetricClouds } from "@/components/3d/VolumetricClouds/VolumetricClouds";
@@ -8,6 +16,11 @@ import { gameConfig, subscribeToConfig } from "@/config";
 
 export function PartlyCloudySky(): JSX.Element {
   const [sky] = useState(() => new Daylight());
+  const moonSurface = useLoader(TextureLoader, moonUrl);
+  const [uniforms] = useState(() => ({
+    ...sky.uniforms,
+    moonSurface: { value: moonSurface },
+  }));
   const [target] = useState(() => {
     const center = new Object3D();
     center.position.set(0, 0, -10);
@@ -44,12 +57,13 @@ export function PartlyCloudySky(): JSX.Element {
         <boxGeometry />
         <shaderMaterial
           side={BackSide}
-          uniforms={sky.uniforms}
+          uniforms={uniforms}
           vertexShader={skyVertex}
           fragmentShader={skyFragment}
           depthWrite={false}
         />
       </mesh>
+      <Stars sky={sky} />
       <hemisphereLight ref={fill} groundColor="#c3c6d0" />
       <primitive object={target} />
       <directionalLight
@@ -72,8 +86,6 @@ export function PartlyCloudySky(): JSX.Element {
       {gameConfig.showClouds && (
         <VolumetricClouds
           sky={sky}
-          coverage={0.5}
-          density={1.0}
           resolutionScale={gameConfig.cloudResolution}
           marchSteps={gameConfig.cloudSteps}
           lightSteps={gameConfig.cloudLightSteps}

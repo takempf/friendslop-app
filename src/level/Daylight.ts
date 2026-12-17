@@ -1,78 +1,92 @@
-import { Color, Fog, MathUtils, Vector3 } from "three";
+import { Color, Fog, MathUtils, Vector2, Vector3 } from "three";
 
 export const DAY_MS = 16 * 60 * 1000;
-
-const nightHaze = new Color("#526783"),
+const cycle = 12 * DAY_MS;
+const tau = Math.PI * 2;
+const { smoothstep } = MathUtils;
+const east = new Vector3(0.8, 0, 0.6);
+const meridian = new Vector3(-0.36, 0.8, 0.48);
+const lunarMeridian = new Vector3(-0.42, Math.sqrt(0.51), 0.56);
+const nightHaze = new Color("#384b6c"),
   dayHaze = new Color("#c7e2ed"),
-  duskHaze = new Color("#ffb178");
-const nightBlue = new Color("#0b1230"),
-  dayBlue = new Color("#1968cf"),
-  duskBlue = new Color("#464887");
+  duskHaze = new Color("#f09275");
 const afternoon = new Color("#fff5e6"),
-  sunset = new Color("#ff8043"),
-  moon = new Color("#a5beff");
+  sunset = new Color("#ff803d"),
+  moonlight = new Color("#a5beff");
 const skyLight = new Color("#d6e8ff"),
-  eveningLight = new Color("#ffd1b4");
+  eveningLight = new Color("#ffc299");
 
-/** Single source for the sky, cloud scattering, fog and scene lights.
- * Wall time gives late joiners the same orbit without any motion packets. */
+/** A shared game clock drives the atmosphere, luminaires and cloud motion.
+ * Keep GPU time small even after a long session. */
 export class Daylight {
   readonly sun = new Vector3();
+  readonly moon = new Vector3();
   readonly lightDirection = new Vector3();
   readonly lightColor = new Color();
   readonly cloudLight = new Color();
   readonly cloudAmbient = new Color();
   readonly ambientColor = new Color();
-  readonly fog = new Fog(0, 32, 155);
+  readonly fog = new Fog(0, 26, 415);
   readonly uniforms = {
     sun: { value: this.sun },
+    moon: { value: this.moon },
     horizon: { value: this.fog.color },
-    zenith: { value: new Color() },
     sunlight: { value: new Color() },
+    // A vector keeps the same reference when R3F copies uniform descriptors.
+    skyTime: { value: new Vector2() },
   };
   intensity = 0;
   ambient = 0;
 
   update(epochMs: number) {
-    const angle = ((epochMs % DAY_MS) * 2 * Math.PI) / DAY_MS;
+    const angle = ((epochMs % DAY_MS) * tau) / DAY_MS;
+    const phase = (epochMs % cycle) / cycle;
+    this.uniforms.skyTime.value.set(angle, phase);
     this.sun
-      .set(
-        Math.cos(angle),
-        0.83 * Math.sin(angle) + 0.18,
-        -0.52 * Math.sin(angle),
-      )
-      .normalize();
+      .copy(east)
+      .multiplyScalar(Math.cos(angle))
+      .addScaledVector(meridian, Math.sin(angle));
+    const lunar = angle + Math.PI - tau * phase;
+    this.moon
+      .copy(east)
+      .multiplyScalar(Math.cos(lunar))
+      .addScaledVector(lunarMeridian, Math.sin(lunar));
     const elevation = this.sun.y;
-    const day = MathUtils.smoothstep(elevation, -0.22, 0.3);
-    const dusk = 1 - MathUtils.smoothstep(Math.abs(elevation + 0.035), 0, 0.27);
-    const direct = MathUtils.smoothstep(elevation, 0, 0.44);
-    const moonlight = MathUtils.smoothstep(-elevation, 0, 0.4);
+    const day = smoothstep(elevation, -0.18, 0.24);
+    const twilight = 1 - smoothstep(Math.abs(elevation + 0.035), 0, 0.26);
+    const direct = smoothstep(elevation, 0, 0.4);
+    const litFraction = (1 - this.sun.dot(this.moon)) * 0.5;
+    const silver = smoothstep(this.moon.y, 0, 0.32) * litFraction * (1 - day);
     this.fog.color
       .copy(nightHaze)
       .lerp(dayHaze, day)
-      .lerp(duskHaze, dusk * 0.88);
-    this.uniforms.zenith.value
-      .copy(nightBlue)
-      .lerp(dayBlue, day)
-      .lerp(duskBlue, dusk * 0.57);
-    this.uniforms.sunlight.value.copy(sunset).lerp(afternoon, direct);
+      .lerp(duskHaze, twilight * 0.78);
+    this.uniforms.sunlight.value
+      .copy(sunset)
+      .lerp(afternoon, smoothstep(elevation, 0.005, 0.31));
 
-    // A single shadow map follows the brighter body. Change over at zero intensity.
-    this.lightDirection.copy(this.sun).multiplyScalar(elevation >= 0 ? 1 : -1);
-    this.lightColor.copy(elevation >= 0 ? this.uniforms.sunlight.value : moon);
-    this.intensity = direct * 2.45 + moonlight * 0.29;
+    // One shadow map follows the dominant source. The solar and lunar
+    // orbits have different inclinations and meet once per twelve days.
+    if (elevation > 0) this.lightDirection.copy(this.sun);
+    else if (this.moon.y > 0) this.lightDirection.copy(this.moon);
+    else this.lightDirection.set(0, 1, 0);
+    this.lightColor.copy(
+      elevation > 0 ? this.uniforms.sunlight.value : moonlight,
+    );
+    this.intensity =
+      direct * 2.4 + silver * 0.34 * (1 - smoothstep(elevation, -0.11, 0));
     this.ambientColor
-      .copy(moon)
+      .copy(moonlight)
       .lerp(skyLight, day)
-      .lerp(eveningLight, dusk * 0.55);
-    this.ambient = 0.89 + day * 1.08;
+      .lerp(eveningLight, twilight * 0.43);
+    this.ambient = 0.46 + silver * 0.19 + day * 1.22;
     this.cloudLight
-      .copy(moon)
-      .lerp(
-        this.uniforms.sunlight.value,
-        MathUtils.smoothstep(elevation, -0.2, 0),
-      )
-      .multiplyScalar(1.7 * direct + 0.105 * moonlight + dusk * 0.55);
-    this.cloudAmbient.copy(this.fog.color).multiplyScalar(0.18 + day * 0.25);
+      .copy(this.uniforms.sunlight.value)
+      .multiplyScalar(1.65 * direct + twilight * 0.88);
+    this.cloudLight.lerp(
+      moonlight,
+      silver * 0.15 * (1 - smoothstep(elevation, -0.22, -0.12)),
+    );
+    this.cloudAmbient.copy(this.fog.color).multiplyScalar(0.17 + day * 0.28);
   }
 }

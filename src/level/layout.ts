@@ -47,6 +47,7 @@ export type Piece = { finish: Finish } & (
 // fixtures get physics. Trim, glass clips and slats share those bodies.
 export class Room {
   pieces: Piece[] = [];
+  diffusers: Box[] = [];
   colliders: (Box & { restitution: number; plate?: Plate })[] = [];
   readonly zone: Zone;
   readonly floor: Box;

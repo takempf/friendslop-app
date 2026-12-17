@@ -20,7 +20,7 @@ Everyone arrives in the glass atrium. Turn left and follow the vermilion stripe 
 
 Look for four round white plates with a split orange diamond between the shooting lanes. Hit one with a hard throw, a shot or a nearby blast to break its ceramic face. The mount stays in place and a fresh face appears after 12 seconds. Only the six suspended bullseyes count toward range scores.
 
-A full day lasts 16 real minutes. The sun, moon, stars, fog and lighting follow the device clock. Players with similar system clocks see the same phase, including late joiners. Cloud movement runs locally. Battery mode keeps the day/night cycle with clouds and shadows off.
+A full day lasts 16 real minutes. The moon goes through its phases over 12 game days. The sun, moon, stars, cloud drift, fog and lighting follow the device clock. Players with similar system clocks see the same phase, including late joiners. Battery mode keeps the day/night cycle with clouds and shadows off. See the [moon and star data credits](../public/sky-credits.md).
 
 ## Basketball
 

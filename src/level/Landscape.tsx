@@ -7,12 +7,14 @@ export function Landscape() {
   return (
     <>
       <mesh geometry={landscape.terrain}>
-        <meshLambertMaterial vertexColors />
+        <meshLambertMaterial vertexColors map={landscape.detail} />
       </mesh>
-      <primitive object={landscape.forest} />
+      {landscape.forest.map((trees) => (
+        <primitive key={trees.uuid} object={trees} />
+      ))}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, WATER_Y, -10]}>
-        <planeGeometry args={[320, 320]} />
-        <meshStandardMaterial color="#3d8596" roughness={0.26} />
+        <planeGeometry args={[1024, 1024]} />
+        <meshLambertMaterial color="#397584" />
       </mesh>
     </>
   );

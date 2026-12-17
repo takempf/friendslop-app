@@ -1,4 +1,4 @@
-// Camera-centred box at far depth. Opaque terrain can reject sky fragments early.
+// Camera-centred box at far depth. Opaque terrain rejects sky fragments early.
 export const skyVertex = /* glsl */ `
   varying vec3 vRay;
   void main() {
@@ -8,47 +8,87 @@ export const skyVertex = /* glsl */ `
   }
 `;
 
+// Adapted from the cerrito-3d dome and sky. Evaluate scattering only on
+// visible rays, in linear light, before Three applies the scene colour space.
 export const skyFragment = /* glsl */ `
-  uniform vec3 sun;
-  uniform vec3 zenith;
-  uniform vec3 horizon;
-  uniform vec3 sunlight;
+  uniform vec3 sun, moon, horizon, sunlight;
+  uniform sampler2D moonSurface;
   varying vec3 vRay;
 
-  float starSeed(vec3 p) {
-    p = fract(p * vec3(.1031,.11369,.13787));
-    p += dot(p, p.yzx + 19.19);
-    return fract((p.x+p.y)*p.z);
+  vec3 atmosphere(vec3 dir,float day) {
+    float y=max(dir.y,0.);
+    float mu=dot(dir,sun), forward=max(mu,0.);
+    float path=inversesqrt(y*y+.00085);
+    vec3 ray=vec3(.86,1.38,1.94)*(1.-exp(-path*vec3(.032,.095,.235)));
+    ray*=vec3(day,day,smoothstep(-.195,.16,sun.y))*(.82+.32*mu*mu);
+    float low=exp(-14.*y);
+    float gold=smoothstep(-.14,.005,sun.y)*(1.-smoothstep(.005,.32,sun.y));
+    float dusk=smoothstep(-.2,-.055,sun.y)*(1.-smoothstep(-.055,.055,sun.y));
+    float tint=gold*exp(-y*5.4)*(.17+.83*forward*forward*forward);
+    ray*=1.-vec3(0.,.65,.92)*tint;
+    // Amber near the sun, a pink belt above the Earth's shadow opposite it.
+    float belt=(y-.048+sun.y*.54+mu*.034)/.043;
+    float rose=(gold*.26+dusk*.15)*exp(-belt*belt)*(1.-.72*forward);
+    float shadow=1.-smoothstep(-.03,.045,y+.94*sun.y);
+    ray*=1.-dusk*shadow*(1.-forward)*.72;
+    ray+=vec3(.7,.25,.23)*rose+vec3(.018,.045,.18)*dusk*shadow;
+    ray+=vec3(1.,.32,.09)*(.12+2.6*forward*forward)*(gold+dusk*.72)*low;
+    ray+=sunlight*(day*.008)/pow(1.095-mu,1.3);
+    ray+=vec3(.87,.78,.58)*day*exp(-y*21.)*(.76+.46*forward);
+    float night=1.-smoothstep(-.2,-.01,sun.y);
+    float lunar=.5-.5*dot(sun,moon);
+    ray+=night*(vec3(.002,.005,.022)+vec3(.012,.025,.075)*lunar/
+      (1.+32.*(1.-dot(dir,moon))));
+    // The game renders linear colours into an 8-bit target. Roll off the
+    // scattering peak near the horizon before adding the solar disc.
+    vec3 excess=max(ray-.54,0.);
+    ray=min(ray,vec3(.54))+.46*excess/(.46+excess);
+    return mix(horizon,ray,smoothstep(0.,.125,y));
   }
 
-  void main() {
-    vec3 ray = normalize(vRay);
-    float altitude = max(ray.y,0.);
-    float haze = exp(-altitude*4.3);
-    vec3 color = mix(zenith,horizon,haze);
-    float facing = dot(ray,sun);
-    float daylight = smoothstep(-.22,.3,sun.y);
-    float glow = max(facing,0.);
-    float sunUp = smoothstep(-0.12,0.035,sun.y);
-    float moonUp = smoothstep(-0.04,0.09,-sun.y);
+  vec3 lunarDisc(vec3 dir,float day){
+    // Tangent coordinates avoid seams and keep the disc round near the horizon.
+    vec3 right=normalize(vec3(-moon.z,0.,moon.x));
+    vec3 up=cross(right,moon);
+    vec2 m=vec2(dot(dir,right),dot(dir,up))/.018;
+    vec2 dx=dFdx(m), dy=dFdy(m);
+    float edge=max(.001,.6*max(length(dx),length(dy)));
+    float r=length(m);
+    if(dot(dir,moon)<.96 || moon.y<-.02) return vec3(0.);
+    vec3 key=vec3(dot(sun,right),dot(sun,up),-dot(sun,moon));
+    float fraction=clamp(.5+.5*key.z,0.,1.);
+    float d=length(m-key.xy*(1.-fraction));
+    vec3 glow=vec3(.62,.78,1.)*(.16*exp(-1.6*d)+.029*exp(-.46*d))*sqrt(fraction);
+    if(r>1.+edge)return glow*(1.-day);
+    // Red stores albedo. Green and blue encode the east and north slopes.
+    vec3 map=textureGrad(moonSurface,.5+.5*m,.5*dx,.5*dy).rgb;
+    vec3 sphere=normalize(vec3(m,sqrt(max(0.,1.-r*r))));
+    vec3 east=normalize(vec3(max(.001,sphere.z),0.,-sphere.x));
+    vec2 slope=(map.gb*255.-128.)/512.;
+    vec3 n=normalize(sphere+2.6*(slope.x*east+slope.y*cross(sphere,east)));
+    float incidence=max(dot(n,key),0.);
+    float diffuse=incidence/(incidence+max(.04,n.z));
+    float lit=smoothstep(-.09,.04,dot(sphere,key))*sqrt(min(1.,1.68*diffuse+.16*incidence));
+    float albedo=clamp(1.72*map.r-.38,.27,1.);
+    vec3 disc=vec3(1.,.97,.91)*lit*albedo*albedo*1.85+vec3(.009,.012,.019)*(1.-fraction);
+    return (glow+disc*(1.-smoothstep(1.-edge,1.+edge,r)))*mix(1.,.12,day);
+  }
 
-    color += sunlight * sunUp * (0.42*pow(glow,10.)+0.68*pow(glow,84.));
-    color += sunlight * 4. * sunUp * (1.-smoothstep(.028,.032,length(ray-sun)));
-    color += vec3(.16,.25,.5)*moonUp*pow(max(-facing,0.),80.);
-    float disc = 1.-smoothstep(.030,.033,length(ray+sun));
-    float shade = smoothstep(.026,.03,length(ray+sun-vec3(.018,.008,.012)));
-    color += vec3(.81,.94,1.)*moonUp*disc*(.16+.95*shade);
-
-    if(daylight < .99 && altitude > 0.){
-      vec3 p = ray * 132.;
-      vec3 cell = floor(p);
-      float seed = starSeed(cell);
-      float dotSize = length(fract(p)-.5);
-      float stars = step(.982,seed) * (1.-smoothstep(.035,.21,dotSize));
-      color += vec3(.74,.85,1.) * stars * (1.-daylight)*smoothstep(.04,.36,altitude);
-    }
-    gl_FragColor = vec4(color,1.);
+  void main(){
+    vec3 dir=normalize(vRay);
+    float day=smoothstep(-.14,.14,sun.y);
+    vec3 light=atmosphere(dir,day);
+    float r=length(dir-sun)/.011;
+    float edge=max(.001,.5*fwidth(r));
+    float limb=.52+.48*sqrt(max(0.,1.-r*r));
+    float disc=1.-smoothstep(1.-edge,1.+edge,r);
+    float halo=exp(-.105*r)*(1.-smoothstep(28.,45.,r));
+    light+=sunlight*smoothstep(-.018,.014,sun.y)*(2.1/(1.+r*r)+.72*halo+10.*disc*limb);
+    light+=lunarDisc(dir,day)*smoothstep(0.,.024,dir.y);
+    gl_FragColor=vec4(light,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    gl_FragColor.rgb+=(noise-.5)/255.;
   }
 `;

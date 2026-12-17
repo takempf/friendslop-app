@@ -164,6 +164,11 @@ export function lightTray(
       restitution: 0.5,
     });
   }
+  // One downward emitter covers the lit area inside the aluminium reveal.
+  room.diffusers.push({
+    center: [x, y - 0.14, z],
+    size: [w - 0.045, 0, d - 0.045],
+  });
   const dx = w / columns,
     dz = d / rows;
   for (let i = 0; i < columns; i++)

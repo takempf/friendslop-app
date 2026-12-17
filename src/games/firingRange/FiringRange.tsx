@@ -204,15 +204,6 @@ export function FiringRange({ active }: { active: boolean }) {
           </group>
         </group>
       ))}
-      {[12, 30, 48].map((distance) => (
-        <pointLight
-          key={distance}
-          position={[RANGE.x, 8.8, RANGE.firingLine - distance]}
-          intensity={108}
-          distance={26}
-          color="#f0faff"
-        />
-      ))}
       <Guns />
       <RangeEffects />
     </group>

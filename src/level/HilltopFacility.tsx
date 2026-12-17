@@ -1,7 +1,8 @@
 import { memo, useEffect, useState } from "react";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
-import { CONSOLE_Z, RANGE } from "@/constants/range";
-import { COURT, HOOPS } from "@/constants/basketball";
+import { useFrame } from "@react-three/fiber";
+import { createPanelLights } from "./panelLights";
+import { HOOPS } from "@/constants/basketball";
 import { BasketballHoop } from "@/components/3d/BasketballHoop/BasketballHoop";
 import { Basketballs } from "@/components/3d/Basketballs/Basketballs";
 import { Scoreboard } from "@/components/3d/Scoreboard/Scoreboard";
@@ -67,6 +68,12 @@ function Architecture() {
   );
 }
 
+function CeilingLights() {
+  const [lights] = useState(createPanelLights);
+  useFrame(({ camera }) => lights.update(camera.position.z));
+  return <primitive object={lights.group} />;
+}
+
 export const HilltopFacility = memo(function HilltopFacility() {
   return (
     <group>
@@ -74,27 +81,7 @@ export const HilltopFacility = memo(function HilltopFacility() {
       <PracticePlates />
       <Landscape />
       <GateSigns />
-      {HOOPS.map((hoop) => (
-        <pointLight
-          key={hoop.end}
-          position={[COURT.x + hoop.end * 8.25, 9.7, COURT.z]}
-          color="#fff7ea"
-          intensity={90}
-          distance={21}
-        />
-      ))}
-      <pointLight
-        position={[6, 6, -19]}
-        color="#edf6ff"
-        intensity={54}
-        distance={17}
-      />
-      <pointLight
-        position={[RANGE.x, 8, CONSOLE_Z]}
-        color="#f0faff"
-        intensity={124}
-        distance={24}
-      />
+      <CeilingLights />
       <ScoreTicker />
       {HOOPS.map((hoop) => (
         <BasketballHoop key={hoop.end} hoop={hoop} />

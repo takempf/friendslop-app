@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { extend, useFrame } from "@react-three/fiber";
 import {
   RigidBody,
@@ -131,13 +131,6 @@ function ScoreLight({ hoop }: { hoop: Hoop }) {
 export function BasketballHoop({ hoop }: { hoop: Hoop }) {
   const { end, yaw, faceX, rim } = hoop;
   const { bodyRefs, ownedEntityIds } = useEquipment();
-
-  // Create a static target for the spotlight to point at the hoop rim
-  const [lightTarget] = useState(() => {
-    const obj = new THREE.Object3D();
-    obj.position.copy(rim);
-    return obj;
-  });
 
   // Refs for live restitution updates via Rapier API
   const backboardRbRef = useRef<RapierRigidBody>(null);
@@ -272,16 +265,6 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
 
       {/* Net — visually simulated spring net with ball drag physics */}
       <BasketballNet position={rim.toArray()} />
-
-      {/* Main spotlight to highlight the goal area */}
-      <spotLight
-        position={[rim.x - end, rim.y + 5, rim.z]}
-        angle={0.6}
-        penumbra={0.5}
-        intensity={90}
-        target={lightTarget}
-      />
-      <primitive object={lightTarget} />
     </>
   );
 }

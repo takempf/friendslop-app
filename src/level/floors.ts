@@ -2,6 +2,22 @@ import { MeshStandardMaterial, type Texture } from "three";
 import { roomProjection, type RoomProbe } from "./reflections";
 import { floorPaint } from "./floorPaint";
 
+// A directional light otherwise reflects straight through a solid roof
+// with shadows off or beyond the shadow camera. Only glass has low alpha
+// in the room atlas. This leaves the ceiling emitters and score flashes alone.
+const windowLight = /* glsl */ `
+  #if NUM_DIR_LIGHTS > 0
+    void floorDaylight(const in DirectionalLight lamp, out IncidentLight incident) {
+      getDirectionalLightInfo(lamp, incident);
+      vec3 ray = inverseTransformDirection(incident.direction, viewMatrix);
+      vec2 uv = roomHit(vFloorPoint, ray, .012).xy;
+      float wall = textureLod(roomAtlas, uv, 1.).a;
+      incident.color *= 1. - smoothstep(.25, 1., wall);
+    }
+    #define getDirectionalLightInfo floorDaylight
+  #endif
+`;
+
 // Reflect the eye ray into a box matching the actual room footprint. A coarse
 // mip represents the broad highlights of a honed or lacquered floor.
 const reflection = /* glsl */ `
@@ -60,6 +76,10 @@ export function floorFinish(
         ${roomProjection}
         uniform float baseGreen;
         ${paint}`,
+      )
+      .replace(
+        "#include <lights_pars_begin>",
+        "#include <lights_pars_begin>\n" + windowLight,
       )
       .replace(
         "#include <roughnessmap_fragment>",
