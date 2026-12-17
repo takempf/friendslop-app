@@ -6,6 +6,8 @@ export interface WeaponDefinition {
   interval: number;
   reloadSeconds: number;
   automatic: boolean;
+  /** Initial flight speed in game metres per second. */
+  speed: number;
   spread: number;
   recoil: number;
   secondary: string;
@@ -21,6 +23,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     interval: 0.12,
     reloadSeconds: 1.15,
     automatic: false,
+    speed: 180,
     spread: 0.001,
     recoil: 0.065,
     secondary: "PISTOL WHIP",
@@ -34,6 +37,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     interval: 0.1,
     reloadSeconds: 1.8,
     automatic: true,
+    speed: 260,
     spread: 0.008,
     recoil: 0.042,
     secondary: "PROXIMITY SELF-DESTRUCT",
@@ -47,6 +51,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     interval: 0.075,
     reloadSeconds: 1.45,
     automatic: true,
+    speed: 205,
     spread: 0.012,
     recoil: 0.027,
     secondary: "FOLLOW LOCK-ON",
@@ -63,6 +68,7 @@ export interface WeaponState {
   reloadUntil: number;
   secondary: boolean;
   recoil: number;
+  recoilVelocity: number;
   shots: number;
 }
 export function freshWeapon(id: WeaponId): WeaponState {
@@ -74,6 +80,7 @@ export function freshWeapon(id: WeaponId): WeaponState {
     reloadUntil: 0,
     secondary: false,
     recoil: 0,
+    recoilVelocity: 0,
     shots: 0,
   };
 }
@@ -85,6 +92,10 @@ export function reloadWeapon(state: WeaponState, id: WeaponId, now: number) {
   )
     state.reloadUntil = now + WEAPONS[id].reloadSeconds;
 }
+
+// A critically damped spring reaches peak deflection in one 60 Hz tick.
+const springRate = 60;
+
 /** Preserve fractional fire intervals across steps. Times are simulation seconds. */
 export function advanceWeapon(
   state: WeaponState,
@@ -95,7 +106,12 @@ export function advanceWeapon(
   pressed: boolean,
 ): 0 | 1 {
   const weapon = WEAPONS[id];
-  if (delta > 0) state.recoil *= Math.exp(-12 * Math.min(delta, 0.1));
+  if (delta > 0) {
+    const decay = Math.exp(-springRate * delta);
+    const step = (state.recoilVelocity + springRate * state.recoil) * delta;
+    state.recoil = (state.recoil + step) * decay;
+    state.recoilVelocity = (state.recoilVelocity - springRate * step) * decay;
+  }
   if (state.reloadUntil) {
     if (now + 1e-8 < state.reloadUntil) return 0;
     const transfer = Math.min(weapon.magazine - state.ammo, state.reserve);
@@ -123,6 +139,8 @@ export function advanceWeapon(
   state.nextShot += weapon.interval;
   state.ammo--;
   state.shots++;
-  state.recoil = Math.min(0.22, state.recoil + weapon.recoil);
+  // Firing changes velocity only. The round leaves at the current barrel
+  // angle, including any residual climb from earlier rounds in a burst.
+  state.recoilVelocity += weapon.recoil * springRate * Math.E;
   return 1;
 }

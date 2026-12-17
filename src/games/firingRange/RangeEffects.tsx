@@ -1,97 +1,205 @@
 import { audioManager } from "@/audio/AudioManager";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Line } from "@react-three/drei";
-import { Group } from "three";
+import { InstancedMesh, Object3D, Vector3 } from "three";
 import { useGameSync } from "@/sync/GameSyncProvider";
-import type { SessionRecord } from "@/sync/ISharedWorld";
-import { SHOT_SCOPE } from "./RangeSession";
-import type { WeaponId } from "./weapons";
+import { IMPACT_SCOPE, SHOT_SCOPE } from "./RangeSession";
+import { flightPosition, MAX_DISTANCE } from "./ballistics";
+import { WEAPONS } from "./weapons";
 
-type Shot = SessionRecord & {
-  id: string;
-  from: [number, number, number];
-  to: [number, number, number];
-  weapon: WeaponId;
-  time: number;
+const capacity = 48;
+const trailSeconds = 0.022;
+type Effect = {
+  start?: number;
+  origin: Vector3;
+  velocity: Vector3;
+  stop: number;
+  impact?: Vector3;
   explosion: boolean;
 };
-function sound(shot: Shot, distance: number) {
-  if (distance > 50 || Date.now() / 1000 - shot.time > 0.3) return;
-  audioManager.playWeaponSound(
-    shot.from,
-    shot.explosion
-      ? "explosion"
-      : shot.weapon === "falcon9"
-        ? "pistol"
-        : shot.weapon === "dragon"
-          ? "rifle"
-          : "smg",
-  );
-}
-function Trace({ shot }: { shot: Shot }) {
-  const group = useRef<Group>(null);
-  const played = useRef(false);
-  useFrame(({ camera }) => {
-    const age = Date.now() / 1000 - shot.time;
-    if (group.current)
-      group.current.visible = age >= 0 && age < (shot.explosion ? 0.45 : 0.12);
-    if (!played.current) {
-      played.current = true;
-      sound(
-        shot,
-        Math.hypot(
-          camera.position.x - shot.from[0],
-          camera.position.y - shot.from[1],
-          camera.position.z - shot.from[2],
-        ),
-      );
-    }
-  });
+function point(value: unknown): value is [number, number, number] {
   return (
-    <group ref={group} visible={false}>
-      {shot.explosion ? (
-        <mesh position={shot.to}>
-          <icosahedronGeometry args={[2, 1]} />
-          <meshBasicMaterial color="#ffb54e" transparent opacity={0.45} />
-        </mesh>
-      ) : (
-        <Line points={[shot.from, shot.to]} color="#ffe8a0" lineWidth={1.5} />
-      )}
-      <mesh position={shot.to}>
-        <octahedronGeometry args={[0.06]} />
-        <meshBasicMaterial color="#fff8da" />
-      </mesh>
-    </group>
+    Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
   );
 }
+
+const head = new Vector3(),
+  tail = new Vector3(),
+  up = new Vector3(0, 1, 0);
+const transform = new Object3D();
+
 export function RangeEffects() {
   const { sync } = useGameSync();
-  const [shots, setShots] = useState<Shot[]>([]);
+  const effects = useRef(new Map<string, Effect>());
+  const trails = useRef<InstancedMesh>(null);
+  const flashes = useRef<InstancedMesh>(null);
+  const cameraPosition = useRef(new Vector3());
   useEffect(() => {
-    return sync?.world.listen(SHOT_SCOPE, (record) => {
-      const shot = record as Shot;
-      if (
-        typeof shot.id !== "string" ||
-        !Number.isFinite(shot.time) ||
-        ![shot.from, shot.to].every(
-          (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite),
+    const world = sync?.world;
+    if (!world) return;
+    const active = effects.current;
+    // Match by launch ID even if a very close impact arrives first.
+    function effect(id: string) {
+      const old = active.get(id);
+      if (old) return old;
+      if (active.size >= capacity) active.delete(active.keys().next().value!);
+      const item: Effect = {
+        origin: new Vector3(),
+        velocity: new Vector3(),
+        stop: Infinity,
+        explosion: false,
+      };
+      active.set(id, item);
+      return item;
+    }
+    const start = world.listen(
+      SHOT_SCOPE,
+      ({ id, time, from, velocity, weapon, explosion }) => {
+        if (
+          typeof id !== "string" ||
+          typeof time !== "number" ||
+          !Number.isFinite(time) ||
+          !point(from) ||
+          (weapon !== "falcon9" &&
+            weapon !== "cmp150" &&
+            weapon !== "dragon") ||
+          (!explosion && !point(velocity))
         )
+          return;
+        const age = Date.now() / 1000 - time;
+        if (Math.abs(age) > 0.5) return;
+        const item = effect(id);
+        if (item.start !== undefined) return;
+        item.start = time;
+        item.origin.fromArray(from);
+        item.explosion = explosion === true;
+        if (item.explosion) {
+          item.impact = item.origin;
+          item.stop = time;
+        } else if (point(velocity)) {
+          item.velocity.fromArray(velocity);
+          item.stop = Math.min(
+            item.stop,
+            time + MAX_DISTANCE / WEAPONS[weapon].speed,
+          );
+        }
+        if (
+          age <= 0.3 &&
+          item.origin.distanceToSquared(cameraPosition.current) <= 2500
+        )
+          audioManager.playWeaponSound(
+            from,
+            item.explosion
+              ? "explosion"
+              : weapon === "falcon9"
+                ? "pistol"
+                : weapon === "dragon"
+                  ? "rifle"
+                  : "smg",
+          );
+      },
+    );
+    const stop = world.listen(IMPACT_SCOPE, ({ id, time, to }) => {
+      if (
+        typeof id !== "string" ||
+        typeof time !== "number" ||
+        !Number.isFinite(time) ||
+        !point(to) ||
+        Math.abs(Date.now() / 1000 - time) > 0.5
       )
         return;
-      const now = Date.now() / 1000;
-      if (Math.abs(now - shot.time) > 0.5) return;
-      setShots((old) => [
-        ...old.filter((s) => now - s.time < 0.5 && s.id !== shot.id).slice(-31),
-        shot,
-      ]);
+      const item = effect(id);
+      item.stop = time;
+      item.impact = new Vector3(...to);
     });
+    return () => {
+      start();
+      stop();
+      active.clear();
+    };
   }, [sync]);
+
+  useFrame(({ camera }) => {
+    cameraPosition.current.copy(camera.position);
+    const streaks = trails.current,
+      sparks = flashes.current;
+    if (!streaks || !sparks) return;
+    streaks.count = sparks.count = 0;
+    // Sample the same clock as the muzzle flash and slide, including the
+    // partial frame immediately after launch, before the barrel kicks up.
+    const now = Date.now() / 1000;
+    for (const [id, fx] of effects.current) {
+      const duration = fx.explosion ? 0.45 : 0.105;
+      if (now >= fx.stop + duration) {
+        effects.current.delete(id);
+        continue;
+      }
+      if (now >= fx.stop && fx.impact) {
+        transform.position.copy(fx.impact);
+        transform.scale.setScalar(
+          (fx.explosion ? 2 : 0.085) * (1 - (now - fx.stop) / duration),
+        );
+        transform.updateMatrix();
+        sparks.setMatrixAt(sparks.count++, transform.matrix);
+      }
+      if (
+        fx.start === undefined ||
+        fx.explosion ||
+        now <= fx.start ||
+        now >= fx.stop + trailSeconds
+      )
+        continue;
+      flightPosition(
+        fx.origin,
+        fx.velocity,
+        Math.min(now, fx.stop) - fx.start,
+        head,
+      );
+      if (now >= fx.stop && fx.impact) head.copy(fx.impact);
+      flightPosition(
+        fx.origin,
+        fx.velocity,
+        Math.max(0, now - fx.start - trailSeconds),
+        tail,
+      );
+      transform.position.lerpVectors(tail, head, 0.5);
+      const length = head.distanceTo(tail);
+      if (!length || fx.stop <= fx.start) continue;
+      const radius = 0.004 + camera.position.distanceTo(head) * 0.0015;
+      transform.scale.set(radius, length, radius);
+      transform.quaternion.setFromUnitVectors(up, head.sub(tail).normalize());
+      transform.updateMatrix();
+      streaks.setMatrixAt(streaks.count++, transform.matrix);
+    }
+    if (streaks.count) streaks.instanceMatrix.needsUpdate = true;
+    if (sparks.count) sparks.instanceMatrix.needsUpdate = true;
+  });
   return (
     <>
-      {shots.map((shot) => (
-        <Trace key={shot.id} shot={shot} />
-      ))}
+      <instancedMesh
+        name="range:trails"
+        ref={trails}
+        args={[undefined, undefined, capacity]}
+        frustumCulled={false}
+      >
+        <cylinderGeometry args={[1, 0.1, 1, 6]} />
+        <meshBasicMaterial color="#ffe699" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh
+        name="range:impacts"
+        ref={flashes}
+        args={[undefined, undefined, capacity]}
+        frustumCulled={false}
+      >
+        <icosahedronGeometry args={[1, 1]} />
+        <meshBasicMaterial
+          color="#ffca73"
+          transparent
+          opacity={0.7}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </instancedMesh>
     </>
   );
 }

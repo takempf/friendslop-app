@@ -8,7 +8,13 @@ import { applyWorldPose } from "./HeldPose";
 import { useRef, useEffect, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier, type RapierRigidBody } from "@react-three/rapier";
-import { Quaternion, Vector3, Camera, type Vector3Like } from "three";
+import {
+  Quaternion,
+  Vector3,
+  Camera,
+  type Vector3Like,
+  type Matrix4,
+} from "three";
 import type { InputCommand, InputTimeline } from "./InputTimeline";
 import type { ButtonTransition, InputFrame } from "@/input/actions";
 import { useInput } from "@/input/useInput";
@@ -37,6 +43,9 @@ const MAX_CHARGE_TICKS = Math.round(2.5 / PHYSICS_STEP);
 
 interface ToolAim {
   kind: "tool";
+  // Preserve the interpolated eye and zoom that produced the displayed ray.
+  origin: Vector3;
+  projection: Matrix4;
   direction: Vector3;
   orientation: Quaternion;
   manual: boolean;
@@ -115,6 +124,7 @@ export function useEquipmentController({
   } = useEquipment();
 
   const [stepView] = useState(() => new Camera());
+  const [toolView] = useState(() => new Camera());
   const chargeTicks = useRef(0);
   const chargingId = useRef(-1);
   const releasedVisual = useRef(-1);
@@ -159,6 +169,8 @@ export function useEquipmentController({
     const toolAim: ToolAim | undefined = behavior?.use
       ? {
           kind: "tool",
+          origin: camera.position.clone(),
+          projection: camera.projectionMatrix.clone(),
           direction: aim(behavior, new Vector3()),
           orientation: camera.quaternion.clone(),
           manual: aimState.isManualAiming,
@@ -286,15 +298,18 @@ export function useEquipmentController({
     const behavior = behaviors[EQUIPMENT[id].kind];
     if (!behavior.use) return;
     const view = context?.kind === "tool" ? context : undefined;
-    stepView.quaternion.copy(view?.orientation ?? camera.quaternion);
+    toolView.position.copy(view?.origin ?? camera.position);
+    toolView.quaternion.copy(view?.orientation ?? camera.quaternion);
+    toolView.projectionMatrix.copy(view?.projection ?? camera.projectionMatrix);
     const { buttons } = command.frame;
     behavior.use({
-      camera: stepView,
+      camera: toolView,
       id,
       tick: command.tick,
       deadlineMs: command.deadlineMs,
       direction: view?.direction ?? aim(behavior, forward),
       manualAim: view?.manual ?? aimState.isManualAiming,
+      moving: Math.hypot(command.frame.moveX, command.frame.moveY) > 0.1,
       delta,
       firing:
         action === "fire" || (!action && (buttons.fire || buttons.chargeThrow)),
@@ -302,7 +317,7 @@ export function useEquipmentController({
       reloadPressed: action === "reload",
       secondaryPressed: action === "secondary",
       release(velocity) {
-        pose(id, command.frame, 0, stepView);
+        pose(id, command.frame, 0, toolView);
         detach(id, body, velocity, { x: 0, y: 0, z: 0 });
         lastThrowRef.current = { idx: id, time: performance.now() };
       },
@@ -353,6 +368,7 @@ export function useEquipmentController({
       cancelCharge();
     const { frame, transitions } = command;
     stepView.position.set(origin.x, origin.y + eyeHeight, origin.z);
+    stepView.projectionMatrix.copy(camera.projectionMatrix);
     // Keep discrete actions ordered relative to pickup, drop and terminals.
     // Each held tool receives exactly one elapsed step, including catch-up.
     let advancedTool = -1;

@@ -124,9 +124,9 @@ function Gun({
         <group
           ref={flash}
           visible={false}
-          position={[0, boreY, WEAPONS[weapon].muzzleZ - 0.05]}
+          position={[0, boreY, WEAPONS[weapon].muzzleZ]}
         >
-          <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <mesh position-z={-0.055} rotation={[-Math.PI / 2, 0, 0]}>
             <coneGeometry args={[0.034, 0.11, 7]} />
             <meshBasicMaterial color="#fff1a0" />
           </mesh>

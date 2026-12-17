@@ -24,9 +24,17 @@ import {
   type Tier,
   type Trial,
 } from "./trials";
-import type { WeaponId } from "./weapons";
+import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { WEAPONS, type WeaponId } from "./weapons";
+import {
+  flightPosition,
+  MAX_DISTANCE,
+  type Bullet,
+  type Cast,
+} from "./ballistics";
 
-export const SHOT_SCOPE = "firing-range-shots:v1";
+export const SHOT_SCOPE = "firing-range-shots:v2";
+export const IMPACT_SCOPE = "firing-range-impacts:v1";
 export class RangeSession {
   world: ISharedWorld | null = null;
   myId = -1;
@@ -41,6 +49,9 @@ export class RangeSession {
   private practice?: Map<number, Fracture>;
   recoverUntil = 0;
   effectSequence = 0;
+  private readonly bullets: Bullet[] = [];
+  private readonly segmentStart = new Vector3();
+  private readonly segmentDirection = new Vector3();
   stepTime = 0;
   readonly playerPosition = new Vector3();
   private stop?: () => void;
@@ -88,6 +99,7 @@ export class RangeSession {
         stopPractice?.();
       };
       this.winner = undefined;
+      this.bullets.length = 0;
       this.scored.clear();
       this.recoverUntil = 0;
     }
@@ -190,6 +202,69 @@ export class RangeSession {
     }
     return target;
   }
+  /** Query only. The reticle and each travelled segment use the same faces. */
+  trace(
+    origin: Vector3,
+    direction: Vector3,
+    limit: number,
+    now: number,
+    secondsPerMetre = 0,
+  ) {
+    let nearest: TargetHit | null = null;
+    for (const index of TARGETS.keys()) {
+      let target = this.target(index, now);
+      // Refine the crossing time on a moving/turning plane within this
+      // short step. The disc, its facing and its rings are tested there.
+      if (secondsPerMetre && this.winner && this.winner.tier !== "bronze") {
+        for (let i = 0; i < 2; i++) {
+          const nx = Math.sin(target.angle),
+            nz = Math.cos(target.angle);
+          const dot = direction.x * nx + direction.z * nz;
+          if (dot >= 0) break;
+          const d =
+            ((target.point.x - origin.x) * nx +
+              (target.point.z - origin.z) * nz) /
+            dot;
+          target = this.target(
+            index,
+            now + Math.max(0, Math.min(d, limit)) * secondsPerMetre,
+          );
+        }
+      }
+      const hit = hitTarget(
+        origin,
+        direction,
+        target,
+        nearest?.distance ?? limit,
+      );
+      if (hit) nearest = hit;
+    }
+    return nearest;
+  }
+
+  private credit(hit: TargetHit, now: number, scoring: boolean) {
+    this.lastHitUntil = now + 0.2;
+    this.lastHitPoints = scoring ? hit.points : 0;
+    this.lastHitBroke =
+      !this.winner ||
+      (scoring && this.winner.damage[hit.index] === HITS_TO_BREAK - 1);
+    if (!this.winner && this.world)
+      breakPlate(this.world, TARGETS[hit.index].plateId, this.myId, now);
+    if (scoring && this.winner)
+      this.save(recordShot(this.winner, [hit], now, false));
+  }
+
+  // Count attempts when fired, even if the timer expires during flight.
+  private attempt(weapon: WeaponId, now: number, shotId: string) {
+    if (!this.canScore(now) || !this.winner || this.winner.weapon !== weapon)
+      return false;
+    if (this.scored.has(shotId)) return null;
+    this.scored.add(shotId);
+    this.save(recordShot(this.winner, [], now));
+    return true;
+  }
+
+  /** Instant contact for the pistol whip. */
   shoot(
     origin: Vector3,
     direction: Vector3,
@@ -198,28 +273,101 @@ export class RangeSession {
     weapon: WeaponId,
     shotId: string = `${weapon}:${now}`,
   ): TargetHit | null {
-    const scoring = this.canScore(now) && this.winner?.weapon === weapon;
-    if (scoring && this.scored.has(shotId)) return null;
-    const hits = TARGETS.map((_, i) =>
-      hitTarget(origin, direction, this.target(i, now), limit),
-    )
-      .filter((h): h is TargetHit => h !== null)
-      .sort((a, b) => a.distance - b.distance);
-    const hit = hits[0] ?? null;
-    if (hit) {
-      this.lastHitUntil = now + 0.2;
-      this.lastHitPoints = scoring ? hit.points : 0;
-      this.lastHitBroke =
-        !this.winner ||
-        (scoring && this.winner.damage[hit.index] === HITS_TO_BREAK - 1);
-      if (!this.winner && this.world)
-        breakPlate(this.world, TARGETS[hit.index].plateId, this.myId, now);
-    }
-    if (scoring && this.winner) {
-      this.scored.add(shotId);
-      this.save(recordShot(this.winner, hit ? [hit] : [], now));
-    }
+    const scoring = this.attempt(weapon, now, shotId);
+    if (scoring === null) return null;
+    const hit = this.trace(origin, direction, limit, now);
+    if (hit) this.credit(hit, now, scoring);
     return hit;
+  }
+
+  launch(
+    weapon: WeaponId,
+    shotId: string,
+    eye: Vector3,
+    muzzle: Vector3,
+    direction: Vector3,
+    cast: Cast,
+  ) {
+    const time = this.stepTime;
+    const scoring = this.attempt(weapon, time, shotId);
+    if (scoring === null) return;
+    const id = `${this.myId}:${++this.effectSequence}:${time}`;
+    const velocity = direction.clone().multiplyScalar(WEAPONS[weapon].speed);
+    this.world?.emit(SHOT_SCOPE, {
+      id,
+      owner: this.myId,
+      time,
+      weapon,
+      from: muzzle.toArray(),
+      velocity: velocity.toArray(),
+    });
+    // The model can protrude through thin cover at point blank range.
+    const reach = muzzle.clone().sub(eye);
+    const length = reach.length();
+    const blocked = cast(eye, reach.normalize(), length);
+    if (blocked !== undefined) {
+      this.effect(
+        muzzle,
+        reach.multiplyScalar(blocked).add(eye),
+        weapon,
+        time,
+        false,
+        id,
+      );
+      return;
+    }
+    this.bullets.push({
+      id,
+      weapon,
+      time,
+      trialId: this.winner?.id,
+      scoring,
+      origin: muzzle.clone(),
+      velocity,
+      age: 0,
+    });
+  }
+
+  advanceBullets(now: number, cast: Cast) {
+    const start = this.segmentStart,
+      direction = this.segmentDirection;
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const bullet = this.bullets[i];
+      const { origin, velocity, weapon, time, trialId, id } = bullet;
+      const life = MAX_DISTANCE / WEAPONS[weapon].speed;
+      const until = Math.min(now - time, life);
+      let stopped = false;
+      while (bullet.age < until) {
+        const age = bullet.age;
+        bullet.age = Math.min(until, age + PHYSICS_STEP);
+        flightPosition(origin, velocity, age, start);
+        flightPosition(origin, velocity, bullet.age, direction).sub(start);
+        const distance = direction.length();
+        if (distance < 1e-8) continue;
+        direction.normalize();
+        const wall = cast(start, direction, distance);
+        const secondsPerMetre = (bullet.age - age) / distance;
+        const hit =
+          trialId === this.winner?.id
+            ? this.trace(
+                start,
+                direction,
+                wall ?? distance,
+                time + age,
+                secondsPerMetre,
+              )
+            : null;
+        const travel = hit?.distance ?? wall;
+        if (travel === undefined) continue;
+        const at = time + age + travel * secondsPerMetre;
+        const point = hit?.point ?? direction.multiplyScalar(travel).add(start);
+        if (hit) this.credit(hit, at, bullet.scoring && this.canScore(at));
+        this.effect(origin, point, weapon, at, false, id);
+        stopped = true;
+        break;
+      }
+      if (stopped || bullet.age >= life) this.bullets.splice(i, 1);
+    }
   }
   launchMine(token: string, now: number) {
     if (
@@ -278,10 +426,12 @@ export class RangeSession {
     weapon: WeaponId,
     now: number,
     explosion = false,
+    id = `${this.myId}:${++this.effectSequence}:${now}`,
   ) {
     strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0);
-    this.world?.emit(SHOT_SCOPE, {
-      id: `${this.myId}:${++this.effectSequence}:${now}`,
+    this.world?.emit(explosion ? SHOT_SCOPE : IMPACT_SCOPE, {
+      id,
+      owner: this.myId,
       from: from.toArray(),
       to: to.toArray(),
       weapon,

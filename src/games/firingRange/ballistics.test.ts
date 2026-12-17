@@ -1,0 +1,126 @@
+import { PerspectiveCamera, Vector3 } from "three";
+import { expect, it, onTestFinished, vi } from "vitest";
+import * as Y from "yjs";
+import { RANGE, TARGETS } from "@/constants/range";
+import { SharedWorld } from "@/sync/SharedWorld";
+import { screenToWorldDirection } from "@/targeting/screenRay";
+import { GunPose } from "./gunPose";
+import { IMPACT_SCOPE, RangeSession, SHOT_SCOPE } from "./RangeSession";
+import { WEAPONS } from "./weapons";
+import type { Cast } from "./ballistics";
+
+const eye = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 2);
+const muzzle = eye.clone().setZ(eye.z - 0.75);
+const forward = new Vector3(0, 0, -1);
+const clear: Cast = () => undefined;
+
+function setup() {
+  const doc = new Y.Doc();
+  onTestFinished(() => doc.destroy());
+  const world = new SharedWorld(doc);
+  const range = new RangeSession();
+  range.attach(world, 1, "Player");
+  range.setConnected([1]);
+  const shots = vi.fn(),
+    impacts = vi.fn();
+  world.listen(SHOT_SCOPE, shots);
+  world.listen(IMPACT_SCOPE, impacts);
+  return { range, shots, impacts };
+}
+
+it("sweeps through every tick, stops at thin cover and never credits the face behind it", () => {
+  const { range, shots, impacts } = setup();
+  range.start("dragon", "bronze", 0, eye);
+  range.update(4, eye, "dragon");
+  const z = -46.25;
+  const wall: Cast = (origin, direction, limit) => {
+    const t = (z - origin.z) / direction.z;
+    return t >= 0 && t <= limit ? t : undefined;
+  };
+  for (let i = 0; i < 2; i++)
+    range.launch("dragon", "same", eye, muzzle, forward, wall);
+  expect(range.mine?.shots).toBe(1);
+  expect(shots).toHaveBeenCalledTimes(1);
+  range.advanceBullets(4.01, wall);
+  expect(impacts).not.toHaveBeenCalled();
+  range.advanceBullets(4.2, wall);
+  range.advanceBullets(5, wall);
+  expect(impacts).toHaveBeenCalledTimes(1);
+  const impact = impacts.mock.calls[0][0];
+  expect(impact.id).toBe(shots.mock.calls[0][0].id);
+  expect(impact.to[2]).toBeCloseTo(z, 6);
+  expect(impact.to[1]).toBeLessThan(muzzle.y);
+  expect(impact.time).toBeCloseTo(4 + (muzzle.z - z) / WEAPONS.dragon.speed, 6);
+  expect(range.mine?.hits).toBe(0);
+});
+
+it("does not let the barrel poke a shot through cover at the eye", () => {
+  const { range, impacts } = setup();
+  range.update(4, eye, "falcon9");
+  range.launch("falcon9", "shot", eye, muzzle, forward, () => 0.2);
+  range.advanceBullets(5, clear);
+  expect(impacts).toHaveBeenCalledTimes(1);
+  expect(impacts.mock.calls[0][0].to[2]).toBeCloseTo(eye.z - 0.2);
+  expect(range.target(0, 5).visible).toBe(true);
+});
+
+it("continues in free practice after a drop and never carries damage into a new trial", () => {
+  const { range } = setup();
+  range.update(4, eye, "falcon9");
+  range.launch("falcon9", "one", eye, muzzle, forward, clear);
+  range.update(4.01, eye, undefined);
+  range.advanceBullets(4.01, clear);
+  expect(range.target(0, 4.01).visible).toBe(true);
+  range.advanceBullets(4.09, clear);
+  expect(range.target(0, 4.09).visible).toBe(false);
+  range.update(5, eye, "falcon9");
+  range.launch("falcon9", "two", eye, muzzle, forward, clear);
+  range.start("falcon9", "bronze", 2, eye);
+  range.advanceBullets(5.2, clear);
+  expect(range.mine).toMatchObject({ shots: 0, hits: 0, score: 0 });
+});
+
+it.each(["bronze", "gold"] as const)(
+  "leads the off-centre %s bull with a gravity arc and cannot steer the round after firing",
+  (tier) => {
+    const { range, impacts, shots } = setup();
+    const view = new PerspectiveCamera(70, 16 / 9);
+    view.position.set(RANGE.x + RANGE.laneWidth, 1.8, eye.z);
+    view.rotation.set(-0.04, 0.2, 0);
+    view.updateMatrixWorld();
+    range.start("falcon9", tier, 0, view.position);
+    range.update(5, view.position, "falcon9");
+    const ndc = range.target(5, 5).point.project(view);
+    const ray = screenToWorldDirection(
+      view,
+      (ndc.x * view.aspect) / 2,
+      ndc.y / 2,
+      view.aspect,
+      new Vector3(),
+    );
+    const pose = new GunPose();
+    pose.solve(WEAPONS.falcon9, null, view, ray, false, false, range, clear);
+    range.launch(
+      "falcon9",
+      "test",
+      view.position,
+      pose.muzzle,
+      pose.forward,
+      clear,
+    );
+    pose.solve(WEAPONS.falcon9, null, view, forward, true, true, range, clear);
+    range.advanceBullets(5.2, clear);
+    expect(range.mine?.score).toBe(0);
+    range.advanceBullets(5.4, clear);
+    expect(range.mine).toMatchObject({ shots: 1, hits: 1, score: 10 });
+    const { time, to } = impacts.mock.calls[0][0];
+    expect(
+      new Vector3().fromArray(to).distanceTo(range.target(5, time).point),
+    ).toBeLessThan(0.02);
+    const { from, velocity } = shots.mock.calls[0][0];
+    expect(from[1] + velocity[1] * (time - 5) - to[1]).toBeCloseTo(
+      4.905 * (time - 5) ** 2,
+      3,
+    );
+  },
+);

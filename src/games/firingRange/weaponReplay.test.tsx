@@ -369,14 +369,19 @@ it("starts an automatic burst at the first eligible tick after the countdown", a
 });
 
 it.each(rates)(
-  "credits tick 59 and closes the trial at tick 60 across a stall at %i FPS",
+  "credits a bullet arriving just before tick 60 across a stall at %i FPS",
   async (fps) => {
     // The owner has one second left on a bronze trial. The display stalls
-    // between 890 and 1120 ms. Tick 59 is the last eligible firing tick.
-    const run = await replay("falcon9", tap(975, "KeyQ"), fps, true, {
+    // between 890 and 1120 ms. The projectile crosses the face between
+    // ticks 59 and 60, before expiry is processed at tick 60.
+    const run = await replay("falcon9", tap(921, "KeyQ"), fps, true, {
       startMs: -39000,
+      afterStep(tick, range) {
+        if (tick === 59)
+          expect(range.mine).toMatchObject({ shots: 1, hits: 0, score: 0 });
+      },
     });
-    expect(run.shots).toEqual([59]);
+    expect(run.shots).toEqual([56]);
     expect(run.finishedAt).toBe(60);
     expect(run.result).toMatchObject({
       owner: 1,
@@ -390,6 +395,23 @@ it.each(rates)(
 );
 
 it.each(rates)(
+  "counts a tick 59 launch but excludes its late impact at %i FPS",
+  async (fps) => {
+    const run = await replay("falcon9", tap(975, "KeyQ"), fps, true, {
+      startMs: -39000,
+    });
+    expect(run.shots).toEqual([59]);
+    expect(run.finishedAt).toBe(60);
+    expect(run.result).toMatchObject({
+      shots: 1,
+      hits: 0,
+      score: 0,
+      status: "failed",
+    });
+  },
+);
+
+it.each(rates)(
   "restores a live trial for spectators and resets on restart at %i FPS",
   async (fps) => {
     const late = new Y.Doc();
@@ -397,7 +419,7 @@ it.each(rates)(
     const spectator = new RangeSession();
     spectator.attach(new SharedWorld(late), 2, "Guest");
     spectator.setConnected([1, 2]);
-    const run = await replay("falcon9", tap(975, "KeyQ"), fps, true, {
+    const run = await replay("falcon9", tap(907, "KeyQ"), fps, true, {
       startMs: -39000,
       afterStep(tick, range, doc) {
         if (tick === 59) {

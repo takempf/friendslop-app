@@ -2,6 +2,26 @@ import { describe, expect, it } from "vitest";
 import { advanceWeapon, freshWeapon, reloadWeapon, WEAPONS } from "./weapons";
 
 describe("held firearms", () => {
+  it.each(["falcon9", "cmp150", "dragon"] as const)(
+    "kicks the %s after launch and preserves residual climb on a follow-up",
+    (weapon) => {
+      const state = freshWeapon(weapon);
+      const { interval, recoil } = WEAPONS[weapon];
+      advanceWeapon(state, weapon, 0, 0, true, true);
+      expect(state.recoil).toBe(0);
+      advanceWeapon(state, weapon, 1 / 60, 1 / 60, false, false);
+      expect(state.recoil).toBeCloseTo(recoil, 8);
+      advanceWeapon(state, weapon, interval, interval - 1 / 60, false, false);
+      const residual = state.recoil;
+      expect(residual).toBeGreaterThan(0);
+      expect(residual).toBeLessThan(recoil);
+      expect(advanceWeapon(state, weapon, interval, 0, true, true)).toBe(1);
+      expect(state.recoil).toBe(residual);
+      advanceWeapon(state, weapon, interval + 0.5, 0.5, false, false);
+      expect(state.recoil).toBeCloseTo(0, 8);
+    },
+  );
+
   it("requires a fresh press for every pistol shot", () => {
     const s = freshWeapon("falcon9");
     expect(advanceWeapon(s, "falcon9", 0, 1 / 60, true, true)).toBe(1);

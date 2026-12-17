@@ -25,6 +25,7 @@ interface UseContext {
   id: number;
   direction: Vector3;
   manualAim: boolean;
+  moving: boolean;
   tick: number;
   /** On the same monotonic millisecond clock as input events. */
   deadlineMs: number;

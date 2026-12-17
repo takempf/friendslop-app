@@ -1,7 +1,7 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useRapier } from "@react-three/rapier";
-import { Euler, Quaternion, Vector3, type Camera } from "three";
+import { Vector3 } from "three";
+import { screenToWorldDirection } from "@/targeting/screenRay";
 import type { EquipmentBehavior } from "@/gameplay/EquipmentBehavior";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import {
@@ -9,69 +9,23 @@ import {
   PHYSICS_STEP,
 } from "@/gameplay/frameOrder";
 import { EQUIPMENT } from "@/gameplay/equipment";
-import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
+import { useRangeCast } from "./useRangeRules";
+import { GunPose, type EquippedGun } from "./gunPose";
 import { aimState } from "@/targeting/aimState";
 import { useRangeSession } from "./FiringRangeProvider";
-import {
-  advanceWeapon,
-  freshWeapon,
-  reloadWeapon,
-  WEAPONS,
-  type WeaponState,
-} from "./weapons";
-import { BASE_FOV } from "@/components/3d/PlayerController/fieldOfView";
-import { boreY } from "./gunModels";
+import { advanceWeapon, freshWeapon, reloadWeapon, WEAPONS } from "./weapons";
 import { TARGETS } from "@/constants/range";
 
-const up = new Vector3(0, 1, 0),
-  offset = new Vector3(),
-  barrel = new Vector3(),
-  shotDirection = new Vector3();
-const orientation = new Quaternion(),
-  poseEuler = new Euler();
-
-const baseScale = Math.tan((BASE_FOV * Math.PI) / 360);
-// Use the render projection even when the physics step supplies a pose-only
-// camera. Both tracer and model should move inboard on narrow screens.
-function gunPose(
-  camera: Camera,
-  hold: [number, number, number],
-  recoil: number,
-  reload: boolean,
-  bob = 0,
-  swing = 0,
-) {
-  const projection = camera.projectionMatrix.elements;
-  const width = Math.min(1, 0.78 / (projection[0] * baseScale));
-  const height = 1 / (projection[5] * baseScale);
-  offset.set(
-    hold[0] * width,
-    (hold[1] * (1 + height)) / 2 + bob - (reload ? 0.18 : 0),
-    hold[2] + recoil * 0.55 - Math.sin(swing * Math.PI) * 0.35,
-  );
-  poseEuler.set(
-    0.05 + recoil * 1.6 + aimState.screenY * 0.4,
-    (0.142 - aimState.screenX * 0.42) * width,
-    reload ? -0.4 : 0,
-  );
-  orientation.setFromEuler(poseEuler);
-}
 export function useGunBehavior(): EquipmentBehavior {
   const { heldEntityRef, entityGameData, ownerVersions } = useEquipment();
   const range = useRangeSession();
   const camera = useThree((state) => state.camera);
-  const { world, rapier } = useRapier();
+  const cast = useRangeCast();
+  const [pose] = useState(() => new GunPose());
+  const [ray] = useState(() => new Vector3());
   // Only the held weapon needs local timers. A new ownership epoch rebuilds
   // them from the shared ammunition, even after a drop and pickup in one frame.
-  const equipped = useRef<{
-    id: number;
-    ownerVersion: number;
-    reset: number;
-    state: WeaponState;
-    lock: number;
-    whipUntil: number;
-    time: number;
-  } | null>(null);
+  const equipped = useRef<EquippedGun | null>(null);
   useFrame(() => {
     // Publish only the final readout after all physics steps in this frame.
     const id = heldEntityRef.current;
@@ -93,17 +47,27 @@ export function useGunBehavior(): EquipmentBehavior {
         equipped.current?.id === heldEntityRef.current
           ? equipped.current
           : null;
-      const state = gun?.state;
-      const recoil = state?.recoil ?? 0;
-      const bob = ctx.moving ? Math.sin(performance.now() * 0.011) * 0.006 : 0;
-      const swing = gun ? Math.max(0, gun.whipUntil - gun.time) / 0.35 : 0;
       const def = WEAPONS[EQUIPMENT[heldEntityRef.current].variant!];
-      gunPose(camera, def.hold, recoil, !!state?.reloadUntil, bob, swing);
-      position
-        .copy(offset)
-        .applyQuaternion(ctx.camera.quaternion)
-        .add(ctx.camera.position);
-      rotation.copy(ctx.camera.quaternion).multiply(orientation);
+      const matrix = camera.projectionMatrix.elements;
+      screenToWorldDirection(
+        camera,
+        aimState.screenX,
+        aimState.screenY,
+        matrix[5] / matrix[0],
+        ray,
+      );
+      pose.solve(
+        def,
+        gun,
+        ctx.camera,
+        ray,
+        aimState.isManualAiming,
+        ctx.moving,
+        range,
+        cast,
+      );
+      position.copy(pose.position);
+      rotation.copy(pose.rotation);
     },
     use(ctx) {
       const weapon = EQUIPMENT[ctx.id].variant!;
@@ -149,8 +113,17 @@ export function useGunBehavior(): EquipmentBehavior {
         gun.lock = -1;
       }
       if (ctx.reloadPressed) reloadWeapon(state, weapon, now);
-      if (gun.lock >= 0 && !range.target(gun.lock, rangeTime).visible)
-        gun.lock = -1;
+      if (gun.lock >= 0) {
+        const target = range.target(gun.lock, rangeTime);
+        if (
+          !target.visible ||
+          target.point
+            .sub(ctx.camera.position)
+            .normalize()
+            .dot(ctx.camera.getWorldDirection(ray)) <= 0.35
+        )
+          gun.lock = -1;
+      }
       // Capture CMP follow-lock by pointing the manual reticle at a target.
       if (weapon === "cmp150" && state.secondary && ctx.manualAim) {
         // Several distant faces can fit in the same cone. Prefer the one under the reticle.
@@ -228,58 +201,24 @@ export function useGunBehavior(): EquipmentBehavior {
             ctx.firePressed,
           ) === 1;
         if (fired) {
-          shotDirection.copy(ctx.direction);
-          if (weapon === "cmp150" && state.secondary && gun.lock >= 0) {
-            const target = range.target(gun.lock, rangeTime);
-            const toward = target.point
-              .clone()
-              .sub(ctx.camera.position)
-              .normalize();
-            // Follow-lock retains a moving target, but never tracks behind the player.
-            if (
-              target.visible &&
-              toward.dot(ctx.camera.getWorldDirection(barrel)) > 0.35
-            )
-              shotDirection.copy(toward);
-            else gun.lock = -1;
-          }
-          const spread =
-            def.spread * (ctx.manualAim ? 0.3 : 1) * (1 + state.recoil * 5);
-          const phase = (state.shots - 1) * 2.399963;
-          shotDirection.applyAxisAngle(up, Math.cos(phase) * spread);
-          shotDirection.y += Math.sin(phase) * spread;
-          shotDirection.normalize();
-          const ray = new rapier.Ray(ctx.camera.position, shotDirection);
-          const wall = world.castRay(
-            ray,
-            100,
-            true,
-            undefined,
-            GROUND_RAY_COLLISION_GROUPS,
+          pose.solve(
+            def,
+            gun,
+            ctx.camera,
+            ctx.direction,
+            ctx.manualAim,
+            ctx.moving,
+            range,
+            cast,
           );
-          const distance = wall?.timeOfImpact ?? 100;
-          const hit = range.shoot(
-            ctx.camera.position,
-            shotDirection,
-            distance,
-            rangeTime,
+          range.launch(
             weapon,
             `${ctx.id}:${ctx.tick}`,
+            ctx.camera.position,
+            pose.muzzle,
+            pose.forward,
+            cast,
           );
-          const to =
-            hit?.point ??
-            shotDirection
-              .clone()
-              .multiplyScalar(distance)
-              .add(ctx.camera.position);
-          gunPose(camera, def.hold, state.recoil, false);
-          barrel
-            .set(0, boreY, def.muzzleZ)
-            .applyQuaternion(orientation)
-            .add(offset)
-            .applyQuaternion(ctx.camera.quaternion)
-            .add(ctx.camera.position);
-          range.effect(barrel, to, weapon, rangeTime);
         }
       }
       const data = entityGameData.current.get(ctx.id);

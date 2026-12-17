@@ -1,0 +1,34 @@
+import { Vector3 } from "three";
+import { GRAVITY } from "@/constants/physics";
+import type { WeaponId } from "./weapons";
+
+export const MAX_DISTANCE = 100;
+export type Cast = (
+  from: Vector3,
+  direction: Vector3,
+  limit: number,
+) => number | undefined;
+
+export interface Bullet {
+  id: string;
+  weapon: WeaponId;
+  trialId?: string;
+  scoring: boolean;
+  origin: Vector3;
+  velocity: Vector3;
+  time: number;
+  age: number;
+}
+
+// Both swept collision and presentation sample the same gravity arc. The
+// launch velocity is immutable, even when the lock or camera moves later.
+export function flightPosition(
+  origin: Vector3,
+  velocity: Vector3,
+  age: number,
+  out: Vector3,
+) {
+  out.copy(origin).addScaledVector(velocity, age);
+  out.y += 0.5 * GRAVITY * age * age;
+  return out;
+}
