@@ -15,49 +15,56 @@ export const plates: readonly Plate[] = [
   // IDs 0 and 1 belonged to the retired court plates. Keep network IDs stable.
   ...[1, -1].map((s, i): Plate => ({
     id: 2 + i,
-    face: [-11.45, 1.68, RANGE.z + (s * RANGE.laneWidth) / 2],
+    face: [RANGE.x + (s * RANGE.laneWidth) / 2, 1.68, RANGE.firingLine - 2.25],
   })),
   ...[1, -1].map((s, i): Plate => ({
     id: 4 + i,
-    face: [-19.45, 3.48, RANGE.z + (s * RANGE.laneWidth) / 2],
+    face: [RANGE.x + (s * RANGE.laneWidth) / 2, 3.48, RANGE.firingLine - 11.45],
   })),
 ];
 
 export function mountPlates(room: Room) {
   for (const plate of plates) {
     const [x, y, z] = plate.face;
-    const center: Point = [x - 0.09, y, z];
-    const dimensions: Point = [0.18, 0.8, 0.8];
-    room.trim("steel", center, dimensions);
-    room.colliders.push({ center, size: dimensions, restitution: 0.5, plate });
-    for (let i = -3; i <= 3; i++)
-      room.trim("rubber", [x + 0.006, y + i * 0.085, z], [0.012, 0.055, 0.6]);
-    for (const s of [-1, 1]) {
-      room.trim("aluminum", [x + 0.009, y, z + 0.37 * s], [0.037, 0.8, 0.042]);
-      room.trim("warm", [x + 0.03, y, z + 0.37 * s], [0.012, 0.22, 0.03]);
-    }
+    const center: Point = [x, y, z - 0.09];
+    const radius = PLATE_SIZE / 2;
+    room.taper("steel", [x, y, z - 0.18], [x, y, z], radius, radius, 48);
+    room.taper(
+      "rubber",
+      [x, y, z],
+      [x, y, z + 0.01],
+      radius * 0.9,
+      radius * 0.9,
+      48,
+    );
+    room.colliders.push({
+      center,
+      size: [PLATE_SIZE, PLATE_SIZE, 0.18],
+      restitution: 0.5,
+      plate,
+    });
     // Suspend the high pair so the far lane stays clear through a full sweep.
     const anchor = y > 3 ? RANGE.ceiling : 0;
     const direction = Math.sign(y - anchor);
     room.solid(
       "steel",
-      [x - 0.095, (anchor + y) / 2, z],
+      [x, (anchor + y) / 2, z - 0.095],
       [0.14, Math.abs(anchor - y), 0.16],
     );
     room.solid(
       "rubber",
-      [x - 0.095, anchor + direction * 0.095, z],
+      [x, anchor + direction * 0.095, z - 0.095],
       [0.62, 0.19, 0.63],
     );
     room.trim(
       "orange",
-      [x - 0.095, anchor + direction * 0.21, z],
+      [x, anchor + direction * 0.21, z - 0.095],
       [0.34, 0.06, 0.35],
     );
     room.trim(
       "aluminum",
-      [x - 0.018, y - direction * 0.51, z],
-      [0.04, 0.22, 0.18],
+      [x, y - direction * 0.46, z - 0.012],
+      [0.18, 0.22, 0.04],
     );
   }
 }
@@ -87,7 +94,7 @@ export function breakPlate(
 }
 
 /** Called only by the owner of a collision or shot. Distance is measured
- * to the square face, so a miss cannot break a panel through its backing. */
+ * to the circular face, so a miss cannot break a panel through its backing. */
 export function strikePlates(
   world: ISharedWorld | null,
   owner: number,
@@ -100,12 +107,13 @@ export function strikePlates(
     id,
     face: [x, y, z],
   } of plates) {
-    const depth = point.x - x;
+    const depth = point.z - z;
     if (depth < -0.015 || depth > radius + 0.015) continue;
-    const lateral = point.z - z;
-    const u = Math.max(0, Math.abs(lateral) - PLATE_SIZE / 2);
-    const v = Math.max(0, Math.abs(point.y - y) - PLATE_SIZE / 2);
-    if (!(u * u + v * v + depth * depth <= (radius + 0.015) ** 2)) continue;
+    const outside = Math.max(
+      0,
+      Math.hypot(point.x - x, point.y - y) - PLATE_SIZE / 2,
+    );
+    if (!(Math.hypot(outside, depth) <= radius + 0.015)) continue;
     breakPlate(world, id, owner, now);
   }
 }

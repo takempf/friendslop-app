@@ -11,6 +11,7 @@ import { Simulation, type Module } from "./Simulation";
 
 const items = Object.values(EQUIPMENT);
 const zero = { x: 0, y: 0, z: 0 };
+const upright = { ...zero, w: 1 };
 export function SimulationBridge({ modules }: { modules: readonly Module[] }) {
   const [simulation] = useState(() => new Simulation());
   const { sync, myId } = useGameSync();
@@ -71,6 +72,8 @@ export function SimulationBridge({ modules }: { modules: readonly Module[] }) {
       body.setBodyType(rapier.RigidBodyType.KinematicPositionBased, true);
       body.setTranslation({ x, y, z }, true);
       body.setNextKinematicTranslation({ x, y, z });
+      body.setRotation(upright, true);
+      body.setNextKinematicRotation(upright);
       returnToSpawn(id);
     }
   });

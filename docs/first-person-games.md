@@ -16,9 +16,9 @@ Losing focus, rotating the screen, losing a pointer or disconnecting a controlle
 
 ## Summit
 
-Everyone arrives in the glass atrium. Follow the vermilion stripe and basketball symbol to **01 Court** or the cobalt stripe and crosshair to **02 Range**. Both entrances open directly off the atrium. The signs above the exits point back to the atrium. If you fall out of the level, you return to your starting position.
+Everyone arrives in the glass atrium. Turn left and follow the vermilion stripe to **01 Court**. Turn right at spawn and follow the cobalt stripe to **02 Range**. The signs above the exits point back to the atrium. If you fall out of the level, you return to your starting position.
 
-Look for four white tiles with a split orange diamond between the shooting lanes. Hit one with a hard throw, a shot or a nearby blast to break its ceramic face. The mount stays in place and a fresh face appears after 12 seconds. Only the hanging round targets count toward range scores.
+Look for four round white plates with a split orange diamond between the shooting lanes. Hit one with a hard throw, a shot or a nearby blast to break its ceramic face. The mount stays in place and a fresh face appears after 12 seconds. Only the six suspended bullseyes count toward range scores.
 
 A full day lasts 16 real minutes. The sun, moon, stars, fog and lighting follow the device clock. Players with similar system clocks see the same phase, including late joiners. Cloud movement runs locally. Battery mode keeps the day/night cycle with clouds and shadows off.
 
@@ -32,11 +32,11 @@ Enter at midcourt. The maple floor extends four metres past the sidelines and ba
 
 ## Firing range
 
-The 52 × 16 m range has three booths and six shared guns. Pick up a weapon at a stand near the entrance. Each booth has a near and far target, with both distances shown overhead in metres from the firing line. In free practice, one hit breaks a target for everyone and a new face appears after 12 seconds. Use the blue terminal on the left to start a timed trial with a fresh set.
+The 72 × 28 m concrete hall has three lanes and six shared guns. Pick up a weapon at a stand near the entrance. The overhead signs show the distances from the firing line. The left lane has targets at 8 and 30 metres, the middle at 14 and 40, and the right at 20 and 50. In free practice, one hit breaks a target for everyone and a new face appears after 12 seconds. Use the blue terminal on the left to start a timed trial with a fresh set.
 
 - E / X picks up or drops a weapon. While holding it, aim at a bronze/silver/gold terminal button and press E / X to start. Three seconds of countdown give time to face downrange.
 - LMB, Q or RT fires. RMB, F or LT uses the existing free-aim reticle. R / Y reloads; B / RB toggles the alternate function. Automatic weapons repeat while held; the pistol needs a fresh press. The charge meter is disabled for guns. HUD shows ammunition, function, hit confirmation, time and goals.
-- Falcon 9 uses an eight-round magazine and a pistol-whip alternate. The name follows this project's requested weapon name; its reference is Perfect Dark's Falcon 2.
+- Falcon 9 is an eight-round semiautomatic pistol. The chrome slide cycles with each shot. Allow at least 120 ms between presses. Alternate fire performs a pistol whip.
 - Dragon uses a 30-round magazine, slower automatic fire and 2x manual-aim zoom. Alternate fire throws the gun as a proximity charge, armed after 0.8s and recovered to its rack after detonation or an eight-second timeout. Nearby targets trigger it. Its launch counts once; old-trial detonations cannot change a new trial's score.
 - CMP150 uses a 32-round magazine, faster fire and greater hip-fire spread. In its alternate mode, manually point the reticle at a target to acquire a follow-lock. Tracking ends when the target disappears or moves behind the player; bullets still stop at walls.
 - Bronze gives 40 seconds for 80 points, 30% accuracy and two destroyed targets. Silver gives 30 seconds for 150 points, 50% and four targets; gold gives 30 seconds for 220 points, 65% and six targets. All three goals are required. These are original trial tunings inspired by Perfect Dark, not exact reproductions of its weapon challenges.
@@ -79,7 +79,7 @@ Held items render from their camera-authored pose after Rapier interpolation, an
 
 ## Multiplayer contract
 
-`IGameSync` provides transient presence; `ISharedWorld` provides transport-independent durable entity checkpoints and scoped session records. `SharedWorld` implements that contract using the existing Yjs document. Room names carry a `:world-v9` suffix to keep players on the same facility layout and equipment registry. All participants need the updated client.
+`IGameSync` provides transient presence; `ISharedWorld` provides transport-independent durable entity checkpoints and scoped session records. `SharedWorld` implements that contract using the existing Yjs document. Room names carry a `:world-v10` suffix to keep players on the same facility layout and equipment registry. All participants need the updated client.
 
 - The owner simulates an entity. Other peers render kinematic replicas with frame-rate-independent smoothing.
 - A single publisher samples the latest completed state every third tick. It sends at most one 20 Hz awareness update per frame after catch-up, with separate durable transitions. Sleeping items and unchanged poses avoid repeated motion. Idle presence refreshes once a second.

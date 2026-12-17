@@ -2,7 +2,15 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import { Matrix4, Vector3 } from "three";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import { createTrial, targetAt, inFiringBay } from "@/games/firingRange/trials";
-import { LANES, RANGE, TARGETS, trialButton } from "@/constants/range";
+import {
+  LANES,
+  RANGE,
+  TARGETS,
+  TARGET_RADIUS,
+  CONSOLE_Z,
+  CONSOLE_WALL,
+  trialButton,
+} from "@/constants/range";
 import { EQUIPMENT } from "@/gameplay/equipment";
 import { atriumSpawn, rooms, type Point } from "./layout";
 import {
@@ -26,11 +34,18 @@ beforeAll(async () => {
     for (const {
       center,
       size: [x, y, z],
+      plate,
     } of room.colliders)
       world.createCollider(
-        RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2).setTranslation(
-          ...center,
-        ),
+        (plate
+          ? RAPIER.ColliderDesc.cylinder(z / 2, x / 2).setRotation({
+              x: Math.SQRT1_2,
+              y: 0,
+              z: 0,
+              w: Math.SQRT1_2,
+            })
+          : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2)
+        ).setTranslation(...center),
       );
   world.step();
 });
@@ -73,18 +88,23 @@ it("gives all eight arrival slots clear approaches to both activities", () => {
     const { position, yaw } = atriumSpawn(id);
     const [x, , z] = position;
     const eye: Point = [x, 1.83, z];
-    for (const door of [
-      [gates.court.center[0], 1.8, gates.court.center[2]],
-      [-2, 1.8, -25],
-    ] as Point[]) {
+    for (const gate of Object.values(gates)) {
+      const door: Point = [gate.center[0], 1.8, gate.center[2]];
       expect(ray(eye, door)).toBeNull();
       const forward = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-      expect(
-        forward.angleTo(new Vector3(...door).sub(new Vector3(...eye))),
-      ).toBeLessThan(Math.PI / 3.5);
+      const dir = new Vector3(...door).sub(new Vector3(...eye));
+      expect(forward.dot(dir)).toBeGreaterThan(0);
+      // Both destinations are ahead, one on either side of the player.
+      expect(Math.sign(forward.cross(dir).y)).toBe(
+        gate === gates.court ? 1 : -1,
+      );
     }
     walk(position, [COURT.x, 1.04, COURT.entryZ], [COURT.x, 1.04, COURT.z]);
-    walk(position, [-2.85, 1.04, -26.2], [-6.4, 1.04, -26.2]);
+    walk(
+      position,
+      [RANGE.x, 1.04, RANGE.entrance],
+      [RANGE.x, 1.04, RANGE.firingLine + 3],
+    );
   }
 });
 it("avoids spawning a late joiner inside peers occupying the preferred slots", () => {
@@ -93,18 +113,22 @@ it("avoids spawning a late joiner inside peers occupying the preferred slots", (
 });
 it("opens all three booths onto two targets and contains each shot at the new backstop", () => {
   const room = rooms.find((r) => r.zone === "range")!;
-  expect(room.floor.size).toEqual([52, 0.5, 16]);
+  expect(room.floor.size).toEqual([28, 0.5, 72]);
   for (const [i, { lane }] of TARGETS.entries()) {
     const target = targetAt(i, undefined, 0).point;
-    const z = LANES[lane];
-    const firingPoint: Point = [-8.6, 1.04, z];
-    walk([-6.4, 1.04, -26.2], [-6.4, 1.04, z], firingPoint);
+    const x = LANES[lane];
+    const firingPoint: Point = [x, 1.04, RANGE.firingLine + 1.4];
+    walk(
+      [RANGE.x, 1.04, RANGE.firingLine + 3],
+      [x, 1.04, RANGE.firingLine + 3],
+      firingPoint,
+    );
     expect(inFiringBay(new Vector3(...firingPoint))).toBe(true);
-    expect(ray([-8.6, 1.83, z], target.toArray())).toBeNull();
+    expect(ray([x, 1.83, firingPoint[2]], target.toArray())).toBeNull();
     expect(
-      ray([-8.6, 1.83, target.z], [RANGE.back - 1, 1.83, target.z])
+      ray([target.x, 1.83, firingPoint[2]], [target.x, 1.83, RANGE.back - 1])
         ?.timeOfImpact,
-    ).toBeCloseTo(-8.6 - RANGE.back - 0.3, 3);
+    ).toBeCloseTo(firingPoint[2] - RANGE.back - 0.8, 3);
   }
   for (const id of [16, 17, 18, 19, 20, 21]) {
     const [x, y, z] = EQUIPMENT[id].spawn;
@@ -112,8 +136,12 @@ it("opens all three booths onto two targets and contains each shot at the new ba
   }
 });
 it("lets a player walk to and use all three trial buttons with a weapon", () => {
-  const eye: Point = [-6.4, 1.83, -19.55];
-  walk([-6.4, 1.04, -26.2], [eye[0], 1.04, eye[2]]);
+  const eye: Point = [CONSOLE_WALL + 2.6, 1.83, CONSOLE_Z];
+  walk(
+    [RANGE.x, 1.04, RANGE.entrance - 2],
+    [eye[0], 1.04, RANGE.entrance - 2],
+    [eye[0], 1.04, eye[2]],
+  );
   for (let i = 0; i < 3; i++) {
     const button = trialButton(i);
     expect(new Vector3(...eye).distanceTo(new Vector3(...button))).toBeLessThan(
@@ -125,15 +153,15 @@ it("lets a player walk to and use all three trial buttons with a weapon", () => 
 it("keeps moving targets clear of the practice plate stands for a full gold trial", () => {
   const trial = createTrial(1, "Tester", "dragon", "gold", 0);
   for (const [index, { lane }] of TARGETS.entries()) {
-    const origin: Point = [-8.6, 1.83, LANES[lane]];
+    const origin: Point = [LANES[lane], 1.83, RANGE.firingLine + 1.4];
     for (let t = trial.start; t < trial.end; t += 0.1) {
       const { point, angle } = targetAt(index, trial, t);
       // Check both edges of a rotating target as well as its centre.
-      for (const edge of [-0.6, 0, 0.6]) {
+      for (const edge of [-TARGET_RADIUS, 0, TARGET_RADIUS]) {
         const p: Point = [
-          point.x + edge * Math.sin(angle),
+          point.x + edge * Math.cos(angle),
           point.y,
-          point.z + edge * Math.cos(angle),
+          point.z - edge * Math.sin(angle),
         ];
         const obstacle = ray(origin, p);
         if (obstacle)
@@ -146,7 +174,7 @@ it("keeps moving targets clear of the practice plate stands for a full gold tria
 });
 
 it("lets a player hit each ceramic face from the playing area", () => {
-  const eye: Point = [-8.6, 1.83, -25];
+  const eye: Point = [RANGE.x, 1.83, RANGE.firingLine + 1.4];
   for (const { face } of plates) {
     const distance = new Vector3(...eye).distanceTo(new Vector3(...face));
     const end = new Vector3(...face).lerp(new Vector3(...eye), -0.03);
@@ -333,7 +361,7 @@ it("bakes distinct light spill into the white atrium floor by each gate", () => 
     return new Vector3().fromBufferAttribute(spill, index);
   };
   const court = near(COURT.x, COURT.entryZ),
-    range = near(-2, -25),
+    range = near(RANGE.x, RANGE.entrance),
     center = near(6, -20);
   expect(court.x).toBeGreaterThan(court.z * 2);
   expect(range.z).toBeGreaterThan(range.x * 2);
@@ -354,11 +382,14 @@ it("places the valley below the summit and the forest outside the shell", () => 
     if (y < WATER_Y) below++;
     if (y > 8) peaks++;
     if (
-      Math.abs(x - COURT.x) < COURT.halfLength &&
-      Math.abs(z - COURT.z) < COURT.halfWidth &&
-      y >= 0
+      y >= 0 &&
+      rooms.some(
+        ({ floor: { center, size } }) =>
+          Math.abs(x - center[0]) <= size[0] / 2 &&
+          Math.abs(z - center[2]) <= size[2] / 2,
+      )
     )
-      throw Error("Terrain intersects court");
+      throw Error("Terrain intersects building");
   }
   expect(below).toBeGreaterThan(0);
   expect(peaks).toBeGreaterThan(0);

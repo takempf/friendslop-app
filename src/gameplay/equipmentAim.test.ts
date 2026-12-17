@@ -35,10 +35,10 @@ describe("equipment aim used by the firing ray", () => {
     "hits an off-center locked bullseye on %s",
     (device) => {
       const camera = new PerspectiveCamera(75, 16 / 9, 0.1, 100);
-      camera.position.set(-8, 1.8, -21);
-      camera.lookAt(-16, 1.8, -21); // Screen center misses the target by one metre.
-      camera.updateMatrixWorld();
       const target = targetAt(0, undefined, 0);
+      // Screen center misses the target by one metre.
+      camera.position.copy(target.point).add(new Vector3(1, 0, 8));
+      camera.updateMatrixWorld();
       const system = new TargetingSystem();
       system.registerProvider({
         kind: "shooting-target",

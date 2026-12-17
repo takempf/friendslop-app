@@ -21,7 +21,9 @@ export function plateInk() {
   ctx.fillRect(0, 0, 256, 256);
   ctx.strokeStyle = "#243345";
   ctx.lineWidth = 5;
-  ctx.strokeRect(9, 9, 238, 238);
+  ctx.beginPath();
+  ctx.arc(128, 128, 118, 0, 2 * Math.PI);
+  ctx.stroke();
   ctx.translate(128, 128);
   ctx.rotate(Math.PI / 4);
   ctx.strokeStyle = signal.orange;
@@ -74,6 +76,33 @@ function symbol(
     }
   }
   ctx.restore();
+}
+
+export function directionsInk() {
+  const { map, ctx } = sheet(1024, 128);
+  ctx.font = "900 64px Arial, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#fbfdff";
+  ctx.fillRect(511, 24, 2, 80);
+  for (const gate of Object.values(gates)) {
+    const left = gate === gates.court;
+    ctx.save();
+    ctx.fillText(gate.label, left ? 154 : 608, 68, 265);
+    ctx.translate(left ? 0 : 1024, 64);
+    ctx.scale(left ? 1 : -1, 1);
+    ctx.strokeStyle = ctx.fillStyle = signal[gate.accent];
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(72, -31);
+    ctx.lineTo(41, 0);
+    ctx.lineTo(72, 31);
+    ctx.moveTo(42, 0);
+    ctx.lineTo(112, 0);
+    ctx.stroke();
+    symbol(ctx, gate, 452, 0, 33);
+    ctx.restore();
+  }
+  return map;
 }
 
 export function gateInk(gate: Gate, returning: boolean, height: number) {

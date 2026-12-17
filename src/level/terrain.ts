@@ -44,7 +44,13 @@ function terrainHeight(x: number, z: number, noise: number) {
     (40 + 10 * Math.sin(bearing * 9) + 6 * Math.cos(bearing * 19));
   const valley = foothills + Math.max(near, peaks);
   const crags = noise * Math.min(distance * 0.32, r > 95 ? 11 : 4);
-  return Math.max(summit, valley) + crags;
+  // The far end of the hall reaches the ridge. Keep even the coarse
+  // mountain triangles adjoining the foundation below the slab.
+  return (
+    summit +
+    MathUtils.smoothstep(distance, 8, 18) * Math.max(0, valley - summit) +
+    crags
+  );
 }
 
 // Concentrate triangles near the playable space, then use broad facets for the skyline.

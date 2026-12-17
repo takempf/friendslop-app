@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { CuboidCollider, useRapier } from "@react-three/rapier";
+import { CylinderCollider, useRapier } from "@react-three/rapier";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { InstancedMesh, Matrix4 } from "three";
 import { useEquipment } from "@/gameplay/EquipmentContext";
@@ -22,7 +22,7 @@ import {
 } from "./plates";
 
 const transforms = plates.map(({ face: [x, y, z] }) =>
-  new Matrix4().makeRotationY(Math.PI / 2).setPosition(x + 0.032, y, z),
+  new Matrix4().makeRotationX(Math.PI / 2).setPosition(x, y, z + 0.032),
 );
 
 // Rapier reports contact forces per fixed step, including short contacts
@@ -30,15 +30,16 @@ const transforms = plates.map(({ face: [x, y, z] }) =>
 export function PlateMount({
   id,
   center,
-  size: [x, y, z],
+  size: [diameter, , depth],
   restitution,
 }: Box & { id: number; restitution: number }) {
   const { sync, myId } = useGameSync();
   const { bodyRefs, ownedEntityIds } = useEquipment();
   return (
-    <CuboidCollider
+    <CylinderCollider
       position={center}
-      args={[x / 2, y / 2, z / 2]}
+      rotation={[Math.PI / 2, 0, 0]}
+      args={[depth / 2, diameter / 2]}
       restitution={restitution}
       onContactForce={({ other, totalForceMagnitude }) => {
         const body = other.rigidBody;
@@ -122,7 +123,7 @@ export function PracticePlates() {
         frustumCulled={false}
         receiveShadow
       >
-        <boxGeometry args={[PLATE_SIZE, PLATE_SIZE, 0.036]} />
+        <cylinderGeometry args={[PLATE_SIZE / 2, PLATE_SIZE / 2, 0.036, 48]} />
         <meshStandardMaterial
           map={ink}
           roughness={0.23}

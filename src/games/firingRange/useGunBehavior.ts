@@ -19,6 +19,7 @@ import {
   WEAPONS,
   type WeaponState,
 } from "./weapons";
+import { boreY } from "./gunModels";
 import { TARGETS } from "@/constants/range";
 
 const up = new Vector3(0, 1, 0),
@@ -27,6 +28,27 @@ const up = new Vector3(0, 1, 0),
   shotDirection = new Vector3();
 const orientation = new Quaternion(),
   poseEuler = new Euler();
+
+// Use the same grip and orientation for the held mesh and tracer origin.
+function gunPose(
+  hold: [number, number, number],
+  recoil: number,
+  reload: boolean,
+  bob = 0,
+  swing = 0,
+) {
+  offset.set(
+    hold[0],
+    hold[1] + bob - (reload ? 0.18 : 0),
+    hold[2] + recoil * 0.55 - Math.sin(swing * Math.PI) * 0.35,
+  );
+  poseEuler.set(
+    0.075 + recoil * 1.6 + aimState.screenY * 0.5,
+    0.11 - aimState.screenX * 0.5,
+    reload ? -0.4 : 0,
+  );
+  orientation.setFromEuler(poseEuler);
+}
 export function useGunBehavior(): EquipmentBehavior {
   const { heldEntityRef, entityGameData, ownerVersions } = useEquipment();
   const range = useRangeSession();
@@ -67,23 +89,13 @@ export function useGunBehavior(): EquipmentBehavior {
       const recoil = state?.recoil ?? 0;
       const bob = ctx.moving ? Math.sin(performance.now() * 0.011) * 0.012 : 0;
       const swing = gun ? Math.max(0, gun.whipUntil - gun.time) / 0.35 : 0;
-      offset.set(
-        0.25,
-        -0.26 + bob,
-        -0.5 + recoil * 0.7 - Math.sin(swing * Math.PI) * 0.35,
-      );
-      if (state?.reloadUntil) offset.y -= 0.18;
+      const def = WEAPONS[EQUIPMENT[heldEntityRef.current].variant!];
+      gunPose(def.hold, recoil, !!state?.reloadUntil, bob, swing);
       position
-        .copy(offset.applyQuaternion(ctx.camera.quaternion))
+        .copy(offset)
+        .applyQuaternion(ctx.camera.quaternion)
         .add(ctx.camera.position);
-      poseEuler.set(
-        recoil * 1.6 + aimState.screenY * 0.5,
-        -aimState.screenX * 0.5,
-        state?.reloadUntil ? -0.4 : 0,
-      );
-      rotation
-        .copy(ctx.camera.quaternion)
-        .multiply(orientation.setFromEuler(poseEuler));
+      rotation.copy(ctx.camera.quaternion).multiply(orientation);
     },
     use(ctx) {
       const weapon = EQUIPMENT[ctx.id].variant!;
@@ -252,8 +264,11 @@ export function useGunBehavior(): EquipmentBehavior {
               .clone()
               .multiplyScalar(distance)
               .add(ctx.camera.position);
+          gunPose(def.hold, state.recoil, false);
           barrel
-            .set(0.25, -0.22, -0.8)
+            .set(0, boreY, def.muzzleZ)
+            .applyQuaternion(orientation)
+            .add(offset)
             .applyQuaternion(ctx.camera.quaternion)
             .add(ctx.camera.position);
           range.effect(barrel, to, weapon, rangeTime);

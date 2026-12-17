@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { gates } from "./fixtures";
-import { gateInk } from "./markings";
+import { gateInk, directionsInk } from "./markings";
 
 function Lettering({
   gate,
@@ -28,10 +28,28 @@ function Lettering({
 }
 
 export function GateSigns() {
-  return Object.values(gates).map((gate) => (
-    <group key={gate.number} position={gate.center} rotation={[0, gate.yaw, 0]}>
-      <Lettering gate={gate} />
-      <Lettering gate={gate} returning />
-    </group>
-  ));
+  const [directions] = useState(directionsInk);
+  useEffect(() => () => directions.dispose(), [directions]);
+  return (
+    <>
+      <mesh position={[-1.823, 2.75, -20]} rotation-y={Math.PI / 2}>
+        <planeGeometry args={[6.4, 0.8]} />
+        <meshBasicMaterial
+          map={directions}
+          alphaTest={0.42}
+          toneMapped={false}
+        />
+      </mesh>
+      {Object.values(gates).map((gate) => (
+        <group
+          key={gate.number}
+          position={gate.center}
+          rotation={[0, gate.yaw, 0]}
+        >
+          <Lettering gate={gate} />
+          <Lettering gate={gate} returning />
+        </group>
+      ))}
+    </>
+  );
 }

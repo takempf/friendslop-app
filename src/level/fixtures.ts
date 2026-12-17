@@ -18,13 +18,13 @@ export const gates = {
     label: "COURT",
   },
   range: {
-    center: [RANGE.entrance, 0, RANGE.z],
-    width: 5.6,
-    clearance: 3.5,
-    returnHeight: 0.54,
+    center: [RANGE.x, 0, RANGE.entrance],
+    width: 8.4,
+    clearance: 5.5,
+    returnHeight: 0.92,
     height: 2.15,
     accent: "blue",
-    yaw: Math.PI / 2,
+    yaw: 0,
     number: "02",
     label: "RANGE",
   },
@@ -39,9 +39,7 @@ export function entryFrame(room: Room, kind: keyof typeof gates) {
     accent,
   } = gates[kind];
   const at = (u: number, y: number, d: number): Point =>
-    kind === "court" ? [x - u, y, z - d] : [x + d, y, z - u];
-  const size = (a: number, b: number, c: number): Point =>
-    kind === "court" ? [a, b, c] : [c, b, a];
+    kind === "court" ? [x - u, y, z - d] : [x + u, y, z + d];
   function plate(
     finish: Finish,
     u: number,
@@ -51,9 +49,9 @@ export function entryFrame(room: Room, kind: keyof typeof gates) {
     b: number,
     c: number,
   ) {
-    room.trim(finish, at(u, y, d), size(a, b, c));
+    room.trim(finish, at(u, y, d), [a, b, c]);
   }
-  room.solid(accent, at(0, h + height / 2, 0), size(w, height, 0.44));
+  room.solid(accent, at(0, h + height / 2, 0), [w, height, 0.44]);
   plate("steel", 0, h + height, 0.07, w + 1.48, 0.13, 0.52);
   plate("enamel", 0, h + height + 0.12, 0.28, w + 1.6, 0.16, 0.55);
   plate("steel", 0, h + 0.06, 0, w, 0.12, 0.55);
@@ -178,82 +176,27 @@ export function lightTray(
     }
 }
 
-export function windowBench(room: Room, x: number) {
-  const z = -28.88;
-  room.solid("steel", [x, 0.14, z], [4.24, 0.28, 0.62]);
-  room.solid("enamel", [x, 0.36, z], [4.8, 0.16, 0.92]);
-  room.trim("cool", [x, 0.25, z + 0.32], [4.12, 0.035, 0.024]);
+export function windowBench(room: Room, z: number) {
+  const x = -0.88;
+  room.solid("steel", [x, 0.14, z], [0.62, 0.28, 4.24]);
+  room.solid("enamel", [x, 0.36, z], [0.92, 0.16, 4.8]);
+  room.trim("cool", [x + 0.32, 0.25, z], [0.024, 0.035, 4.12]);
   for (const s of [-1, 1]) {
-    // Paired cantilevered seats share a low central table.
-    for (const dx of [0.84, 1.82]) {
-      const u = x + s * dx;
-      room.trim("blue", [u, 0.496, z + 0.035], [0.95, 0.12, 0.79]);
-      room.beam("blue", [u, 0.53, z - 0.29], [u, 1.1, z - 0.43], 0.95, 0.13);
+    for (const dz of [0.84, 1.82]) {
+      const u = z + s * dz;
+      room.trim("blue", [x + 0.035, 0.496, u], [0.79, 0.12, 0.95]);
+      room.beam("blue", [x - 0.29, 0.53, u], [x - 0.43, 1.1, u], 0.13, 0.95);
       room.beam(
         "aluminum",
-        [u, 0.41, z - 0.38],
-        [u, 1.03, z - 0.51],
-        0.08,
+        [x - 0.38, 0.41, u],
+        [x - 0.51, 1.03, u],
         0.06,
+        0.08,
       );
     }
-    room.trim("aluminum", [x + s * 2.31, 0.61, z], [0.05, 0.4, 0.06]);
-    room.trim("aluminum", [x + s * 2.31, 0.81, z], [0.06, 0.055, 0.68]);
-    room.trim("steel", [x + s * 0.26, 0.459, z], [0.04, 0.05, 0.59]);
+    room.trim("aluminum", [x, 0.61, z + s * 2.31], [0.06, 0.4, 0.05]);
+    room.trim("aluminum", [x, 0.81, z + s * 2.31], [0.68, 0.055, 0.06]);
+    room.trim("steel", [x, 0.459, z + s * 0.26], [0.59, 0.05, 0.04]);
   }
-  room.solid("steel", [x, 0.75, z - 0.4], [4.61, 0.69, 0.1]);
-}
-
-// Service access outside the curtain wall above the firing bay.
-export function roofPlant(room: Room) {
-  const roof = RANGE.ceiling + 0.4;
-  for (const z of [-28, -22]) {
-    room.trim("steel", [-6.2, roof + 0.15, z], [3.5, 0.3, 2.26]);
-    room.trim("enamel", [-6.2, roof + 1, z], [3.4, 1.43, 2.18]);
-    room.trim("aluminum", [-6.2, roof + 1.75, z], [3.54, 0.09, 2.31]);
-    room.trim("steel", [-4.48, roof + 1, z], [0.08, 1.04, 1.85]);
-    for (let i = 0; i < 7; i++)
-      room.trim(
-        "aluminum",
-        [-4.4, roof + 0.57 + i * 0.14, z],
-        [0.1, 0.05, 1.9],
-      );
-    for (const u of [-7, -5.4])
-      room.taper(
-        "steel",
-        [u, roof + 1.78, z],
-        [u, roof + 1.95, z],
-        0.64,
-        0.64,
-        12,
-      );
-    room.trim("orange", [-4.44, roof + 1.62, z], [0.1, 0.075, 2.1]);
-  }
-  for (const z of [-25.28, -24.72]) {
-    room.taper(
-      "aluminum",
-      [-13, roof + 0.35, z],
-      [-4, roof + 0.35, z],
-      0.2,
-      0.2,
-      8,
-    );
-    for (let i = 0; i < 5; i++)
-      room.taper(
-        "steel",
-        [-12.5 + i * 2, roof + 0.35, z],
-        [-12.38 + i * 2, roof + 0.35, z],
-        0.23,
-        0.23,
-        8,
-      );
-  }
-  for (let i = 0; i <= 8; i++)
-    room.trim(
-      "steel",
-      [-9, roof + 0.58, RANGE.z - 7.8 + i * 1.95],
-      [0.055, 1.16, 0.055],
-    );
-  for (const y of [roof + 0.6, roof + 1.15])
-    room.trim("steel", [-9, y, RANGE.z], [0.06, 0.06, 15.65]);
+  room.solid("steel", [x - 0.4, 0.75, z], [0.1, 0.69, 4.61]);
 }

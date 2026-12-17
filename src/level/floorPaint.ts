@@ -131,34 +131,32 @@ const atrium = /* glsl */ `
   vec4 floorInk(vec2 point) {
     vec2 a = point-vec2(${gates.court.center[0].toFixed(2)},${gates.court.center[2].toFixed(2)});
     vec2 b = point-vec2(${gates.range.center[0].toFixed(2)},${gates.range.center[2].toFixed(2)});
-    vec4 orange = route(-a,10.2,${rgb(signal.orange)},true);
-    vec4 blue = route(vec2(-b.y,b.x),10.7,${rgb(signal.blue)},false);
+    vec4 orange = route(-a,9.4,${rgb(signal.orange)},true);
+    vec4 blue = route(b,9.4,${rgb(signal.blue)},false);
     return orange.a > blue.a ? orange : blue;
   }
 `;
 
 const range = /* glsl */ `
   vec4 floorInk(vec2 point) {
-    float x = ${RANGE.firingLine.toFixed(2)} - point.x;
-    float z = point.y - (${RANGE.z.toFixed(2)});
-    const float lane = ${RANGE.laneWidth};
-    float u = mod(z + 0.5*lane, lane) - 0.5*lane;
-    float inside = stripe(z, 3.*lane);
-    float run = stripe(x-21.,41.5);
-    // Metre ticks and five-metre crossbars along the edges of each lane.
-    float border = dashes(z-0.5*lane,0.086,lane)*stripe(z,3.*lane+0.2);
-    float ticks = max(dashes(x,0.045,1.)*stripe(abs(u)-1.84,0.24),
-                      dashes(x,0.075,5.)*stripe(abs(u)-1.63,0.67));
-    float chalk = ticks * inside * run;
-    float track = border*stripe(x-19.65,44.7);
-    float mark = dashes(z+0.85*x,0.21,0.46)*stripe(x+0.85,0.32);
-    float warning = max(mark,stripe(x+0.6,0.065))*inside;
-    // Two open chevrons lead from each stand to the firing position.
-    float arrow = stripe(u,0.89)*max(stripe(x+3.34+abs(u)*0.68,0.11),
-                                    stripe(x+2.97+abs(u)*0.68,0.11))*inside;
-    vec3 color = mix(${rgb(signal.blue)},${rgb("#d9e5eb")},max(chalk,arrow));
-    return vec4(mix(color,${rgb(signal.orange)},warning),
-                max(max(track,warning),max(chalk,arrow)));
+    float down = ${RANGE.firingLine.toFixed(2)} - point.y;
+    float across = point.x - ${RANGE.x.toFixed(2)};
+    const float lane = ${RANGE.laneWidth.toFixed(2)};
+    const float span = ${(RANGE.firingLine - RANGE.back).toFixed(2)};
+    float u = mod(across + 0.5*lane, lane) - 0.5*lane;
+    float inside = stripe(across, 3.*lane);
+    float run = stripe(down-span*0.5,span-0.5);
+    float border = dashes(across-0.5*lane,0.09,lane)*stripe(across,3.*lane+0.2);
+    float gapToEdge = 0.5*lane-abs(u);
+    float ticks = max(dashes(down,0.05,1.)*stripe(gapToEdge-0.28,0.24),
+                      dashes(down,0.09,5.)*stripe(gapToEdge-0.56,0.8));
+    float ink = max(ticks*inside,border)*run;
+    float warning = max(dashes(across+0.85*down,0.21,0.46)*stripe(down+0.85,0.32),
+                        stripe(down+0.6,0.065))*inside;
+    float arrow = stripe(u,0.92)*max(stripe(down+3.34+abs(u)*0.68,0.11),
+                                    stripe(down+2.97+abs(u)*0.68,0.11))*inside;
+    return vec4(mix(${rgb("#303a41")},${rgb(signal.orange)},warning),
+                max(max(ink,warning),arrow));
   }
 `;
 

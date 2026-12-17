@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from "react";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
+import { CONSOLE_Z, RANGE } from "@/constants/range";
 import { COURT, HOOPS } from "@/constants/basketball";
 import { BasketballHoop } from "@/components/3d/BasketballHoop/BasketballHoop";
 import { Basketballs } from "@/components/3d/Basketballs/Basketballs";
@@ -89,10 +90,10 @@ export const HilltopFacility = memo(function HilltopFacility() {
         distance={17}
       />
       <pointLight
-        position={[-6.5, 5.5, -25]}
-        color="#badcff"
-        intensity={60}
-        distance={16}
+        position={[RANGE.x, 8, CONSOLE_Z]}
+        color="#f0faff"
+        intensity={124}
+        distance={24}
       />
       <ScoreTicker />
       {HOOPS.map((hoop) => (

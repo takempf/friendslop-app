@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+import { useEffect } from "react";
+import { extend } from "@react-three/fiber";
+import {
+  ConeGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+} from "three";
+import { it, expect, onTestFinished, vi } from "vitest";
+import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
+import { GUNS } from "@/gameplay/equipment";
+import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
+import { FiringRangeProvider } from "./FiringRangeProvider";
+import { Guns } from "./Guns";
+import { WEAPONS } from "./weapons";
+
+extend({ ConeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
+
+it("seats each model on the rack and cycles only the firing pistol's slide", async () => {
+  let equipment!: ReturnType<typeof useEquipment>;
+  function Fixture() {
+    const api = useEquipment();
+    useEffect(() => {
+      equipment = api;
+    }, [api]);
+    return <Guns />;
+  }
+  const mount = await createPhysicsScene();
+  const { scene, advance } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider>
+        <Fixture />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  let time = 100;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => time * 1000);
+  onTestFinished(() => clock.mockRestore());
+  advance(0);
+  advance(0.02);
+  for (const { id, variant, spawn } of GUNS) {
+    const body = equipment.bodyRefs.current[id]!;
+    const collider = body.collider(0);
+    const half = collider.halfExtents();
+    const center = collider.translation();
+    expect(half.x * 2).toBeLessThan(0.065);
+    expect(center.y - half.y).toBeCloseTo(0.919, 2);
+    expect(center.z - half.z).toBeCloseTo(
+      spawn[2] + WEAPONS[variant!].muzzleZ,
+      4,
+    );
+  }
+  const slide = scene.getObjectByName("falcon-slide-16") as Mesh;
+  const other = scene.getObjectByName("falcon-slide-17") as Mesh;
+  expect(slide.geometry).toBe(other.geometry);
+  expect(slide.material).toMatchObject({ metalness: 0.96 });
+  for (const start of [100, 100.14]) {
+    equipment.entityGameData.current.set(16, { lastFire: start });
+    const sample = (age: number) => {
+      time = start + age;
+      advance(0.02 + time - 100);
+      expect(other.position.z).toBe(0);
+      return slide.position.z;
+    };
+    expect(sample(0)).toBe(0);
+    expect(sample(0.017)).toBeCloseTo(0.038, 4);
+    expect(sample(0.033)).toBeGreaterThan(0.035);
+    expect(sample(0.075)).toBeLessThan(0.02);
+    expect(sample(WEAPONS.falcon9.interval)).toBe(0);
+  }
+});

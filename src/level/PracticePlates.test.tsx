@@ -9,6 +9,7 @@ import {
 import {
   BoxGeometry,
   CanvasTexture,
+  CylinderGeometry,
   InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
@@ -18,6 +19,7 @@ import { it, expect, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { RangeSession } from "@/games/firingRange/RangeSession";
+import { RANGE } from "@/constants/range";
 import { BALL_RADIUS } from "@/constants/basketball";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import { SharedWorld } from "@/sync/SharedWorld";
@@ -46,7 +48,7 @@ vi.mock("./markings", () => ({
   signal: { orange: "#ff4b16" },
   plateInk: () => new CanvasTexture(document.createElement("canvas")),
 }));
-extend({ BoxGeometry, InstancedMesh, MeshStandardMaterial });
+extend({ BoxGeometry, CylinderGeometry, InstancedMesh, MeshStandardMaterial });
 
 it("ignores shots outside the ceramic face and never extends a broken plate's timer", () => {
   const doc = new Y.Doc();
@@ -55,11 +57,11 @@ it("ignores shots outside the ceramic face and never extends a broken plate's ti
   const p = plates[0];
   const face = new Vector3(...p.face);
   strikePlates(shared, 2, face.clone().addScalar(0.4), 7);
-  strikePlates(shared, 2, face.clone().add(new Vector3(0, 0, 0.39)), 7);
+  strikePlates(shared, 2, face.clone().add(new Vector3(0.26, 0.26, 0)), 7);
   strikePlates(
     shared,
     2,
-    face.clone().add(new Vector3(0.18, 0, 0)),
+    face.clone().add(new Vector3(0, 0, 0.18)),
     7,
     BALL_RADIUS,
   );
@@ -99,8 +101,8 @@ it.each([30, 144])(
             return (
               <RigidBody
                 key={id}
-                position={[x + 1.15, y, z]}
-                linearVelocity={[-13, 0, 0]}
+                position={[x, y, z + 1.15]}
+                linearVelocity={[0, 0, -13]}
                 colliders={false}
                 ref={(body) => {
                   registerBody(id, body);
@@ -142,7 +144,7 @@ it("replicates impacts, applies clock offsets on late join and reassembles witho
   const epoch = Date.now() / 1000;
   // The shooter's clock runs five seconds ahead of the spectator.
   world.clock.observe(7, (epoch + 5) * 1000, epoch * 1000);
-  const start = new Vector3(-8.6, 1.83, -25);
+  const start = new Vector3(RANGE.x, 1.83, RANGE.firingLine + 1.4);
   const plate = plates[0];
   range.effect(start, new Vector3(...plate.face), "falcon9", epoch + 5);
   Y.applyUpdate(peer, Y.encodeStateAsUpdate(source));
@@ -156,7 +158,10 @@ it("replicates impacts, applies clock offsets on late join and reassembles witho
       <>
         <PracticePlates />
         <RigidBody type="fixed" colliders={false}>
-          <CuboidCollider position={[0, -0.5, 0]} args={[40, 0.5, 40]} />
+          <CuboidCollider
+            position={[RANGE.x, -0.5, RANGE.firingLine]}
+            args={[40, 0.5, 40]}
+          />
         </RigidBody>
       </>
     );
@@ -176,7 +181,11 @@ it("replicates impacts, applies clock offsets on late join and reassembles witho
 
   // A fresh impact and an explosion arrive in the same document update.
   range.effect(start, new Vector3(...plates[1].face), "falcon9", now + 5);
-  range.explode(new Vector3(-19.45, 5.8, -25), now + 5, undefined);
+  range.explode(
+    new Vector3(RANGE.x, 5.2, plates[2].face[2]),
+    now + 5,
+    undefined,
+  );
   Y.applyUpdate(peer, Y.encodeStateAsUpdate(source));
   const state = Y.encodeStateVector(peer);
   advance(0.02);

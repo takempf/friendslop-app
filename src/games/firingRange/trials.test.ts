@@ -1,3 +1,4 @@
+import { RANGE, TARGETS, TARGET_RADIUS } from "@/constants/range";
 import { describe, expect, it } from "vitest";
 import { Vector3 } from "three";
 import {
@@ -9,8 +10,8 @@ import {
   recordShot,
   targetAt,
 } from "./trials";
-const origin = new Vector3(-8, 1.8, -22),
-  direction = new Vector3(-1, 0, 0);
+const origin = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 2),
+  direction = new Vector3(0, 0, -1);
 describe("range targets and scoring", () => {
   it("scores actual bullseye/ring impacts, misses, walls, and backfaces", () => {
     const target = targetAt(0, undefined, 0);
@@ -29,6 +30,23 @@ describe("range targets and scoring", () => {
     expect(
       hitTarget(origin, direction, { ...target, angle: Math.PI / 2 }),
     ).toBeNull();
+  });
+  it("uses a circular boundary at every bearing, including during rotation", () => {
+    for (const angle of [0, 0.83]) {
+      const target = { ...targetAt(0, undefined, 0), angle };
+      for (let i = 0; i < 12; i++) {
+        const phi = (i * Math.PI) / 6;
+        const edge = new Vector3(
+          Math.cos(phi) * Math.cos(angle),
+          Math.sin(phi),
+          0,
+        );
+        const hit = (r: number) =>
+          hitTarget(origin.clone().addScaledVector(edge, r), direction, target);
+        expect(hit(TARGET_RADIUS - 0.001)?.points).toBe(1);
+        expect(hit(TARGET_RADIUS + 0.001)).toBeNull();
+      }
+    }
   });
   it("rejects shots during countdown, after the deadline, and after completion", () => {
     const t = createTrial(1, "A", "falcon9", "bronze", 0);

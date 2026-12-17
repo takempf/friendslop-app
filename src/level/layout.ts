@@ -7,7 +7,6 @@ import {
   panelBanks,
   entryFrame,
   gates,
-  roofPlant,
   windowBench,
 } from "./fixtures";
 import { type Plate } from "./plates";
@@ -130,11 +129,11 @@ export class Room {
 function slotSpawn(slot: number) {
   return {
     position: [
-      10 + Math.floor(slot / 4) * 1.7,
+      10.6 + Math.floor(slot / 4) * 1.7,
       1.04,
-      -25.65 + (slot % 4) * 1.25,
+      -21.95 + (slot % 4) * 1.3,
     ] as Point,
-    yaw: 2.15 - (slot % 4) * 0.055,
+    yaw: Math.PI / 2,
   };
 }
 
@@ -201,41 +200,38 @@ function court() {
 
 function atrium() {
   const room = new Room("atrium", "tile", [6, -0.25, -20], [16, 0.5, 20], 0.65);
-  room.windows("x", 14, -30, -10, 10, 8);
-  room.windows("z", -30, -2, 14, 10, 6);
-  // The west wing extends beyond the atrium. Cap the entire partition,
-  // with a clerestory only where the atrium looks out above the lower roof.
-  const { entrance, z, halfWidth, ceiling } = RANGE;
+  const { x, entrance, halfWidth, ceiling } = RANGE;
+  for (const side of [-2, 14])
+    room.windows("x", side, entrance, COURT.entryZ, room.ceiling, 8);
+  // The north partition spans the wider, taller range behind the atrium.
   const top = gates.range.clearance + gates.range.height;
-  const roof = ceiling + 0.4;
   const side = halfWidth - gates.range.width / 2;
-  room.windows("x", entrance, z + halfWidth, -10, 10, 3);
-  room.windows("x", entrance, -30, z + halfWidth, 10 - roof, 5, roof);
   for (const s of [-1, 1])
     room.solid(
-      "stone",
-      [entrance, roof / 2, z + s * (halfWidth - side / 2)],
-      [0.44, roof, side],
+      "concrete",
+      [x + s * (halfWidth - side / 2), ceiling / 2, entrance],
+      [side, ceiling, 0.44],
     );
   room.solid(
-    "stone",
-    [entrance, (top + roof) / 2, z],
-    [0.44, roof - top, gates.range.width],
+    "concrete",
+    [x, (top + ceiling) / 2, entrance],
+    [gates.range.width, ceiling - top, 0.44],
   );
   entryFrame(room, "range");
-  roofPlant(room);
   ceilingPanels(room);
-  for (const x of [2, 9]) windowBench(room, x);
+  // The wayfinding strip sits on the west glazing above the benches.
+  room.trim("obsidian", [-1.89, 2.75, -20], [0.12, 0.82, 6.42]);
+  for (const z of [-16, -24]) windowBench(room, z);
   return room;
 }
 
 function range() {
-  const { entrance, back, z, halfWidth } = RANGE;
+  const { entrance, back, x, halfWidth } = RANGE;
   const room = new Room(
     "range",
     "deck",
-    [(back + entrance) / 2, -0.25, z],
-    [entrance - back, 0.5, 2 * halfWidth],
+    [x, -0.25, (back + entrance) / 2],
+    [2 * halfWidth, 0.5, entrance - back],
     0.5,
   );
   fitRange(room);

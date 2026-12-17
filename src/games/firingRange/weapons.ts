@@ -9,20 +9,23 @@ export interface WeaponDefinition {
   spread: number;
   recoil: number;
   secondary: string;
-  color: string;
+  /** Local origin of the muzzle and neutral camera-space hold in metres. */
+  muzzleZ: number;
+  hold: [number, number, number];
 }
 export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   falcon9: {
     name: "FALCON 9",
     magazine: 8,
     reserve: 80,
-    interval: 0.18,
+    interval: 0.12,
     reloadSeconds: 1.15,
     automatic: false,
     spread: 0.001,
     recoil: 0.065,
     secondary: "PISTOL WHIP",
-    color: "#969fae",
+    muzzleZ: -0.14,
+    hold: [0.155, -0.15, -0.4],
   },
   dragon: {
     name: "DRAGON",
@@ -34,7 +37,8 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     spread: 0.008,
     recoil: 0.042,
     secondary: "PROXIMITY SELF-DESTRUCT",
-    color: "#786956",
+    muzzleZ: -0.545,
+    hold: [0.19, -0.176, -0.57],
   },
   cmp150: {
     name: "CMP150",
@@ -46,7 +50,8 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     spread: 0.012,
     recoil: 0.027,
     secondary: "FOLLOW LOCK-ON",
-    color: "#526681",
+    muzzleZ: -0.315,
+    hold: [0.18, -0.17, -0.51],
   },
 };
 

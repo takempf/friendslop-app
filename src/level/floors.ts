@@ -41,7 +41,7 @@ export function floorFinish(
     Object.assign(shader.uniforms, uniforms);
     // Reuse the albedo sample for duller seams and small differences in polish.
     shader.uniforms.baseGreen = {
-      value: { atrium: 0.79, court: 0.49, range: 0.075 }[zone],
+      value: { atrium: 0.79, court: 0.49, range: 0.515 }[zone],
     };
     shader.vertexShader = shader.vertexShader
       .replace(

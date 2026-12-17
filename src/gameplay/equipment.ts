@@ -24,11 +24,11 @@ export const GUNS: EquipmentDefinition[] = (
     id: FIRST_GUN_ID + i * 2 + copy,
     kind: "gun" as const,
     variant,
-    spawn: [RANGE.rackX + 0.425 - copy * 0.85, 1.14, LANES[i]] as [
-      number,
-      number,
-      number,
-    ],
+    spawn: [
+      LANES[i] + RANGE.rackOffset + (copy - 0.5) * 0.85,
+      [1.06, 1.141, 1.105][i],
+      RANGE.rackZ,
+    ] as [number, number, number],
   })),
 );
 

@@ -134,7 +134,7 @@ export function batchRoom(room: Room) {
     const geometry = mergeGeometries(parts);
     if (finish !== "glass" && finish !== "warm" && finish !== "cool")
       bakeSpill(geometry, room.zone);
-    if (finish === "concrete") shadeConcrete(geometry);
+    if (finish === "concrete") shadeConcrete(geometry, room.zone);
     geometry.computeBoundingSphere();
     return { zone: room.zone, finish, geometry };
   });

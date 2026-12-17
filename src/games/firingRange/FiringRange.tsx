@@ -3,7 +3,7 @@ import { inputManager } from "@/input/useInput";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
-  CONSOLE_X,
+  CONSOLE_Z,
   CONSOLE_WALL,
   trialButton,
   inRange,
@@ -59,8 +59,8 @@ function Console({ active }: { active: boolean }) {
   return (
     <>
       <group
-        position={[CONSOLE_X, 2.77, CONSOLE_WALL - 0.55]}
-        rotation={[0, Math.PI, 0]}
+        position={[CONSOLE_WALL + 0.5, 2.77, CONSOLE_Z]}
+        rotation={[0, Math.PI / 2, 0]}
       >
         <WorldSign lines={lines} width={4.8} height={1.95} accent="#6edce5" />
       </group>
@@ -69,7 +69,7 @@ function Console({ active }: { active: boolean }) {
         const goal = TIERS[tier];
         return (
           <group key={tier}>
-            <group position={position} rotation={[0, Math.PI, 0]}>
+            <group position={position} rotation={[0, Math.PI / 2, 0]}>
               <WorldSign
                 lines={[
                   tier.toUpperCase(),
@@ -83,7 +83,7 @@ function Console({ active }: { active: boolean }) {
             </group>
             <WorldAction
               id={`range:start:${tier}`}
-              position={[position[0], position[1], position[2] - 0.12]}
+              position={[position[0] + 0.12, position[1], position[2]]}
               allowWhileHolding
               onInteract={() =>
                 active &&
@@ -180,12 +180,9 @@ export function FiringRange({ active }: { active: boolean }) {
     <group>
       <Console active={active} />
       <Targets />
-      {LANES.map((z, i) => (
+      {LANES.map((x, i) => (
         <group key={i}>
-          <group
-            position={[RANGE.rackX + 0.93, 0.504, z]}
-            rotation={[0, Math.PI / 2, 0]}
-          >
+          <group position={[x + RANGE.rackOffset, 0.504, RANGE.rackZ + 0.53]}>
             <WorldSign
               lines={[
                 WEAPONS[(["falcon9", "dragon", "cmp150"] as const)[i]].name,
@@ -195,10 +192,7 @@ export function FiringRange({ active }: { active: boolean }) {
               accent="#8ebcff"
             />
           </group>
-          <group
-            position={[RANGE.firingLine + 0.33, 3.5, z]}
-            rotation={[0, Math.PI / 2, 0]}
-          >
+          <group position={[x, 4.05, RANGE.firingLine + 0.106]}>
             <WorldSign
               lines={[
                 `0${i + 1}     /     ${TARGETS[i].distance} M    +    ${TARGETS[i + LANES.length].distance} M`,
@@ -210,13 +204,13 @@ export function FiringRange({ active }: { active: boolean }) {
           </group>
         </group>
       ))}
-      {[-18, -32, -46].map((x) => (
+      {[12, 30, 48].map((distance) => (
         <pointLight
-          key={x}
-          position={[x, 5.65, RANGE.z]}
-          intensity={46}
-          distance={18}
-          color="#c5d9ff"
+          key={distance}
+          position={[RANGE.x, 8.8, RANGE.firingLine - distance]}
+          intensity={108}
+          distance={26}
+          color="#f0faff"
         />
       ))}
       <Guns />

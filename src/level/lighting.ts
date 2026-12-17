@@ -29,14 +29,17 @@ function panelDistance(zone: "court" | "atrium", x: number, z: number) {
 }
 
 // Keep the ridges legible even without realtime shadow maps.
-export function shadeConcrete(geometry: BufferGeometry) {
+export function shadeConcrete(geometry: BufferGeometry, zone: Zone) {
   const { position, normal } = geometry.attributes;
   const tint = new Float32BufferAttribute(
     new Float32Array(position.count * 3),
     3,
   );
   for (let i = 0; i < position.count; i++) {
-    const depth = Math.abs(position.getX(i) - COURT.x) - COURT.halfLength;
+    const depth =
+      zone === "range"
+        ? Math.abs(position.getX(i) - RANGE.x) - RANGE.halfWidth + 0.305
+        : Math.abs(position.getX(i) - COURT.x) - COURT.halfLength;
     let light = 1;
     if (depth > -0.001) {
       // The deepest recesses of the wall see less of the sky.
@@ -67,9 +70,9 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
       falloff(gap(x - court.center[0], court.width / 2), 4) *
       falloff(gap(y - 3.7, 3.7), 3);
     const cobalt =
-      falloff(x - range.center[0], 6) *
-      falloff(gap(z - range.center[2], range.width / 2), 4) *
-      falloff(gap(y - 2.8, 2.8), 3);
+      falloff(z - range.center[2], 6) *
+      falloff(gap(x - range.center[0], range.width / 2), 4) *
+      falloff(gap(y - 3.7, 3.7), 3);
     let white = 0,
       warm = gold * 0.62,
       cool = cobalt * 0.84;
@@ -85,18 +88,23 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
           falloff(y, 3.5) *
           falloff(Math.abs(x - COURT.x) - COURT.halfLength, 1.8);
       } else {
-        white += falloff(z + 28.9, 1.7) * falloff(y, 1.6) * 0.54;
+        white += falloff(x + 0.88, 1.7) * falloff(y, 1.6) * 0.54;
       }
     } else {
-      const side = Math.abs(z - RANGE.z);
-      const band =
-        falloff(side - RANGE.halfWidth + 0.4, 3.2) * falloff(y - 2.7, 2.7);
-      cool += band * 0.74 + 0.2 * falloff(gap(x + 7, 2), 3.2);
-      // Larger panels over the firing line, narrow pools every four metres downrange.
-      const strip = falloff(gap(((x - RANGE.back) % 4) - 2, 0.7), 1.9);
-      const overhead = x > RANGE.firingLine ? 0.88 : 0.6 * strip;
-      white = 0.19 + overhead * (0.48 + 0.52 * falloff(y - RANGE.ceiling, 6));
-      warm += 0.32 * falloff(x - RANGE.firingLine, 1.6) * falloff(y, 1.4);
+      const side = Math.abs(x - RANGE.x);
+      const cove =
+        falloff(side - RANGE.halfWidth + 0.48, 3.5) * falloff(y - 5.16, 3.2);
+      const panel = gap(
+        ((z - RANGE.back) % 12) - 6,
+        z > RANGE.firingLine ? 4.5 : 2.25,
+      );
+      const wash = falloff(panel, 6) * falloff(gap(side - 5.5, 4.5), 5);
+      white =
+        0.22 +
+        0.6 * cove +
+        wash * (0.25 + 0.58 * falloff(y - RANGE.ceiling, 7));
+      cool += cove * 0.11;
+      warm += 0.12 * falloff(z - RANGE.firingLine, 1.6) * falloff(y, 1.4);
     }
     const gain = 0.85 + 0.15 * up;
     spill.setXYZ(

@@ -1,4 +1,4 @@
-import { inRange, RANGE, TARGETS } from "@/constants/range";
+import { inRange, RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
 import { Vector3 } from "three";
 import type { SessionRecord } from "@/sync/ISharedWorld";
 import type { WeaponId } from "./weapons";
@@ -117,7 +117,7 @@ export function activeTrial(
   return winner;
 }
 export function inFiringBay(p: { x: number; z: number }): boolean {
-  return inRange(p) && p.x > RANGE.firingLine;
+  return inRange(p) && p.z > RANGE.firingLine;
 }
 export interface RangeTarget {
   index: number;
@@ -146,9 +146,9 @@ export function targetAt(
   return {
     index,
     point: new Vector3(
-      face.x + (tier === "gold" ? 2 * Math.sin(elapsed * 0.7 + index) : 0),
+      face.x - (moving ? 0.8 * Math.sin(elapsed * 1.2 + index * 2) : 0),
       face.y + (tier === "gold" ? 0.35 * Math.sin(elapsed * 1.6 + index) : 0),
-      face.z + (moving ? 0.8 * Math.sin(elapsed * 1.2 + index * 2) : 0),
+      face.z + (tier === "gold" ? 2 * Math.sin(elapsed * 0.7 + index) : 0),
     ),
     angle,
     damage,
@@ -174,11 +174,7 @@ export function hitTarget(
   limit = 100,
 ): TargetHit | null {
   if (!target.visible) return null;
-  const normal = new Vector3(
-    Math.cos(target.angle),
-    0,
-    -Math.sin(target.angle),
-  );
+  const normal = new Vector3(Math.sin(target.angle), 0, Math.cos(target.angle));
   const denominator = direction.dot(normal);
   // Back faces and edge-on plates cannot earn points.
   if (denominator >= -0.2) return null;
@@ -186,10 +182,8 @@ export function hitTarget(
   if (distance < 0 || distance > limit) return null;
   const point = direction.clone().multiplyScalar(distance).add(origin);
   const offset = point.clone().sub(target.point);
-  const horizontal = offset.dot(
-    new Vector3(Math.sin(target.angle), 0, Math.cos(target.angle)),
-  );
-  const radius = Math.hypot(horizontal / 0.6, offset.y / 0.75);
+  const horizontal = offset.dot(new Vector3(normal.z, 0, -normal.x));
+  const radius = Math.hypot(horizontal, offset.y) / TARGET_RADIUS;
   if (radius > 1) return null;
   return {
     index: target.index,

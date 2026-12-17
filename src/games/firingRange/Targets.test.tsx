@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
 import { extend } from "@react-three/fiber";
 import { useEffect } from "react";
 import {
@@ -35,8 +36,8 @@ extend({
 it("renders debris once per break, keeps the carrier, and restores the face after practice and a trial", async () => {
   const doc = new Y.Doc();
   const shared = new SharedWorld(doc);
-  const eye = new Vector3(-8.6, 1.8, -22),
-    west = new Vector3(-1, 0, 0);
+  const eye = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 1.4),
+    downrange = new Vector3(0, 0, -1);
   let range!: RangeSession;
   function Fixture() {
     const session = useRangeSession();
@@ -54,7 +55,11 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
       <Fixture />
     </FiringRangeProvider>,
   );
-  const face = scene.getObjectByName("range:target:0")!;
+  const face = scene.getObjectByName("range:target:0") as Mesh;
+  face.geometry.computeBoundingBox();
+  const size = face.geometry.boundingBox!.getSize(new Vector3());
+  expect(size.x).toBeCloseTo(TARGET_RADIUS * 2, 5);
+  expect(size.y).toBeCloseTo(size.x, 5);
   const meter = scene.getObjectByName("range:meter:0")!;
   const chips = scene.children.find(
     (o): o is InstancedMesh => o instanceof InstancedMesh,
@@ -67,7 +72,7 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   });
   advance(0);
   expect(face.visible).toBe(true);
-  range.shoot(eye, west, 100, now, "falcon9");
+  range.shoot(eye, downrange, 100, now, "falcon9");
   advance(0.02);
   advance(0.04);
   expect(face.visible).toBe(false);
@@ -86,7 +91,7 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   expect(face.visible).toBe(true);
   for (let i = 1; i <= 4; i++) {
     now += 0.3;
-    range.shoot(eye, west, 100, now, "falcon9");
+    range.shoot(eye, downrange, 100, now, "falcon9");
     advance(0.1 + i * 0.02);
     if (i < 4) expect(meter.scale.x).toBeCloseTo(1 - i / 4);
   }

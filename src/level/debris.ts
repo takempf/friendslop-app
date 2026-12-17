@@ -6,6 +6,7 @@ import {
   Vector3,
   type InstancedMesh,
 } from "three";
+import { TARGET_RADIUS } from "@/constants/range";
 import { DEBRIS_COLLISION_GROUPS } from "@/constants/physics";
 import { randomStream } from "./geometry";
 import { PLATE_SIZE, type Plate } from "./plates";
@@ -55,7 +56,7 @@ export class Debris {
     const c = Math.cos(angle),
       s = Math.sin(angle);
     const [x, y, z] = plate.face;
-    const offset = this.disc ? 0.64 * 0.66 : width;
+    const offset = this.disc ? 0.64 * TARGET_RADIUS : width;
     const spin = new Quaternion();
     const random = randomStream(73 + plate.id);
     for (let i = 0; i < 9; i++) {
@@ -65,11 +66,11 @@ export class Debris {
       const u = this.disc ? Math.cos(phi) : (i % 3) - 1,
         v = this.disc ? Math.sin(phi) : Math.floor(i / 3) - 1;
       part.position.set(
-        x + 0.08 * c - u * offset * s,
+        x + 0.08 * s + u * offset * c,
         y + v * offset,
-        z - 0.08 * s - u * offset * c,
+        z + 0.08 * c - u * offset * s,
       );
-      part.rotation.setFromAxisAngle(axis, Math.PI / 2 + angle);
+      part.rotation.setFromAxisAngle(axis, angle);
       if (this.disc)
         part.rotation.multiply(spin.setFromAxisAngle(forward, phi));
       part.previous.copy(part.position);
@@ -82,9 +83,9 @@ export class Debris {
       const lateral = 1.4 * u + random() - 0.5;
       body.setLinvel(
         {
-          x: push * c - lateral * s,
+          x: push * s + lateral * c,
           y: 1.6 * v + random() * 2,
-          z: -lateral * c - push * s,
+          z: push * c - lateral * s,
         },
         true,
       );

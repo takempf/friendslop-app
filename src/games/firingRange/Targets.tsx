@@ -61,11 +61,11 @@ function Target({
     intact.current = target.visible;
     const top = RANGE.railHeight - 0.16;
     const bottom = y + 0.91;
-    carrier.current.position.set(x, top + 0.064, slot.z);
+    carrier.current.position.set(slot.x, top + 0.064, z);
     rod.current.position.set(x, (top + bottom) / 2, z);
     rod.current.scale.y = top - bottom;
     head.current.position.copy(target.point);
-    head.current.rotation.y = Math.PI / 2 + target.angle;
+    head.current.rotation.y = target.angle;
     face.current.visible = target.visible;
     const remaining = target.visible
       ? (HITS_TO_BREAK - target.damage) / HITS_TO_BREAK
@@ -78,10 +78,10 @@ function Target({
   }, -0.55);
   return (
     <>
-      <mesh ref={carrier} geometry={parts.trolley}>
+      <mesh ref={carrier} rotation-y={Math.PI / 2} geometry={parts.trolley}>
         <meshStandardMaterial vertexColors roughness={0.34} metalness={0.45} />
       </mesh>
-      <mesh ref={rod} geometry={parts.rod}>
+      <mesh ref={rod} rotation-y={-Math.PI / 2} geometry={parts.rod}>
         <meshStandardMaterial vertexColors roughness={0.39} metalness={0.4} />
       </mesh>
       <group ref={head}>

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { RANGE, TARGETS } from "@/constants/range";
 import { useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
@@ -157,8 +158,8 @@ async function replay(
     useAfterPhysicsStep((physics) => {
       tick++;
       if (trial && tick === 1) {
-        // Settle the shooter in the bay after pickup. Aim west at target 0.
-        const bay = new Vector3(-8, 0.97, -22);
+        // Settle the shooter in the bay after pickup. Aim at target 0.
+        const bay = new Vector3(TARGETS[0].x, 0.97, RANGE.firingLine + 2);
         physics.forEachRigidBody((body) => {
           if (!body.isDynamic()) return;
           body.setTranslation(bay, true);
@@ -233,7 +234,6 @@ async function replay(
     clock.mockRestore();
     wall.mockRestore();
   });
-  if (trial) camera.rotation.y = Math.PI / 2;
   if (device === "gamepad") pressed.add(2);
   advance(0);
   for (let frame = 1; frame <= fps * 4; frame++) {
@@ -402,11 +402,11 @@ it.each(rates)(
       afterStep(tick, range, doc) {
         if (tick === 59) {
           Y.applyUpdate(late, Y.encodeStateAsUpdate(doc));
-          const eye = new Vector3(-8, 1.8, -22);
+          const eye = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 2);
           spectator.update(range.stepTime, eye, undefined);
           spectator.shoot(
             eye,
-            new Vector3(-1, 0, 0),
+            new Vector3(0, 0, -1),
             100,
             range.stepTime,
             "falcon9",
@@ -458,7 +458,11 @@ it.each(rates)(
       {
         startMs: -309,
         tier: "silver",
-        minePosition: new Vector3(-16 + Math.sqrt(8) - 0.001, 1.8, -20.2),
+        minePosition: new Vector3(
+          TARGETS[0].x - 1.8,
+          1.8,
+          TARGETS[0].z + Math.sqrt(8) - 0.001,
+        ),
       },
     );
     expect(run.launches).toEqual([2]);
@@ -483,8 +487,8 @@ it.each(rates)(
       "falcon9",
       [
         [18, "KeyQ", true],
-        [200, "KeyQ", false],
-        ...tap(210, "KeyQ"),
+        [140, "KeyQ", false],
+        ...tap(158, "KeyQ"),
         ...tap(250, "KeyQ"),
         ...tap(400, "KeyQ"),
         ...tap(460, "KeyR"),
@@ -497,7 +501,7 @@ it.each(rates)(
       fps,
       true,
     );
-    expect(result.shots).toEqual([2, 13, 24, 100]);
+    expect(result.shots).toEqual([2, 10, 24, 100]);
     expect(result.reloads).toEqual([97]);
     expect(result.effects).toHaveLength(4);
     expect(result.remote).toMatchObject({

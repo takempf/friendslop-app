@@ -198,7 +198,7 @@ export function makePalette() {
   const probes = {
     court: roomProbe(court, wood),
     atrium: roomProbe(atrium, tile),
-    range: roomProbe(range, rubber),
+    range: roomProbe(range, concrete),
   };
   const glass = {
     court: glazing(probes.court),
@@ -208,7 +208,7 @@ export function makePalette() {
   const materials: Record<Exclude<Finish, "glass">, THREE.Material> = {
     court: floorFinish(probes.court, 0.27, floorOcclusion(court)),
     tile: floorFinish(probes.atrium, 0.24, floorOcclusion(atrium)),
-    deck: floorFinish(probes.range, 0.47, floorOcclusion(range)),
+    deck: floorFinish(probes.range, 0.34, floorOcclusion(range)),
     enamel: pbr("#ffffff", 0.26, 0.12, enamel),
     concrete: new THREE.MeshStandardMaterial({
       map: concrete,
