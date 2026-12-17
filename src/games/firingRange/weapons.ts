@@ -25,7 +25,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     recoil: 0.065,
     secondary: "PISTOL WHIP",
     muzzleZ: -0.14,
-    hold: [0.155, -0.15, -0.4],
+    hold: [0.115, -0.151, -0.292],
   },
   dragon: {
     name: "DRAGON",
@@ -38,7 +38,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     recoil: 0.042,
     secondary: "PROXIMITY SELF-DESTRUCT",
     muzzleZ: -0.545,
-    hold: [0.19, -0.176, -0.57],
+    hold: [0.18, -0.224, -0.485],
   },
   cmp150: {
     name: "CMP150",
@@ -51,7 +51,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     recoil: 0.027,
     secondary: "FOLLOW LOCK-ON",
     muzzleZ: -0.315,
-    hold: [0.18, -0.17, -0.51],
+    hold: [0.155, -0.195, -0.409],
   },
 };
 

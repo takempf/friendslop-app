@@ -1,7 +1,7 @@
 import { useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
-import { Euler, Quaternion, Vector3 } from "three";
+import { Euler, Quaternion, Vector3, type Camera } from "three";
 import type { EquipmentBehavior } from "@/gameplay/EquipmentBehavior";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import {
@@ -19,6 +19,7 @@ import {
   WEAPONS,
   type WeaponState,
 } from "./weapons";
+import { BASE_FOV } from "@/components/3d/PlayerController/fieldOfView";
 import { boreY } from "./gunModels";
 import { TARGETS } from "@/constants/range";
 
@@ -29,22 +30,28 @@ const up = new Vector3(0, 1, 0),
 const orientation = new Quaternion(),
   poseEuler = new Euler();
 
-// Use the same grip and orientation for the held mesh and tracer origin.
+const baseScale = Math.tan((BASE_FOV * Math.PI) / 360);
+// Use the render projection even when the physics step supplies a pose-only
+// camera. Both tracer and model should move inboard on narrow screens.
 function gunPose(
+  camera: Camera,
   hold: [number, number, number],
   recoil: number,
   reload: boolean,
   bob = 0,
   swing = 0,
 ) {
+  const projection = camera.projectionMatrix.elements;
+  const width = Math.min(1, 0.78 / (projection[0] * baseScale));
+  const height = 1 / (projection[5] * baseScale);
   offset.set(
-    hold[0],
-    hold[1] + bob - (reload ? 0.18 : 0),
+    hold[0] * width,
+    (hold[1] * (1 + height)) / 2 + bob - (reload ? 0.18 : 0),
     hold[2] + recoil * 0.55 - Math.sin(swing * Math.PI) * 0.35,
   );
   poseEuler.set(
-    0.075 + recoil * 1.6 + aimState.screenY * 0.5,
-    0.11 - aimState.screenX * 0.5,
+    0.05 + recoil * 1.6 + aimState.screenY * 0.4,
+    (0.142 - aimState.screenX * 0.42) * width,
     reload ? -0.4 : 0,
   );
   orientation.setFromEuler(poseEuler);
@@ -52,6 +59,7 @@ function gunPose(
 export function useGunBehavior(): EquipmentBehavior {
   const { heldEntityRef, entityGameData, ownerVersions } = useEquipment();
   const range = useRangeSession();
+  const camera = useThree((state) => state.camera);
   const { world, rapier } = useRapier();
   // Only the held weapon needs local timers. A new ownership epoch rebuilds
   // them from the shared ammunition, even after a drop and pickup in one frame.
@@ -87,10 +95,10 @@ export function useGunBehavior(): EquipmentBehavior {
           : null;
       const state = gun?.state;
       const recoil = state?.recoil ?? 0;
-      const bob = ctx.moving ? Math.sin(performance.now() * 0.011) * 0.012 : 0;
+      const bob = ctx.moving ? Math.sin(performance.now() * 0.011) * 0.006 : 0;
       const swing = gun ? Math.max(0, gun.whipUntil - gun.time) / 0.35 : 0;
       const def = WEAPONS[EQUIPMENT[heldEntityRef.current].variant!];
-      gunPose(def.hold, recoil, !!state?.reloadUntil, bob, swing);
+      gunPose(camera, def.hold, recoil, !!state?.reloadUntil, bob, swing);
       position
         .copy(offset)
         .applyQuaternion(ctx.camera.quaternion)
@@ -264,7 +272,7 @@ export function useGunBehavior(): EquipmentBehavior {
               .clone()
               .multiplyScalar(distance)
               .add(ctx.camera.position);
-          gunPose(def.hold, state.recoil, false);
+          gunPose(camera, def.hold, state.recoil, false);
           barrel
             .set(0, boreY, def.muzzleZ)
             .applyQuaternion(orientation)

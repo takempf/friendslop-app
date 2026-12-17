@@ -6,19 +6,14 @@ import { useEquipment } from "@/gameplay/EquipmentContext";
 import { GUNS } from "@/gameplay/equipment";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import { WEAPONS, type WeaponId } from "./weapons";
-import {
-  glove,
-  gunModel,
-  gunEnvironment,
-  boreY,
-  slideTravel,
-} from "./gunModels";
+import { gunModel, gunEnvironment, boreY, slideTravel } from "./gunModels";
+import { finishMap } from "./weaponMesh";
 import { useRangeSession } from "./FiringRangeProvider";
 
 function createParts() {
   return {
     environment: gunEnvironment(),
-    grip: glove(),
+    finish: finishMap(),
     falcon9: gunModel("falcon9"),
     dragon: gunModel("dragon"),
     cmp150: gunModel("cmp150"),
@@ -39,7 +34,6 @@ function Gun({
   const {
     registerBody,
     registerVisual,
-    heldEntityRef,
     entityGameData,
     grabCandidateRef,
     ownerIds,
@@ -49,10 +43,8 @@ function Gun({
   const slide = useRef<Mesh>(null);
   const flash = useRef<Group>(null);
   const metal = useRef<MeshStandardMaterial>(null);
-  const hand = useRef<Group>(null);
   useFrame(() => {
     const now = Date.now() / 1000;
-    if (hand.current) hand.current.visible = heldEntityRef.current === id;
     const data = entityGameData.current.get(id);
     const owner = ownerIds.current.get(id);
     const correction =
@@ -103,10 +95,11 @@ function Gun({
             ref={metal}
             vertexColors
             envMap={parts.environment}
-            roughness={
-              weapon === "falcon9" ? 0.77 : weapon === "cmp150" ? 0.32 : 0.44
-            }
-            metalness={weapon === "dragon" ? 0.46 : 0.08}
+            metalness={1}
+            metalnessMap={parts.finish}
+            roughnessMap={parts.finish}
+            bumpMap={parts.finish}
+            bumpScale={0.035}
           />
         </mesh>
         {model.slide && (
@@ -118,18 +111,16 @@ function Gun({
           >
             <meshStandardMaterial
               vertexColors
-              roughness={0.145}
+              roughnessMap={parts.finish}
+              metalnessMap={parts.finish}
+              bumpMap={parts.finish}
+              bumpScale={0.035}
               metalness={0.96}
               envMap={parts.environment}
               envMapIntensity={1.4}
             />
           </mesh>
         )}
-        <group ref={hand} visible={false}>
-          <mesh geometry={parts.grip} castShadow>
-            <meshStandardMaterial vertexColors roughness={0.76} />
-          </mesh>
-        </group>
         <group
           ref={flash}
           visible={false}
@@ -149,7 +140,7 @@ export function Guns() {
   useEffect(
     () => () => {
       parts.environment.dispose();
-      parts.grip.dispose();
+      parts.finish.dispose();
       for (const model of [parts.falcon9, parts.dragon, parts.cmp150]) {
         model.body.dispose();
         model.slide?.dispose();
