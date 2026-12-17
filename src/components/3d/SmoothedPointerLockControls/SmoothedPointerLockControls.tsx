@@ -1,7 +1,8 @@
-import type { InputFrame } from "@/input/actions";
-import { useRef, type RefObject } from "react";
+import { useRef } from "react";
 import { useThree, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { gameConfig } from "@/config";
+import { LOOK_PRIORITY } from "@/gameplay/frameOrder";
 import { useInput } from "@/input/useInput";
 import {
   aimCursor,
@@ -10,37 +11,39 @@ import {
 } from "@/input/aimCursor";
 
 interface Props {
-  captureLook?: (frame: InputFrame) => boolean;
-  leanRef?: RefObject<number>;
+  active: boolean;
 }
 
 const PI_2 = Math.PI / 2;
 
-export function SmoothedPointerLockControls({
-  leanRef,
-  captureLook,
-}: Props): null {
+export function SmoothedPointerLockControls({ active }: Props): null {
   const { camera } = useThree();
   const input = useInput();
 
   // Reusable Euler instance
   const euler = useRef(new THREE.Euler(0, 0, 0, "YXZ"));
 
-  // Track previous lean to detect changes even when look input is still
-  const prevLean = useRef(0);
+  const lean = useRef(0);
 
   // InputTicker has already sampled all sources. Apply look before locomotion.
-  useFrame((): void => {
+  useFrame((_, delta): void => {
     const frame = input.getFrame();
-    if (captureLook?.(frame)) return;
 
     updateAimCursor(aimCursor, frame);
 
-    const leanAngle = leanRef?.current ?? 0;
-    const hasLook = frame.lookYaw !== 0 || frame.lookPitch !== 0;
-    const leanChanged = leanAngle !== prevLean.current;
-
-    if (!hasLook && !leanChanged) return;
+    if (!active) return;
+    // Apply roll with this frame's look so a strafe can't leave another
+    // camera update pending after the menu opens.
+    const targetLean = gameConfig.reduceCameraMotion ? 0 : -frame.moveX * 0.035;
+    const remaining = (lean.current - targetLean) * 0.9 ** (60 * delta);
+    const leanAngle =
+      Math.abs(remaining) < 1e-6 ? targetLean : targetLean + remaining;
+    if (
+      frame.lookYaw === 0 &&
+      frame.lookPitch === 0 &&
+      leanAngle === lean.current
+    )
+      return;
 
     euler.current.setFromQuaternion(camera.quaternion);
 
@@ -54,10 +57,10 @@ export function SmoothedPointerLockControls({
 
     // Apply camera lean (roll) from strafing
     euler.current.z = leanAngle;
-    prevLean.current = leanAngle;
+    lean.current = leanAngle;
 
     camera.quaternion.setFromEuler(euler.current);
-  }, -1);
+  }, LOOK_PRIORITY);
 
   return null;
 }

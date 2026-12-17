@@ -1,0 +1,155 @@
+// @vitest-environment happy-dom
+import { act, StrictMode, Suspense, useCallback, useState } from "react";
+import { createRoot } from "react-dom/client";
+import type { WebGLRenderer } from "three";
+import { expect, it, vi } from "vitest";
+import { GameMenu } from "@/components/GameMenu/GameMenu";
+import { GameCanvas } from "./GameCanvas";
+
+vi.mock("@/audio/AudioManager", () => ({
+  audioManager: {
+    enumerateDevices: async () => [],
+    getVolumes: () => ({ mic: 0 }),
+  },
+}));
+
+it("keeps a single renderer through scene suspension and Play, then disposes it on exit", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const bounds = vi
+    .spyOn(HTMLDivElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 800, 600));
+
+  // Exercise the actual Fiber renderer lifecycle without a GPU or a browser.
+  const forceContextLoss = vi.fn();
+  const createRenderer = vi.fn(
+    ({ canvas }: { canvas: unknown }) =>
+      ({
+        domElement: canvas,
+        render: vi.fn(),
+        setSize: vi.fn(),
+        setPixelRatio: vi.fn(),
+        xr: new EventTarget(),
+        forceContextLoss,
+      }) as unknown as WebGLRenderer,
+  );
+  let loaded = false;
+  let finishLoading!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishLoading = () => {
+      loaded = true;
+      resolve();
+    };
+  });
+  let second = false;
+  let resolveSecond!: () => void;
+  const another = new Promise<void>((resolve) => {
+    resolveSecond = () => {
+      second = true;
+      resolve();
+    };
+  });
+  function Scene({ playing }: { playing: boolean }) {
+    if (!loaded) throw pending;
+    if (playing && !second) throw another;
+    return null;
+  }
+  function Session() {
+    const [ready, setReady] = useState(false);
+    const [open, setOpen] = useState(true);
+    const [chat, setChat] = useState(false);
+    const [diagnostics, setDiagnostics] = useState(false);
+    const onReady = useCallback(() => setReady(true), []);
+    return (
+      <>
+        <GameCanvas
+          frameloop="never"
+          gl={createRenderer}
+          onSceneReady={onReady}
+        >
+          <Scene playing={!open} />
+          {diagnostics && <group />}
+        </GameCanvas>
+        <GameMenu open={open} loading={!ready} onOpenChange={setOpen} />
+        {!open && (
+          <>
+            <span>Playing</span>
+            <button onClick={() => setOpen(true)}>Open settings</button>
+            <button onClick={() => setChat(!chat)}>
+              {chat ? "Close chat" : "Chat"}
+            </button>
+            <button onClick={() => setDiagnostics(!diagnostics)}>
+              Toggle stats
+            </button>
+          </>
+        )}
+      </>
+    );
+  }
+  try {
+    await act(async () =>
+      root.render(
+        <StrictMode>
+          <Suspense fallback="Lobby">
+            <Session />
+          </Suspense>
+        </StrictMode>,
+      ),
+    );
+    const canvas = container.querySelector("canvas");
+    await act(async () => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(createRenderer).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Lobby");
+    const play = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent === "Loading…",
+    );
+    expect(play?.disabled).toBe(true);
+    await act(async () => {
+      finishLoading();
+      await pending;
+    });
+    expect(play?.textContent).toBe("Play");
+    await act(async () => {
+      play?.click();
+    });
+    expect(container.textContent).toContain("Playing");
+    await act(async () => {
+      resolveSecond();
+      await another;
+    });
+    const click = async (label: string) =>
+      act(async () => {
+        const button = Array.from(document.querySelectorAll("button")).find(
+          (el) => el.textContent === label,
+        );
+        expect(button).toBeTruthy();
+        button!.click();
+      });
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await click("Chat");
+      await click("Close chat");
+      await click("Toggle stats");
+      await click("Open settings");
+      await click("Play");
+      expect(container.querySelector("canvas")).toBe(canvas);
+    }
+    expect(createRenderer).toHaveBeenCalledOnce();
+    // Fiber releases the WebGL context 500 ms after its unmount callback.
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(container.querySelector("canvas")).toBe(canvas);
+    expect(forceContextLoss).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    await vi.advanceTimersByTimeAsync(1000);
+    bounds.mockRestore();
+    container.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+  expect(forceContextLoss).toHaveBeenCalledOnce();
+});

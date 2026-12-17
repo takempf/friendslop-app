@@ -1,5 +1,6 @@
 import type { ISharedWorld } from "./ISharedWorld";
 export interface PlayerState {
+  sampleMs?: number;
   position?: [number, number, number];
   rotation?: [number, number, number];
   name?: string;
@@ -20,6 +21,7 @@ export interface ChatMessage {
 }
 
 export interface EntitySnapshot {
+  generation?: number;
   pos: [number, number, number];
   rot: [number, number, number, number];
   vel: [number, number, number];
@@ -40,6 +42,7 @@ export interface SoundEvent {
 }
 
 export interface IGameSync {
+  readonly pendingCues: boolean;
   readonly world: ISharedWorld;
   connect(roomName: string, localStream?: MediaStream): Promise<void>;
   disconnect(): void;
@@ -57,6 +60,7 @@ export interface IGameSync {
     clientId: number,
     position: [number, number, number],
     rotation: [number, number, number],
+    sampleMs: number,
   ) => void;
   onEntityStatesReceived: (
     ownerId: number,
@@ -73,7 +77,6 @@ export interface IGameSync {
   broadcastReset(): void;
   onResetScores: () => void;
 
-  broadcastScore(clientId: number, points: number): void;
   onScoreUpdated: (scores: Map<number, number>) => void;
 
   broadcastSoundEvent(event: SoundEvent): void;

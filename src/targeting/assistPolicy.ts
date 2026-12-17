@@ -40,7 +40,7 @@ export function resolveAssistStrengths(
     "aimAssistStrength" | "aimAssistPitchStrength" | "aimAssistMouseScale"
   >,
 ): AssistStrengths {
-  if (device === "gamepad") {
+  if (device !== "keyboard") {
     return {
       yaw: config.aimAssistStrength,
       pitch: config.aimAssistPitchStrength,

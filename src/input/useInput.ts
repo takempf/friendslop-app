@@ -1,4 +1,6 @@
 import { useState, useEffect } from "react";
+import { touchSource } from "./sources/TouchSource";
+import { keyboard, pad } from "./preferences";
 import { InputManager } from "./InputManager";
 import { KeyboardMouseSource } from "./sources/KeyboardMouseSource";
 import { GamepadSource } from "./sources/GamepadSource";
@@ -20,6 +22,8 @@ const getAimModulation = (): typeof aimModulation => {
 
 const gamepadSource = new GamepadSource({
   getAimModulation,
+  bindings: pad,
+  getIsHidClaimActive: () => dualSenseHidSource.ownsDevice(),
 });
 
 dualSenseHidSource.setAimModulationAccessor(getAimModulation);
@@ -28,7 +32,8 @@ dualSenseHidSource.setGamepadApiActiveAccessor(() =>
 );
 
 export const inputManager: InputManager = new InputManager([
-  new KeyboardMouseSource(),
+  new KeyboardMouseSource({ bindings: keyboard }),
+  touchSource,
   gamepadSource,
   dualSenseHidSource,
 ]);

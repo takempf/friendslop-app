@@ -1,3 +1,4 @@
+import { EQUIPMENT } from "@/gameplay/equipment";
 import { compareSnapshots, validSnapshot } from "@/gameplay/replication";
 import React, {
   createContext,
@@ -36,13 +37,10 @@ interface SyncContextType {
   remoteEntityStates: React.RefObject<
     Map<number, EntitySnapshot & { ownerId: number }>
   >;
-  pendingPresenceRef: React.RefObject<Partial<PlayerState>>;
-  queuePresenceUpdate: (patch: Partial<PlayerState>) => void;
   broadcastReset: () => void;
   subscribeToReset: (cb: () => void) => () => void;
   broadcastSoundEvent: (event: SoundEvent) => void;
   scores: Map<number, number>;
-  broadcastScore: (clientId: number, points: number) => void;
 }
 
 const SyncContext = createContext<SyncContextType>({
@@ -56,13 +54,10 @@ const SyncContext = createContext<SyncContextType>({
   myColorIndex: 0,
   myEmojiIndex: 0,
   remoteEntityStates: { current: new Map() },
-  pendingPresenceRef: { current: {} },
-  queuePresenceUpdate: () => {},
   broadcastReset: () => {},
   subscribeToReset: () => () => {},
   broadcastSoundEvent: () => {},
   scores: new Map(),
-  broadcastScore: () => {},
 });
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -81,13 +76,6 @@ export function GameSyncProvider({
   const remoteEntityStates = useRef<
     Map<number, EntitySnapshot & { ownerId: number }>
   >(new Map());
-  const pendingPresenceRef = useRef<Partial<PlayerState>>({});
-  const queuePresenceUpdate = React.useCallback(
-    (patch: Partial<PlayerState>) => {
-      pendingPresenceRef.current = { ...pendingPresenceRef.current, ...patch };
-    },
-    [],
-  );
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [connectedPeers, setConnectedPeers] = useState<ConnectedPeer[]>([]);
   const [scores, setScores] = useState<Map<number, number>>(new Map());
@@ -136,12 +124,14 @@ export function GameSyncProvider({
     };
 
     adapter.onEntityStatesReceived = (ownerId, states) => {
-      for (const [ballId, state] of Object.entries(states)) {
-        if (!validSnapshot(state)) continue;
+      for (const [key, state] of Object.entries(states)) {
+        const id = Number(key);
+        if (!EQUIPMENT[id] || !validSnapshot(state) || state.generation)
+          continue;
         const incoming = { ...state, ownerId };
-        const existing = remoteEntityStates.current.get(Number(ballId));
+        const existing = remoteEntityStates.current.get(id);
         if (!existing || compareSnapshots(incoming, existing) > 0) {
-          remoteEntityStates.current.set(Number(ballId), incoming);
+          remoteEntityStates.current.set(id, incoming);
         }
       }
     };
@@ -151,11 +141,13 @@ export function GameSyncProvider({
       id: number,
       position: [number, number, number],
       rotation: [number, number, number],
+      sampleMs: number,
     ) => {
       const p = playersRef.current.get(id);
       if (p) {
         p.position = position;
         p.rotation = rotation;
+        p.sampleMs = sampleMs;
       }
     };
 
@@ -181,7 +173,12 @@ export function GameSyncProvider({
 
     const loadCheckpoints = () => {
       adapter.world.getEntities().forEach((state, id) => {
-        if (state.ownerId === adapter.myId) return;
+        if (
+          !EQUIPMENT[id] ||
+          state.generation ||
+          state.ownerId === adapter.myId
+        )
+          return;
         const old = remoteEntityStates.current.get(id);
         if (!old || compareSnapshots(state, old) > 0)
           remoteEntityStates.current.set(id, state);
@@ -251,10 +248,6 @@ export function GameSyncProvider({
   }, []);
 
   const broadcastReset = React.useCallback(() => sync.broadcastReset(), [sync]);
-  const broadcastScore = React.useCallback(
-    (clientId: number, points: number) => sync.broadcastScore(clientId, points),
-    [sync],
-  );
   const broadcastSoundEvent = React.useCallback(
     (event: SoundEvent) => sync.broadcastSoundEvent(event),
     [sync],
@@ -273,13 +266,10 @@ export function GameSyncProvider({
         myColorIndex,
         myEmojiIndex,
         remoteEntityStates,
-        pendingPresenceRef,
-        queuePresenceUpdate,
         broadcastReset,
         subscribeToReset,
         broadcastSoundEvent,
         scores,
-        broadcastScore,
       }}
     >
       {children}

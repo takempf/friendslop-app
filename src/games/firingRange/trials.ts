@@ -1,8 +1,10 @@
+import { inRange, RANGE, TARGETS } from "@/constants/range";
 import { Vector3 } from "three";
 import type { SessionRecord } from "@/sync/ISharedWorld";
 import type { WeaponId } from "./weapons";
 
-export const RANGE_SCOPE = "firing-range:v1";
+export const RANGE_SCOPE = "firing-range:v2";
+export const HITS_TO_BREAK = 4;
 export type Tier = "bronze" | "silver" | "gold";
 export const TIERS: Record<
   Tier,
@@ -27,8 +29,31 @@ export interface Trial extends SessionRecord {
   score: number;
   destroyed: number;
   damage: number[];
-  downUntil: number[];
   pendingMines: string[];
+}
+export function isTrial(t: Trial) {
+  return (
+    !!t &&
+    typeof t.id === "string" &&
+    Number.isSafeInteger(t.owner) &&
+    typeof t.name === "string" &&
+    Number.isFinite(t.start) &&
+    Number.isFinite(t.end) &&
+    t.start < t.end &&
+    Object.hasOwn(TIERS, t.tier) &&
+    ["falcon9", "dragon", "cmp150"].includes(t.weapon) &&
+    ["active", "passed", "failed", "aborted"].includes(t.status) &&
+    [t.score, t.hits, t.shots, t.destroyed].every(
+      (v) => Number.isSafeInteger(v) && v >= 0,
+    ) &&
+    Array.isArray(t.damage) &&
+    t.damage.length === TARGETS.length &&
+    t.damage.every(
+      (n) => Number.isInteger(n) && n >= 0 && n <= HITS_TO_BREAK,
+    ) &&
+    Array.isArray(t.pendingMines) &&
+    t.pendingMines.every((id) => typeof id === "string")
+  );
 }
 export function createTrial(
   owner: number,
@@ -52,8 +77,7 @@ export function createTrial(
     hits: 0,
     score: 0,
     destroyed: 0,
-    damage: [0, 0, 0],
-    downUntil: [0, 0, 0],
+    damage: TARGETS.map(() => 0),
     pendingMines: [],
   };
 }
@@ -79,29 +103,36 @@ export function activeTrial(
   now: number,
   connected: ReadonlySet<number>,
 ): Trial | undefined {
-  return [...records]
-    .filter(
-      (t) => t.status === "active" && now < t.end && connected.has(t.owner),
+  let winner: Trial | undefined;
+  for (const t of records)
+    if (
+      t?.status === "active" &&
+      now < t.end &&
+      connected.has(t.owner) &&
+      (!winner ||
+        t.start < winner.start ||
+        (t.start === winner.start && t.owner < winner.owner))
     )
-    .sort((a, b) => a.start - b.start || a.owner - b.owner)[0];
-}
-export function inRange(p: { x: number; z: number }): boolean {
-  return p.x < -2.25 && p.x > -38 && p.z > -29.75 && p.z < -20.25;
+      winner = t;
+  return winner;
 }
 export function inFiringBay(p: { x: number; z: number }): boolean {
-  return inRange(p) && p.x > -10;
+  return inRange(p) && p.x > RANGE.firingLine;
 }
 export interface RangeTarget {
   index: number;
   point: Vector3;
   angle: number;
   visible: boolean;
+  damage: number;
 }
 export function targetAt(
   index: number,
   trial: Trial | undefined,
   now: number,
 ): RangeTarget {
+  const face = TARGETS[index];
+  const damage = trial?.damage[index] ?? 0;
   const elapsed = trial ? Math.max(0, now - trial.start) : 0;
   const tier = trial?.tier ?? "bronze";
   const moving = tier !== "bronze";
@@ -115,18 +146,18 @@ export function targetAt(
   return {
     index,
     point: new Vector3(
-      -16 -
-        index * 7 +
-        (tier === "gold" ? 2 * Math.sin(elapsed * 0.7 + index) : 0),
-      1.8 + (tier === "gold" ? 0.35 * Math.sin(elapsed * 1.6 + index) : 0),
-      -22 -
-        index * 3 +
-        (moving ? 0.8 * Math.sin(elapsed * 1.2 + index * 2) : 0),
+      face.x + (tier === "gold" ? 2 * Math.sin(elapsed * 0.7 + index) : 0),
+      face.y + (tier === "gold" ? 0.35 * Math.sin(elapsed * 1.6 + index) : 0),
+      face.z + (moving ? 0.8 * Math.sin(elapsed * 1.2 + index * 2) : 0),
     ),
     angle,
+    damage,
     visible:
       !trial ||
-      (now >= trial.start && now < trial.end && now >= trial.downUntil[index]),
+      (trial.status === "active" &&
+        now >= trial.start &&
+        now < trial.end &&
+        damage < HITS_TO_BREAK),
   };
 }
 export interface TargetHit {
@@ -173,24 +204,34 @@ export function recordShot(
   now: number,
   addShot = true,
 ): Trial {
-  if (trial.status !== "active" || now < trial.start || now >= trial.end)
+  if (
+    trial.status !== "active" ||
+    trial.destroyed === TARGETS.length ||
+    now < trial.start ||
+    now >= trial.end
+  )
     return trial;
   const next = {
     ...trial,
     shots: trial.shots + Number(addShot),
-    hits: trial.hits + Number(hits.length > 0),
     damage: [...trial.damage],
-    downUntil: [...trial.downUntil],
   };
+  const credited = new Set<number>();
   for (const hit of hits) {
-    if (now < next.downUntil[hit.index]) continue;
+    if (
+      !TARGETS[hit.index] ||
+      credited.has(hit.index) ||
+      next.damage[hit.index] >= HITS_TO_BREAK
+    )
+      continue;
+    if (!credited.size) next.hits++;
+    credited.add(hit.index);
     next.score += hit.points;
     next.damage[hit.index]++;
-    if (next.damage[hit.index] >= 4) {
-      next.destroyed++;
-      next.damage[hit.index] = 0;
-      next.downUntil[hit.index] = now + 1.5;
-    }
+    if (next.damage[hit.index] === HITS_TO_BREAK) next.destroyed++;
   }
+  // Leave time for the last burst of chips before restoring the practice bank.
+  if (next.destroyed === TARGETS.length)
+    next.end = Math.min(next.end, now + 1.5);
   return next;
 }

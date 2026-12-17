@@ -61,18 +61,18 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  background: rgba(17, 17, 19, 0.9);
-  color: #00ffcc;
-  font-family: var(--font-mono);
+  background: var(--tk-surface);
+  color: var(--tk-teal);
+  font-family: var(--tk-font-mono);
   font-size: 13px;
   padding: 2px 6px;
-  border: 1px solid var(--clr-border);
+  border: 1px solid var(--tk-border);
   border-radius: 0;
   white-space: nowrap;
   pointer-events: none;
 }
 
 .debugLabelOccluded {
-  color: #ef4444;
-  border-color: #ef4444;
+  color: var(--tk-danger);
+  border-color: var(--tk-danger);
 }

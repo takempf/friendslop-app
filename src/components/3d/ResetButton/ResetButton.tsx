@@ -42,14 +42,13 @@ export function ResetButton() {
     if (strokeRef.current) strokeRef.current.visible = isCandidate;
   });
 
-  // rotation [0, π, 0] so the label plane faces the player (toward -Z)
   return (
-    <group position={RESET_BUTTON_POS} rotation={[0, Math.PI, 0]}>
+    <group position={RESET_BUTTON_POS} rotation={[0, -Math.PI / 2, 0]}>
       {/* Button body */}
       <mesh castShadow geometry={buttonBox}>
         <meshStandardMaterial color="#cc1111" roughness={0.4} metalness={0.1} />
       </mesh>
-      {/* RESET label on front face (local +Z after rotation = world -Z toward player) */}
+      {/* RESET label on front face */}
       <mesh position={[0, 0, BUTTON_D / 2 + 0.002]}>
         <planeGeometry args={[BUTTON_W - 0.06, BUTTON_H - 0.06]} />
         <meshBasicMaterial map={labelTexture} transparent />

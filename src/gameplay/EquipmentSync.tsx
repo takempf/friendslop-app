@@ -1,7 +1,15 @@
-import { EQUIPMENT_REPLICATION_PRIORITY } from "./frameOrder";
+import {
+  EQUIPMENT_RECEIVE_PRIORITY,
+  EQUIPMENT_SEND_PRIORITY,
+  PHYSICS_STEP,
+} from "./frameOrder";
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useRapier } from "@react-three/rapier";
+import {
+  useBeforePhysicsStep,
+  useAfterPhysicsStep,
+  useRapier,
+} from "@react-three/rapier";
 import { Quaternion } from "three";
 import { useEquipment } from "./EquipmentContext";
 import { useGameSync } from "@/sync/GameSyncProvider";
@@ -9,9 +17,14 @@ import {
   BALL_COLLISION_GROUPS,
   HELD_BALL_COLLISION_GROUPS,
 } from "@/constants/physics";
-import { compareSnapshots, type OwnedSnapshot } from "./replication";
+import {
+  recoverSnapshot,
+  compareSnapshots,
+  type OwnedSnapshot,
+} from "./replication";
 import type { EntitySnapshot } from "@/sync/IGameSync";
 
+const REMOTE_BLEND = 1 - Math.exp(-18 * PHYSICS_STEP);
 const rotation = new Quaternion();
 const targetRotation = new Quaternion();
 
@@ -20,26 +33,69 @@ export function EquipmentSync() {
   const {
     bodyRefs,
     heldEntityRef,
+    completedEye,
     heldPose,
     ownedEntityIds,
     ownerVersions,
     ownerIds,
     entityGameData,
     releaseFromSpawn,
+    atSpawn,
   } = useEquipment();
-  const { sync, myId, getPlayers, remoteEntityStates, queuePresenceUpdate } =
-    useGameSync();
+  const { sync, myId, getPlayers, remoteEntityStates } = useGameSync();
   const sequence = useRef(0);
   const tick = useRef(0);
+  const published = useRef(0);
+  const lastPose = useRef<number[]>([]);
+  const lastSend = useRef(-60);
+  const previousMotion = useRef(new Map<number, OwnedSnapshot>());
+  const hadMotion = useRef(false);
   const checkpoints = useRef(
     new Map<
       number,
-      { version: number; held: boolean; sleeping: boolean; time: number }
+      {
+        version: number;
+        held: boolean;
+        sleeping: boolean;
+        time: number;
+        atSpawn: boolean;
+        data: EntitySnapshot["gameData"];
+      }
     >(),
   );
   const orphanSince = useRef(new Map<number, number>());
 
-  useFrame((_, delta) => {
+  // Resolve ownership before publishing. Only accepted targets may drive
+  // kinematic bodies, once per actual step even during catch-up.
+  const handoffs = useRef(new Set<number>());
+  const targets = useRef(new Map<number, OwnedSnapshot>());
+  useBeforePhysicsStep(() => {
+    targets.current.forEach((remote, id) => {
+      // A pickup earlier in this step supersedes the remote follow target.
+      const body = bodyRefs.current[id];
+      if (!body || ownedEntityIds.current.has(id)) return;
+      const p = body.translation();
+      const distance = Math.hypot(
+        p.x - remote.pos[0],
+        p.y - remote.pos[1],
+        p.z - remote.pos[2],
+      );
+      const blend =
+        handoffs.current.delete(id) || distance > 5 ? 1 : REMOTE_BLEND;
+      body.setNextKinematicTranslation({
+        x: p.x + (remote.pos[0] - p.x) * blend,
+        y: p.y + (remote.pos[1] - p.y) * blend,
+        z: p.z + (remote.pos[2] - p.z) * blend,
+      });
+      const q = body.rotation();
+      rotation.set(q.x, q.y, q.z, q.w);
+      targetRotation.fromArray(remote.rot);
+      body.setNextKinematicRotation(rotation.slerp(targetRotation, blend));
+    });
+  });
+
+  useFrame(() => {
+    targets.current.clear();
     if (!sync) return;
     const now = performance.now();
     const peers = getPlayers();
@@ -67,7 +123,15 @@ export function EquipmentSync() {
         return;
       if (compareSnapshots(remote, local) < 0) return;
       if (heldEntityRef.current === id) heldEntityRef.current = -1;
+      const changedOwner =
+        ownerIds.current.get(id) !== remote.ownerId ||
+        ownerVersions.current.get(id) !== remote.ownerVersion;
+      if (changedOwner) {
+        orphanSince.current.delete(id);
+        if (ownerIds.current.has(id)) handoffs.current.add(id);
+      }
       ownedEntityIds.current.delete(id);
+      previousMotion.current.delete(id);
       ownerVersions.current.set(id, remote.ownerVersion ?? 0);
       ownerIds.current.set(id, remote.ownerId);
       entityGameData.current.set(id, remote.gameData);
@@ -78,13 +142,27 @@ export function EquipmentSync() {
         const since = orphanSince.current.get(id) ?? now;
         orphanSince.current.set(id, since);
         if (now - since > 3000) {
-          ownerVersions.current.set(id, (remote.ownerVersion ?? 0) + 1);
+          const recovered = recoverSnapshot(remote, myId);
+          ownerVersions.current.set(id, recovered.ownerVersion!);
           ownerIds.current.set(id, myId);
           ownedEntityIds.current.add(id);
           body.setBodyType(rapier.RigidBodyType.Dynamic, true);
+          body.setTranslation(
+            { x: remote.pos[0], y: remote.pos[1], z: remote.pos[2] },
+            true,
+          );
+          body.setRotation(targetRotation.fromArray(remote.rot), true);
           body.collider(0)?.setCollisionGroups(BALL_COLLISION_GROUPS);
           body.setLinvel(
-            { x: remote.vel[0], y: remote.vel[1], z: remote.vel[2] },
+            { x: recovered.vel[0], y: recovered.vel[1], z: recovered.vel[2] },
+            true,
+          );
+          body.setAngvel(
+            {
+              x: recovered.angvel[0],
+              y: recovered.angvel[1],
+              z: recovered.angvel[2],
+            },
             true,
           );
           remoteEntityStates.current.delete(id);
@@ -98,38 +176,34 @@ export function EquipmentSync() {
         ?.setCollisionGroups(
           remote.held ? HELD_BALL_COLLISION_GROUPS : BALL_COLLISION_GROUPS,
         );
-      const p = body.translation();
-      const alpha = 1 - Math.exp(-18 * delta);
-      const distance = Math.hypot(
-        p.x - remote.pos[0],
-        p.y - remote.pos[1],
-        p.z - remote.pos[2],
-      );
-      const blend = distance > 5 ? 1 : alpha;
-      body.setNextKinematicTranslation({
-        x: p.x + (remote.pos[0] - p.x) * blend,
-        y: p.y + (remote.pos[1] - p.y) * blend,
-        z: p.z + (remote.pos[2] - p.z) * blend,
-      });
-      const q = body.rotation();
-      rotation.set(q.x, q.y, q.z, q.w);
-      targetRotation.fromArray(remote.rot);
-      body.setNextKinematicRotation(rotation.slerp(targetRotation, blend));
+      targets.current.set(id, remote);
     });
+  }, EQUIPMENT_RECEIVE_PRIORITY);
 
-    if (now - tick.current < 50) return;
-    tick.current = now;
-    const states: Record<number, EntitySnapshot> = {};
+  // Reliable transitions must survive even if several steps share a render.
+  function capture(states?: Record<number, EntitySnapshot>) {
+    if (!sync) return;
+    const now = tick.current;
     ownedEntityIds.current.forEach((id) => {
       const body = bodyRefs.current[id];
       if (!body) return;
+      const old = checkpoints.current.get(id);
+      const held = heldEntityRef.current === id;
+      const data = entityGameData.current.get(id);
+      const changed =
+        !old ||
+        old.version !== ownerVersions.current.get(id) ||
+        old.held !== held ||
+        old.atSpawn !== atSpawn.current[id] ||
+        old.data?.revision !== data?.revision ||
+        (!held && old.data !== data && data?.revision === undefined);
+      if (!states && !changed) return;
       const authoredPose =
         heldEntityRef.current === id ? heldPose.current.get(id) : null;
       const p = authoredPose?.position ?? body.translation(),
         r = authoredPose?.rotation ?? body.rotation(),
         v = body.linvel(),
         a = body.angvel();
-      const held = heldEntityRef.current === id;
       const snapshot: OwnedSnapshot = {
         ownerId: myId,
         ownerVersion: ownerVersions.current.get(id) ?? 0,
@@ -139,32 +213,74 @@ export function EquipmentSync() {
         vel: [v.x, v.y, v.z],
         angvel: [a.x, a.y, a.z],
         held,
-        ...(entityGameData.current.get(id)
-          ? { gameData: entityGameData.current.get(id) }
-          : {}),
+        ...(data ? { gameData: data } : {}),
       };
       const sleeping =
         !held &&
         (body.isSleeping() || Math.hypot(v.x, v.y, v.z, a.x, a.y, a.z) < 0.05);
-      const old = checkpoints.current.get(id);
-      if (!sleeping || !old?.sleeping) states[id] = snapshot;
+      if (states && (!sleeping || !old?.sleeping || changed)) {
+        const prior = previousMotion.current.get(id);
+        if (
+          !prior ||
+          !held ||
+          !prior.held ||
+          changed ||
+          prior.gameData !== data ||
+          snapshot.pos.some((v, i) => v !== prior.pos[i]) ||
+          snapshot.rot.some((v, i) => v !== prior.rot[i])
+        ) {
+          states[id] = snapshot;
+          previousMotion.current.set(id, snapshot);
+        }
+      }
       if (
-        !old ||
-        old.version !== snapshot.ownerVersion ||
-        old.held !== held ||
+        changed ||
         old.sleeping !== sleeping ||
-        (!sleeping && now - old.time > 1000)
+        ((!sleeping || (data?.revision !== undefined && old.data !== data)) &&
+          now - old.time >= 60)
       ) {
         sync.world.checkpoint(id, snapshot);
         checkpoints.current.set(id, {
           version: snapshot.ownerVersion ?? 0,
           held,
           sleeping,
+          atSpawn: atSpawn.current[id],
           time: now,
+          data,
         });
       }
     });
-    queuePresenceUpdate({ entityStates: states });
-  }, EQUIPMENT_REPLICATION_PRIORITY);
+  }
+  useAfterPhysicsStep(() => {
+    tick.current++;
+    capture();
+  });
+  useFrame(({ camera }) => {
+    const slot = Math.floor(tick.current / 3);
+    if (!sync || slot === published.current) return;
+    published.current = slot;
+    const states: Record<number, EntitySnapshot> = {};
+    capture(states);
+    const p = completedEye.current ?? camera.position,
+      r = camera.rotation;
+    const pose = [p.x, p.y, p.z, r.x, r.y, r.z];
+    const moving = Object.keys(states).length > 0;
+    if (
+      !sync.pendingCues &&
+      !moving &&
+      !hadMotion.current &&
+      tick.current - lastSend.current < 60 &&
+      pose.every((n, i) => n === lastPose.current[i])
+    )
+      return;
+    hadMotion.current = moving;
+    lastPose.current = pose;
+    lastSend.current = tick.current;
+    sync.updateMyPresence({
+      position: [p.x, p.y, p.z],
+      rotation: [r.x, r.y, r.z],
+      entityStates: states,
+    });
+  }, EQUIPMENT_SEND_PRIORITY);
   return null;
 }

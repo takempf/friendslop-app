@@ -1,0 +1,207 @@
+// @vitest-environment happy-dom
+import { extend } from "@react-three/fiber";
+import {
+  BallCollider,
+  CuboidCollider,
+  RigidBody,
+  useRapier,
+} from "@react-three/rapier";
+import {
+  BoxGeometry,
+  CanvasTexture,
+  InstancedMesh,
+  Matrix4,
+  MeshStandardMaterial,
+  Vector3,
+} from "three";
+import { it, expect, onTestFinished, vi } from "vitest";
+import * as Y from "yjs";
+import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
+import { RangeSession } from "@/games/firingRange/RangeSession";
+import { BALL_RADIUS } from "@/constants/basketball";
+import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
+import { SharedWorld } from "@/sync/SharedWorld";
+import { CHIP_LIMIT } from "./debris";
+import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
+import { rooms } from "./layout";
+import { PlateMount, PracticePlates } from "./PracticePlates";
+import {
+  plates,
+  PLATE_SCOPE,
+  REPAIR_SECONDS,
+  strikePlates,
+  fractureAge,
+  type Fracture,
+} from "./plates";
+
+const sound = vi.fn();
+let world: SharedWorld;
+vi.mock("@/sync/GameSyncProvider", () => ({
+  useGameSync: () => ({ myId: 1, sync: { world } }),
+}));
+vi.mock("@/audio/AudioManager", () => ({
+  audioManager: { playCeramicSound: (p: unknown) => sound(p) },
+}));
+vi.mock("./markings", () => ({
+  signal: { orange: "#ff4b16" },
+  plateInk: () => new CanvasTexture(document.createElement("canvas")),
+}));
+extend({ BoxGeometry, InstancedMesh, MeshStandardMaterial });
+
+it("ignores shots outside the ceramic face and never extends a broken plate's timer", () => {
+  const doc = new Y.Doc();
+  onTestFinished(() => doc.destroy());
+  const shared = new SharedWorld(doc);
+  const p = plates[0];
+  const face = new Vector3(...p.face);
+  strikePlates(shared, 2, face.clone().addScalar(0.4), 7);
+  strikePlates(shared, 2, face.clone().add(new Vector3(0, 0, 0.39)), 7);
+  strikePlates(
+    shared,
+    2,
+    face.clone().add(new Vector3(0.18, 0, 0)),
+    7,
+    BALL_RADIUS,
+  );
+  expect(shared.records(PLATE_SCOPE).size).toBe(0);
+  strikePlates(shared, 2, face, 8);
+  strikePlates(shared, 3, face, 9);
+  expect(shared.records(PLATE_SCOPE).get(p.id)).toEqual({ owner: 2, time: 8 });
+  strikePlates(shared, 3, face, 8 + REPAIR_SECONDS);
+  expect(shared.records(PLATE_SCOPE).get(p.id)).toEqual({
+    owner: 3,
+    time: 8 + REPAIR_SECONDS,
+  });
+  expect(fractureAge(shared, { owner: 1, time: NaN }, 9)).toBe(Infinity);
+  expect(fractureAge(shared, { owner: 1, time: 100 }, 9)).toBe(Infinity);
+});
+
+it.each([30, 144])(
+  "only breaks under a hard local ball impact at %i FPS",
+  async (fps) => {
+    const doc = new Y.Doc();
+    onTestFinished(() => doc.destroy());
+    world = new SharedWorld(doc);
+    const targets = rooms
+      .flatMap((room) => room.colliders)
+      .filter((c) => c.plate);
+    function Fixture() {
+      const { registerBody, ownedEntityIds } = useEquipment();
+      return (
+        <>
+          <RigidBody type="fixed" colliders={false}>
+            {targets.map((c) => (
+              <PlateMount key={c.plate!.id} {...c} id={c.plate!.id} />
+            ))}
+          </RigidBody>
+          {targets.map(({ plate }, id) => {
+            const [x, y, z] = plate!.face;
+            return (
+              <RigidBody
+                key={id}
+                position={[x + 1.15, y, z]}
+                linearVelocity={[-13, 0, 0]}
+                colliders={false}
+                ref={(body) => {
+                  registerBody(id, body);
+                  if (body && id === 0) ownedEntityIds.current.add(id);
+                }}
+              >
+                <BallCollider
+                  args={[BALL_RADIUS]}
+                  restitution={0.84}
+                  mass={0.62}
+                />
+              </RigidBody>
+            );
+          })}
+        </>
+      );
+    }
+    const mount = await createPhysicsScene();
+    const { advance } = await mount(
+      <EquipmentProvider>
+        <Fixture />
+      </EquipmentProvider>,
+    );
+    for (let i = 0; i < fps / 2; i++) advance(i / fps);
+    expect([...world.records(PLATE_SCOPE).keys()]).toEqual([plates[0].id]);
+  },
+);
+
+it("replicates impacts, applies clock offsets on late join and reassembles without a second packet", async () => {
+  const source = new Y.Doc(),
+    peer = new Y.Doc();
+  onTestFinished(() => {
+    source.destroy();
+    peer.destroy();
+  });
+  const range = new RangeSession();
+  range.attach(new SharedWorld(source), 7, "P1");
+  world = new SharedWorld(peer);
+  const epoch = Date.now() / 1000;
+  // The shooter's clock runs five seconds ahead of the spectator.
+  world.clock.observe(7, (epoch + 5) * 1000, epoch * 1000);
+  const start = new Vector3(-8.6, 1.83, -25);
+  const plate = plates[0];
+  range.effect(start, new Vector3(...plate.face), "falcon9", epoch + 5);
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(source));
+  const hit = world.records<Fracture>(PLATE_SCOPE).get(plate.id);
+  expect(fractureAge(world, hit, epoch + 1)).toBeCloseTo(1);
+
+  let physics!: ReturnType<typeof useRapier>;
+  function Fixture() {
+    physics = useRapier();
+    return (
+      <>
+        <PracticePlates />
+        <RigidBody type="fixed" colliders={false}>
+          <CuboidCollider position={[0, -0.5, 0]} args={[40, 0.5, 40]} />
+        </RigidBody>
+      </>
+    );
+  }
+  const mount = await createPhysicsScene();
+  const { scene, advance } = await mount(<Fixture />);
+  const [intact, chips] = scene.children.filter(
+    (obj): obj is InstancedMesh => obj instanceof InstancedMesh,
+  );
+  let now = epoch + 1;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  onTestFinished(() => clock.mockRestore());
+  advance(0);
+  expect(intact.count).toBe(plates.length - 1);
+  expect(chips.count).toBe(0);
+  expect(sound).not.toHaveBeenCalled();
+
+  // A fresh impact and an explosion arrive in the same document update.
+  range.effect(start, new Vector3(...plates[1].face), "falcon9", now + 5);
+  range.explode(new Vector3(-19.45, 5.8, -25), now + 5, undefined);
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(source));
+  const state = Y.encodeStateVector(peer);
+  advance(0.02);
+  advance(0.04);
+  expect(sound).toHaveBeenCalledTimes(3);
+  expect(intact.count).toBe(0);
+  expect(chips.count).toBe(CHIP_LIMIT);
+  expect(physics.world.bodies.len()).toBe(CHIP_LIMIT + 1);
+  const m = new Matrix4();
+  chips.getMatrixAt(0, m);
+  const position = new Vector3().setFromMatrixPosition(m);
+  const ray = new physics.rapier.Ray(position, { x: 0, y: -1, z: 0 });
+  expect(
+    physics.world.castRay(ray, 10, true, undefined, GROUND_RAY_COLLISION_GROUPS)
+      ?.timeOfImpact,
+  ).toBeCloseTo(position.y, 3);
+  for (let i = 3; i <= 50; i++) advance(i / 50);
+  chips.getMatrixAt(0, m);
+  expect(new Vector3().setFromMatrixPosition(m).y).toBeLessThan(position.y);
+  for (let i = 51; i <= 130; i++) advance(i / 50);
+  expect(chips.count).toBe(0);
+  expect(physics.world.bodies.len()).toBe(1);
+  now += REPAIR_SECONDS;
+  advance(2.62);
+  expect(intact.count).toBe(plates.length);
+  expect(Y.encodeStateVector(peer)).toEqual(state);
+  expect(world.records(PLATE_SCOPE).size).toBe(plates.length);
+});

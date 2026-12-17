@@ -1,63 +1,44 @@
-.root {
-  width: 100%;
-  height: 100%;
-  position: relative;
-}
-
-/* ── Start screen ─────────────────────────────────────────── */
-
 .startScreen {
-  position: absolute;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--clr-bg);
-  cursor: pointer;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  overflow: auto;
+  padding: var(--tk-space-4);
   user-select: none;
-  perspective: 1000px;
+  background:
+    radial-gradient(ellipse at center, transparent 38%, var(--tk-surface) 90%),
+    repeating-linear-gradient(0deg, transparent 0 3px, var(--tk-bg) 3px 4px),
+    radial-gradient(ellipse at center, var(--tk-border) 0%, var(--tk-bg) 75%);
 }
-
+.startScreen:has(.join) {
+  cursor: pointer;
+}
 .startContent {
   text-align: center;
-  transform-style: preserve-3d;
+  perspective: 1000px;
 }
-
-.startTitle {
-  font-size: 48px;
-  font-weight: 800;
-  margin: 0 0 var(--sp-4);
-  color: var(--clr-accent);
-}
-
-.startHint {
-  font-family: var(--font-ui);
-  font-size: max(2svh, 20px);
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-widest);
-  color: var(--clr-text-2);
-  animation: pulse 2s ease-in-out infinite;
-  margin-top: var(--sp-4);
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
 .logoImage {
-  max-height: 60svh;
-  max-width: 80svw;
-  animation: floatRotate 6s ease-in-out infinite;
+  width: min(78vw, 46rem);
+  height: auto;
+  max-height: 54svh;
+  object-fit: contain;
+  margin-bottom: var(--tk-space-4);
 }
-
+.join {
+  min-width: min(16rem, 78vw);
+  min-height: 3rem;
+}
+.startHint {
+  margin: 0;
+  color: var(--tk-fg-muted);
+  font-size: var(--tk-text-sm);
+  text-wrap: balance;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .logoImage {
+    animation: floatRotate 6s ease-in-out infinite;
+  }
+}
 @keyframes floatRotate {
   0%,
   100% {
@@ -67,18 +48,9 @@
     transform: translateY(-1svh) rotateY(1deg);
   }
 }
-
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0);
+@media (max-height: 30rem) {
+  .logoImage {
+    max-height: 38svh;
+    margin-bottom: 0;
   }
-}
-
-/* ── Game layout ──────────────────────────────────────────── */
-
-.layout {
-  width: 100%;
-  height: 100%;
-  position: relative;
 }

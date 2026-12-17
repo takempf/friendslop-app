@@ -16,14 +16,12 @@ import {
   ShaderMaterial,
   UnsignedByteType,
   Vector2,
-  Vector3,
   WebGLRenderTarget,
   type Camera,
   type WebGLRenderer,
 } from "three";
-import { SUN_POSITION } from "@/constants/sunPosition";
-
-const SUN_DIRECTION = new Vector3(...SUN_POSITION).normalize();
+import { MAX_CLOUD_HEIGHT } from "@/constants/render";
+import type { Daylight } from "@/level/Daylight";
 
 // Cloud space is anchored to the camera (ray origin is always the origin), so
 // the layer never gets closer as the player walks around — it behaves like a
@@ -157,16 +155,6 @@ const marchFrag = /* glsl */ `
   const float ALTO_SCALE = 0.11;       // ~9 unit (2.4 km) cloudlets
   const float ALTO_EPS = 1.1;           // gradient step, in deck-plane units
   const float ALTO_RELIEF = 9.0;
-  // ── Ground ─────────────────────────────────────────────────────────────
-  // In scene metres, not the 265 m cloud unit: this plane is pinned to world
-  // y = 0 where the floor sits, so it has to share the scene's coordinates.
-  const float GROUND_Y = 0.0;
-  const float GROUND_HAZE_NEAR = 60.0;   // metres — haze starts eating it
-  const float GROUND_HAZE_FAR = 3000.0;  // fully dissolved into the horizon
-  const float GROUND_SCALE = 0.02;       // ~50 m patches
-  const vec3 GROUND_DARK = vec3(0.17, 0.22, 0.11);
-  const vec3 GROUND_LIGHT = vec3(0.28, 0.33, 0.16);
-
   const float ALTO_FADE_START = 55.0;
   const float ALTO_FADE_END = 230.0;
 
@@ -444,30 +432,6 @@ const marchFrag = /* glsl */ `
     return vec4(colour * amount, amount);
   }
 
-  // The ground is an analytic ray/plane hit rather than geometry, so it is
-  // infinite for free: no far-plane limit to outrun, nothing to tessellate,
-  // and no z-fighting with the scene. Real geometry still occludes it, because
-  // the quad this all lands on is depth tested at the far plane.
-  vec4 groundPlane(vec3 rd, vec3 eye) {
-    if (rd.y > -0.0005) return vec4(0.0);
-
-    float height = max(eye.y - GROUND_Y, 0.05);
-    float t = height / -rd.y;
-
-    vec2 p = eye.xz + rd.xz * t;
-    float n = noise(vec3(p * GROUND_SCALE, 0.0)) * 0.5 + 0.5;
-    n = mix(n, noise(vec3(p * GROUND_SCALE * 3.7, 7.0)) * 0.5 + 0.5, 0.4);
-
-    vec3 colour = mix(GROUND_DARK, GROUND_LIGHT, n);
-    colour *= uSunColor * 0.35 + uAmbientColor;
-
-    // Dissolve into the horizon haze instead of ending on a hard line. From
-    // eye height this whole gradient lives inside about a degree of view —
-    // flat ground really does compress that hard — so it wants to be gentle.
-    float fade = 1.0 - smoothstep(GROUND_HAZE_NEAR, GROUND_HAZE_FAR, t);
-    return vec4(colour * fade, fade);
-  }
-
   // Interleaved gradient noise — spatial-only, so it stays stable when the
   // camera holds still (there is no TAA here to clean up temporal jitter).
   float dither(vec2 fragCoord) {
@@ -479,10 +443,7 @@ const marchFrag = /* glsl */ `
     vec4 viewPos = uInvProjection * vec4(ndc, -1.0, 1.0);
     vec3 rd = normalize((uCameraWorld * vec4(viewPos.xyz / viewPos.w, 0.0)).xyz);
 
-    // Backdrop the cumulus march then composites itself over. Ground and high
-    // deck are on opposite sides of the horizon, so it is one or the other.
-    vec3 eye = uCameraWorld[3].xyz;
-    vec4 high = rd.y < 0.0 ? groundPlane(rd, eye) : highClouds(rd);
+    vec4 high = highClouds(rd);
     gl_FragColor = high;
     if (rd.y < 0.02) return;
 
@@ -572,7 +533,7 @@ type CloudResources = {
   bufferSize: Vector2;
 };
 
-function createResources(): CloudResources {
+function createResources(sky: Daylight): CloudResources {
   const noise = createNoiseTexture();
 
   const marchMaterial = new ShaderMaterial({
@@ -582,11 +543,9 @@ function createResources(): CloudResources {
       uNoise: { value: noise },
       uInvProjection: { value: new Matrix4() },
       uCameraWorld: { value: new Matrix4() },
-      uSunDirection: { value: SUN_DIRECTION },
-      uSunColor: { value: new Vector3(1.0, 0.95, 0.87).multiplyScalar(1.7) },
-      uAmbientColor: {
-        value: new Vector3(0.44, 0.56, 0.8).multiplyScalar(0.4),
-      },
+      uSunDirection: { value: sky.sun },
+      uSunColor: { value: sky.cloudLight },
+      uAmbientColor: { value: sky.cloudAmbient },
       uTime: { value: 0 },
       uCoverage: { value: 0.5 },
       uHighCoverage: { value: 0.75 },
@@ -634,7 +593,7 @@ function createResources(): CloudResources {
   compositeMesh.frustumCulled = false;
   compositeMesh.matrixAutoUpdate = false;
   // Behind every other transparent object; depth testing keeps it behind the
-  // opaque scene, and the drei <Sky> never writes depth so it stays visible.
+  // opaque scene, and the sky never writes depth so it stays visible.
   compositeMesh.renderOrder = -1;
 
   return {
@@ -651,6 +610,7 @@ function createResources(): CloudResources {
 }
 
 export type VolumetricCloudsProps = {
+  sky: Daylight;
   /** Fraction of the sky that grows a cloud puff. */
   coverage?: number;
   /** Multiplier on cloud opacity/thickness. */
@@ -670,6 +630,7 @@ export type VolumetricCloudsProps = {
 };
 
 export function VolumetricClouds({
+  sky,
   coverage = 0.5,
   density = 1.0,
   highCoverage = 0.75,
@@ -679,7 +640,7 @@ export function VolumetricClouds({
   lightSteps = 5,
   detailOctaves = 5,
 }: VolumetricCloudsProps): JSX.Element {
-  const [resources] = useState(createResources);
+  const [resources] = useState(() => createResources(sky));
 
   // The GPU objects below are imperative three.js resources that outlive any
   // render; the immutability rule reads writing to them as mutating state.
@@ -762,11 +723,10 @@ export function VolumetricClouds({
       }
 
       // Cap max raymarch resolution to 320p height to keep GPU time under 1.5ms at native resolutions
-      const MAX_RAYMARCH_H = 320;
       const rawTargetH = bufferSize.y * resolutionScale;
       const effectiveScale =
-        rawTargetH > MAX_RAYMARCH_H
-          ? MAX_RAYMARCH_H / bufferSize.y
+        rawTargetH > MAX_CLOUD_HEIGHT
+          ? MAX_CLOUD_HEIGHT / bufferSize.y
           : resolutionScale;
 
       const width = Math.max(2, Math.round(bufferSize.x * effectiveScale));

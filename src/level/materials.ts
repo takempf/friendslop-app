@@ -1,0 +1,253 @@
+import * as THREE from "three";
+import { createWoodFloorTexture } from "@/components/3d/textures/WoodFloorTexture/WoodFloorTexture";
+import { floorFinish } from "./floors";
+import { glazing } from "./glass";
+import { roomProbe } from "./reflections";
+import { signal } from "./markings";
+import { applySpill } from "./lighting";
+import { rooms, type Finish, type Room, type Zone } from "./layout";
+import { randomStream } from "./geometry";
+
+function surface(kind: "tile" | "stone" | "rubber") {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  const random = randomStream(71);
+  const rubber = kind === "rubber",
+    panel = kind === "stone";
+  ctx.fillStyle = rubber ? "#414e61" : panel ? "#c7cdd1" : "#e1e6ed";
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5000; i++) {
+    ctx.fillStyle = random() < 0.45 ? "#ffffff24" : "#0b141512";
+    const w = 1 + random() * 1.2;
+    ctx.fillRect(random() * 256, random() * 256, w, panel ? w * 3 : w);
+  }
+  const step = rubber ? 64 : 128;
+  if (rubber) {
+    ctx.fillStyle = "#111a294a";
+    for (let x = 4; x < 256; x += 8)
+      for (let y = 4; y < 256; y += 8) ctx.fillRect(x, y, 2, 2);
+  }
+  const joint = rubber ? "#222b36" : "#8896a5";
+  for (let i = 0; i < 256; i += step) {
+    ctx.fillStyle = "#ffffff66";
+    ctx.fillRect(0, i + 1, 256, 1.5);
+    if (!panel || i === 0) ctx.fillRect(i + 1, 0, 1.5, 256);
+    ctx.fillStyle = joint;
+    ctx.fillRect(0, i, 256, 1.3);
+    if (!panel || i === 0) ctx.fillRect(i, 0, 1.3, 256);
+  }
+  if (panel)
+    for (const x of [14, 242])
+      for (const y of [15, 113, 143, 241]) {
+        ctx.beginPath();
+        ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+// Seamless cast concrete. Broad variations in the cement paste sit beneath
+// a fine aggregate grain. No photographed seams across the piers or soffits.
+function stoneTexture(obsidian: boolean) {
+  const size = 256;
+  const random = randomStream(97);
+  const values = new Float32Array(size * size);
+  for (const [cells, amount] of [
+    [4, 10],
+    [16, 7],
+    [64, 8],
+    [256, 19],
+  ]) {
+    const grid = Float32Array.from(
+      { length: cells * cells },
+      () => random() - 0.5,
+    );
+    const at = (x: number, y: number) =>
+      grid[(y % cells) * cells + (x % cells)];
+    for (let i = 0; i < values.length; i++) {
+      const u = ((i % size) * cells) / size,
+        v = (Math.floor(i / size) * cells) / size;
+      const x = Math.floor(u),
+        y = Math.floor(v);
+      const a = THREE.MathUtils.lerp(at(x, y), at(x + 1, y), u - x);
+      const b = THREE.MathUtils.lerp(at(x, y + 1), at(x + 1, y + 1), u - x);
+      values[i] += THREE.MathUtils.lerp(a, b, v - y) * amount;
+    }
+  }
+  const rgba = new Uint8Array(size * size * 4);
+  for (let i = 0; i < values.length; i++) {
+    // The glassy stone has fine, irregular flow bands and no aggregate pits.
+    const u = (i % size) / size,
+      v = Math.floor(i / size) / size;
+    const band = Math.cos(2 * Math.PI * (u + 2 * v) + values[i] * 0.035);
+    const level = obsidian
+      ? 207 + values[i] * 0.4 + 12 * band + 24 * band ** 18
+      : 189 + values[i] - (random() < 0.009 ? 38 : 0);
+    rgba[i * 4] = level;
+    rgba[i * 4 + 1] = level + 1;
+    rgba[i * 4 + 2] = level - 2;
+    rgba[i * 4 + 3] = 255;
+  }
+  const texture = new THREE.DataTexture(rgba, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+// Brushed sheet and folded powder-coated cassettes both tile at two metres.
+// The broad enamel fields keep the same edge spacing across adjacent parts.
+function sheetMetal(brushed: boolean) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  const random = randomStream(402);
+  ctx.fillStyle = brushed ? "#b9c6d4" : "#f3f7ff";
+  ctx.fillRect(0, 0, 256, 256);
+  if (brushed) {
+    for (let i = 0; i < 780; i++) {
+      const length = 4 + random() * 128,
+        x = random() * 256,
+        y = random() * 256;
+      ctx.fillStyle = i % 2 ? "#fff2" : "#22345014";
+      ctx.fillRect(x, y, length, 1);
+      if (x + length > 256) ctx.fillRect(x - 256, y, length, 1);
+    }
+  } else {
+    for (const y of [0, 128]) {
+      ctx.fillStyle = "#b4bfca";
+      ctx.fillRect(0, y, 256, 1.4);
+      ctx.fillRect(0, y, 1.4, 128);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(1.5, y + 1.5, 255, 1.2);
+      ctx.fillRect(1.5, y + 1.5, 1.2, 126);
+      for (const u of [6, 250])
+        for (const v of [6, 122]) {
+          ctx.fillStyle = "#a6b3bc";
+          ctx.fillRect(u - 1, y + v - 1, 2.2, 2.2);
+        }
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  return map;
+}
+
+// Bake broad contact shading into a small map once. This also grounds the
+// furniture when the Battery preset disables real-time shadows.
+function floorOcclusion(room: Room) {
+  const {
+    center: [cx, , cz],
+    size: [w, , d],
+  } = room.floor;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.translate(128, 128);
+  ctx.scale(256 / w, 256 / d);
+  ctx.translate(-cx, -cz);
+  ctx.shadowBlur = 8;
+  ctx.shadowColor = "rgba(0,0,0,0.82)";
+  ctx.fillStyle = "#555";
+  for (const {
+    center: [x, y, z],
+    size: [sx, sy, sz],
+  } of room.colliders) {
+    if (y < 0 || y - sy / 2 > 0.4) continue;
+    ctx.fillRect(x - sx / 2, z - sz / 2, sx, sz);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  // The same world-space UVs as the repeating albedo, remapped to one slab.
+  map.repeat.set(2 / w, 2 / d);
+  map.offset.set(0.5 - cx / w, 0.5 + cz / d);
+  return map;
+}
+
+export function makePalette() {
+  const wood = createWoodFloorTexture(),
+    enamel = sheetMetal(false),
+    aluminum = sheetMetal(true);
+  const obsidian = stoneTexture(true),
+    concrete = stoneTexture(false),
+    stone = surface("stone"),
+    tile = surface("tile"),
+    rubber = surface("rubber");
+  const pbr = (
+    color: string,
+    roughness: number,
+    metalness = 0,
+    map: THREE.Texture | null = null,
+  ) => new THREE.MeshStandardMaterial({ color, roughness, metalness, map });
+  const find = (zone: Zone) => rooms.find((room) => room.zone === zone)!;
+  const atrium = find("atrium"),
+    court = find("court"),
+    range = find("range");
+  const probes = {
+    court: roomProbe(court, wood),
+    atrium: roomProbe(atrium, tile),
+    range: roomProbe(range, rubber),
+  };
+  const glass = {
+    court: glazing(probes.court),
+    atrium: glazing(probes.atrium),
+    range: glazing(probes.range),
+  };
+  const materials: Record<Exclude<Finish, "glass">, THREE.Material> = {
+    court: floorFinish(probes.court, 0.27, floorOcclusion(court)),
+    tile: floorFinish(probes.atrium, 0.24, floorOcclusion(atrium)),
+    deck: floorFinish(probes.range, 0.47, floorOcclusion(range)),
+    enamel: pbr("#ffffff", 0.26, 0.12, enamel),
+    concrete: new THREE.MeshStandardMaterial({
+      map: concrete,
+      vertexColors: true,
+      roughness: 0.84,
+    }),
+    stone: pbr("#ffffff", 0.77, 0, stone),
+    rubber: pbr("#ffffff", 0.86, 0, rubber),
+    steel: pbr("#29374d", 0.4, 0.28),
+    aluminum: pbr("#ffffff", 0.31, 0.42, aluminum),
+    blue: pbr(signal.blue, 0.32, 0.09),
+    orange: pbr(signal.orange, 0.31, 0.08),
+    warm: new THREE.MeshBasicMaterial({ color: "#fff8e8", toneMapped: false }),
+    cool: new THREE.MeshBasicMaterial({ color: "#f8fbff", toneMapped: false }),
+    obsidian: pbr("#222432", 0.25, 0.16, obsidian),
+  };
+  for (const material of Object.values(materials)) {
+    if (material instanceof THREE.MeshStandardMaterial) applySpill(material);
+  }
+  return {
+    materials,
+    glass,
+    dispose() {
+      for (const probe of Object.values(probes)) {
+        glass[probe.zone].dispose();
+        probe.uniforms.roomAtlas.value.dispose();
+      }
+      for (const material of Object.values(materials)) material.dispose();
+      for (const texture of [
+        wood,
+        stone,
+        tile,
+        rubber,
+        enamel,
+        aluminum,
+        concrete,
+        obsidian,
+      ])
+        texture.dispose();
+    },
+  };
+}

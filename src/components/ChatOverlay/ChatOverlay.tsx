@@ -1,3 +1,4 @@
+import { Button, Input, Panel } from "tk-design-system";
 import { useState, useRef, useEffect, type JSX } from "react";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { getPlayerColor, getPlayerEmoji } from "@/utils/colors";
@@ -5,6 +6,7 @@ import { setTextInputActive } from "@/input/textInputMode";
 import type { ChatMessage } from "@/sync/IGameSync";
 import styles from "./ChatOverlay.module.css";
 
+const phrases = ["Ready!", "Pass here!", "Nice shot!", "Meet at the range."];
 const PEEK_MS = 7000;
 
 interface ChatOverlayProps {
@@ -20,11 +22,12 @@ export function ChatOverlay({
 }: ChatOverlayProps): JSX.Element | null {
   const { sync } = useGameSync();
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [quick, setQuick] = useState(-1);
   const [draft, setDraft] = useState("");
   const [peeking, setPeeking] = useState(false);
 
   const initializedRef = useRef(false);
-  const lastMessageCountRef = useRef(0);
+  const lastMessage = useRef<string | undefined>(undefined);
   const peekTimeoutRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
@@ -43,12 +46,13 @@ export function ChatOverlay({
     if (!sync) return;
     const unsub = sync.subscribeToChat((messages) => {
       setChatMessages(messages);
+      const latest = messages.at(-1)?.id;
       if (!initializedRef.current) {
         initializedRef.current = true;
-        lastMessageCountRef.current = messages.length;
+        lastMessage.current = latest;
         return;
       }
-      if (messages.length > lastMessageCountRef.current) {
+      if (latest && latest !== lastMessage.current) {
         setPeeking(true);
         if (peekTimeoutRef.current !== null) {
           window.clearTimeout(peekTimeoutRef.current);
@@ -57,7 +61,7 @@ export function ChatOverlay({
           setPeeking(false);
         }, PEEK_MS);
       }
-      lastMessageCountRef.current = messages.length;
+      lastMessage.current = latest;
     });
     return (): void => {
       unsub();
@@ -68,31 +72,34 @@ export function ChatOverlay({
     if (!active) return;
 
     const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === "Enter" && !e.isComposing) {
+      if (e.key === "Escape" && !e.isComposing) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        const trimmed = draft.trim();
-        if (trimmed.length > 0) {
-          sync?.sendChatMessage(trimmed);
-        }
         setDraft("");
         onClose();
+      }
+    };
+
+    const pad = (event: Event) => {
+      const button = (event as CustomEvent<number>).detail;
+      if (button === 0) {
+        inputRef.current?.form?.requestSubmit();
         return;
       }
-
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setDraft("");
-        onClose();
-      }
+      if (button < 12 || button > 15) return;
+      const i =
+        (quick + (button === 12 || button === 14 ? -1 : 1) + phrases.length) %
+        phrases.length;
+      setQuick(i);
+      setDraft(phrases[i]);
     };
-
+    window.addEventListener("chatpad", pad);
     window.addEventListener("keydown", handleKeyDown, { capture: true });
     return (): void => {
+      window.removeEventListener("chatpad", pad);
       window.removeEventListener("keydown", handleKeyDown, { capture: true });
     };
-  }, [active, draft, onClose, sync]);
+  }, [active, onClose, quick]);
 
   useEffect(() => {
     return (): void => {
@@ -123,17 +130,22 @@ export function ChatOverlay({
 
   return (
     <div className={containerClass}>
-      <div ref={messagesContainerRef} className={messagesClass}>
+      <div
+        ref={messagesContainerRef}
+        className={messagesClass}
+        role="log"
+        aria-label="Lobby chat"
+      >
         {chatMessages.map((msg) => (
-          <div key={msg.id} className={styles.message}>
+          <Panel key={msg.id} className={styles.message}>
             <span
               className={styles.sender}
               style={{ color: getPlayerColor(msg.senderColorIndex ?? 0) }}
             >
               {getPlayerEmoji(msg.senderEmojiIndex ?? 0)} {msg.senderName}:{" "}
             </span>
-            <span className={styles.text}>{msg.text}</span>
-          </div>
+            <span>{msg.text}</span>
+          </Panel>
         ))}
       </div>
 
@@ -142,16 +154,35 @@ export function ChatOverlay({
           className={styles.inputRow}
           onSubmit={(e): void => {
             e.preventDefault();
+            const message = draft.trim();
+            if (message) sync?.sendChatMessage(message);
+            setDraft("");
+            onClose();
           }}
         >
-          <input
+          <Input
+            aria-label="Chat message"
+            enterKeyHint="send"
+            autoComplete="off"
             ref={inputRef}
             className={styles.input}
             type="text"
-            placeholder="Type a message…"
+            placeholder="Type or use D-pad · A sends"
             value={draft}
             onChange={(e): void => setDraft(e.target.value)}
           />
+          <Button type="submit" variant="primary">
+            Send
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setDraft("");
+              onClose();
+            }}
+          >
+            Close
+          </Button>
         </form>
       )}
     </div>

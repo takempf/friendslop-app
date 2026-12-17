@@ -1,0 +1,76 @@
+.overlay {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  z-index: 4;
+}
+.top,
+.actions {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--tk-space-2);
+  right: max(env(safe-area-inset-right), 1rem);
+}
+.top {
+  top: max(env(safe-area-inset-top), 0.75rem);
+}
+.actions {
+  bottom: max(env(safe-area-inset-bottom), 1rem);
+}
+.overlay[data-left="true"] .actions {
+  left: max(env(safe-area-inset-left), 1rem);
+  right: auto;
+}
+.actions button {
+  height: calc(3.4rem * var(--size));
+  min-width: calc(4.5rem * var(--size));
+  padding-inline: var(--tk-space-1);
+  font-size: var(--tk-text-xs);
+  touch-action: none;
+}
+.stick {
+  position: absolute;
+  width: calc(6.5rem * var(--size));
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--tk-fg);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tk-surface) 45%, transparent);
+  pointer-events: none;
+}
+.stick:before {
+  content: "";
+  position: absolute;
+  inset: 32%;
+  border-radius: 50%;
+  background: var(--tk-fg);
+  transform: translate(var(--dx), var(--dy));
+}
+.cancel {
+  position: absolute;
+  left: 50%;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: var(--tk-surface);
+  color: var(--tk-fg);
+  padding: var(--tk-space-4);
+  border: 2px dashed currentColor;
+  font-size: var(--tk-text-xs);
+  pointer-events: none;
+}
+.cancel[data-active="true"] {
+  color: var(--tk-surface);
+  background: var(--tk-fg);
+}
+@media (max-width: 32rem) {
+  .cancel {
+    bottom: 44%;
+  }
+  .actions button {
+    min-width: 3.5rem;
+  }
+}

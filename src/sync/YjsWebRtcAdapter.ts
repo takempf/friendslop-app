@@ -1,3 +1,6 @@
+import { metrics } from "@/gameplay/metrics";
+import { networkTime } from "./motion";
+import type { SessionRecord } from "./ISharedWorld";
 import { SharedWorld } from "./SharedWorld";
 import * as Y from "yjs";
 import { WebrtcProvider } from "y-webrtc";
@@ -10,12 +13,23 @@ import type {
 } from "./IGameSync";
 import { COLOR_POOL, EMOJI_POOL } from "../utils/colors";
 
+type Cue = { scope: string; record: SessionRecord; at: number };
+const validVector = (v: unknown) =>
+  Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 export class YjsWebRtcAdapter implements IGameSync {
   private doc: Y.Doc;
   public readonly world: SharedWorld;
   private provider: WebrtcProvider | null = null;
   private chatArray: Y.Array<ChatMessage>;
-  private scoresMap: Y.Map<number>;
+  private cues: Cue[] = [];
+  private seen = new Map<number, Set<string>>();
+  get pendingCues() {
+    return this.cues.length > 0;
+  }
+  private enqueue(scope: string, record: SessionRecord) {
+    if (this.cues.length >= 16) this.cues.shift();
+    this.cues.push({ scope, record, at: networkTime() });
+  }
 
   public onPlayerJoin: (clientId: number, state: PlayerState) => void =
     () => {};
@@ -26,6 +40,7 @@ export class YjsWebRtcAdapter implements IGameSync {
     clientId: number,
     position: [number, number, number],
     rotation: [number, number, number],
+    sampleMs: number,
   ) => void = () => {};
 
   private chatListeners: Set<(messages: ChatMessage[]) => void> = new Set();
@@ -46,26 +61,24 @@ export class YjsWebRtcAdapter implements IGameSync {
 
   constructor() {
     this.doc = new Y.Doc();
-    this.world = new SharedWorld(this.doc);
+    this.world = new SharedWorld(this.doc, (scope, cue) =>
+      this.enqueue(scope, cue),
+    );
     this.chatArray = this.doc.getArray<ChatMessage>("chat");
-    this.scoresMap = this.doc.getMap<number>("scores");
 
     this.chatArray.observe(() => {
       const messages = this.chatArray.toArray();
       this.chatListeners.forEach((cb) => cb(messages));
     });
 
-    this.doc.getArray<number>("resets").observe(() => {
-      this.onResetScores();
-    });
-
-    this.scoresMap.observe(() => {
-      const scores = new Map<number, number>();
-      this.scoresMap.forEach((value: number, key: string) => {
-        scores.set(Number(key), value);
-      });
-      this.onScoreUpdated(scores);
-    });
+    let round = this.world.epoch("scores");
+    this.world.subscribe(() => {
+      if (round !== this.world.epoch("scores")) {
+        round = this.world.epoch("scores");
+        this.onResetScores();
+      }
+      this.onScoreUpdated(this.world.scores());
+    }, "scores");
   }
 
   public onEntityStatesReceived: (
@@ -77,27 +90,13 @@ export class YjsWebRtcAdapter implements IGameSync {
 
   public onScoreUpdated: (scores: Map<number, number>) => void = () => {};
 
-  public broadcastScore(clientId: number, points: number): void {
-    const key = String(clientId);
-    this.scoresMap.set(key, (this.scoresMap.get(key) ?? 0) + points);
-  }
-
   public onSoundEvent: (event: SoundEvent) => void = () => {};
-  // Last seen sound event ID per remote peer, to deduplicate repeated awareness updates
-  private knownSoundEventIds = new Map<number, number>();
-
-  public broadcastSoundEvent(event: SoundEvent): void {
-    if (!this.provider) return;
-    this.provider.awareness.setLocalStateField("soundEvent", event);
+  public broadcastSoundEvent(event: SoundEvent) {
+    this.enqueue("sound", { ...event });
   }
-
-  public broadcastReset(): void {
-    this.doc.transact(() => {
-      this.doc.getArray<number>("resets").push([Date.now()]);
-      this.scoresMap.clear();
-    });
+  public broadcastReset() {
+    this.world.reset("scores");
   }
-
   public onPlayerStream: (clientId: number, stream: MediaStream) => void =
     () => {};
   public onPlayerStreamRemove: (clientId: number) => void = () => {};
@@ -136,7 +135,7 @@ export class YjsWebRtcAdapter implements IGameSync {
         ? `wss://${window.location.host}/party/y-webrtc-signaling`
         : `wss://${partykitHost}/party/y-webrtc-signaling`;
 
-    this.provider = new WebrtcProvider(`${roomName}:world-v3`, this.doc, {
+    this.provider = new WebrtcProvider(`${roomName}:world-v9`, this.doc, {
       signaling: [signalingServerUrl],
       peerOpts: this.localStream ? { stream: this.localStream } : {},
     });
@@ -230,132 +229,201 @@ export class YjsWebRtcAdapter implements IGameSync {
 
     // Set initial presence after a short delay for awareness to sync
     setTimeout(() => {
-      assignAppearance();
+      if (this.provider?.awareness === awareness) assignAppearance();
     }, 150);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    awareness.on("change", (changes: any) => {
-      const states = awareness.getStates();
+    awareness.on(
+      "change",
+      (changes: { added: number[]; updated: number[]; removed: number[] }) => {
+        const states = awareness.getStates();
+        const received = networkTime();
+        let appearanceChanged = false;
+        [...changes.added, ...changes.updated].forEach((clientId) => {
+          if (clientId === this.doc.clientID) return;
+          const state = states.get(clientId);
 
-      // Handle joins and updates
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      states.forEach((state: any, clientId: number) => {
-        if (clientId === this.doc.clientID) return; // Ignore self
-
-        const playerState = state?.playerState as PlayerState;
-        if (!playerState) return;
-
-        if (!this.knownPlayers.has(clientId)) {
-          this.knownPlayers.add(clientId);
-          this.knownAppearances.set(clientId, {
-            colorIndex: playerState.colorIndex,
-            emojiIndex: playerState.emojiIndex,
-          });
-
-          if (playerState.webrtcId) {
-            this.webrtcToClientId.set(playerState.webrtcId, clientId);
-            const bufferedStream = this.bufferedStreams.get(
-              playerState.webrtcId,
-            );
-            if (bufferedStream) {
-              this.onPlayerStream(clientId, bufferedStream);
-              this.bufferedStreams.delete(playerState.webrtcId);
-            }
-          }
-          this.onPlayerJoin(clientId, playerState);
-        } else {
+          const playerState = state?.playerState as PlayerState;
           if (
-            playerState.webrtcId &&
-            !this.webrtcToClientId.has(playerState.webrtcId)
-          ) {
-            // Catch up mapping if missed
-            this.webrtcToClientId.set(playerState.webrtcId, clientId);
-            const bufferedStream = this.bufferedStreams.get(
-              playerState.webrtcId,
-            );
-            if (bufferedStream) {
-              this.onPlayerStream(clientId, bufferedStream);
-              this.bufferedStreams.delete(playerState.webrtcId);
-            }
-          }
+            !playerState ||
+            typeof playerState.name !== "string" ||
+            !Number.isSafeInteger(clientId)
+          )
+            return;
 
-          // Detect appearance changes and notify
-          const known = this.knownAppearances.get(clientId);
-          if (
-            known?.colorIndex !== playerState.colorIndex ||
-            known?.emojiIndex !== playerState.emojiIndex
-          ) {
+          if (!this.knownPlayers.has(clientId)) {
+            appearanceChanged = true;
+            this.knownPlayers.add(clientId);
             this.knownAppearances.set(clientId, {
               colorIndex: playerState.colorIndex,
               emojiIndex: playerState.emojiIndex,
             });
-            this.onPlayerUpdate(clientId, playerState);
-          }
-        }
 
-        if (playerState.position && playerState.rotation) {
-          this.onPlayerMove(
-            clientId,
-            playerState.position,
-            playerState.rotation,
-          );
-        }
+            if (playerState.webrtcId) {
+              this.webrtcToClientId.set(playerState.webrtcId, clientId);
+              const bufferedStream = this.bufferedStreams.get(
+                playerState.webrtcId,
+              );
+              if (bufferedStream) {
+                this.onPlayerStream(clientId, bufferedStream);
+                this.bufferedStreams.delete(playerState.webrtcId);
+              }
+            }
+            this.onPlayerJoin(clientId, {
+              name: playerState.name.slice(0, 64),
+              colorIndex: playerState.colorIndex,
+              emojiIndex: playerState.emojiIndex,
+              webrtcId: playerState.webrtcId,
+            });
+          } else {
+            if (
+              playerState.webrtcId &&
+              !this.webrtcToClientId.has(playerState.webrtcId)
+            ) {
+              // Catch up mapping if missed
+              this.webrtcToClientId.set(playerState.webrtcId, clientId);
+              const bufferedStream = this.bufferedStreams.get(
+                playerState.webrtcId,
+              );
+              if (bufferedStream) {
+                this.onPlayerStream(clientId, bufferedStream);
+                this.bufferedStreams.delete(playerState.webrtcId);
+              }
+            }
 
-        if (playerState.entityStates) {
-          this.onEntityStatesReceived(clientId, playerState.entityStates);
-        }
-
-        const soundEvent = state?.soundEvent as SoundEvent | undefined;
-        if (soundEvent) {
-          const lastId = this.knownSoundEventIds.get(clientId);
-          if (soundEvent.id !== lastId) {
-            this.knownSoundEventIds.set(clientId, soundEvent.id);
-            this.onSoundEvent(soundEvent);
-          }
-        }
-      });
-
-      // Conflict resolution: if a peer with a lower clientId has our color or emoji,
-      // we defer to them and re-assign. Lower clientId always wins.
-      if (this._colorAssigned) {
-        let hasConflict = false;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        states.forEach((state: any, clientId: number) => {
-          if (clientId === this.doc.clientID) return;
-          if (clientId > this.doc.clientID) return; // They defer to us
-          const ps = state?.playerState as PlayerState | undefined;
-          if (
-            ps?.colorIndex === this._colorIndex ||
-            ps?.emojiIndex === this._emojiIndex
-          ) {
-            hasConflict = true;
-          }
-        });
-        if (hasConflict) {
-          assignAppearance();
-        }
-      }
-
-      // Handle leaves
-      changes.removed.forEach((clientId: number) => {
-        if (this.knownPlayers.has(clientId)) {
-          this.knownPlayers.delete(clientId);
-          this.knownAppearances.delete(clientId);
-          this.onPlayerLeave(clientId);
-
-          for (const [
-            webrtcId,
-            mappedClientId,
-          ] of this.webrtcToClientId.entries()) {
-            if (mappedClientId === clientId) {
-              this.webrtcToClientId.delete(webrtcId);
-              this.bufferedStreams.delete(webrtcId);
-              break;
+            // Detect appearance changes and notify
+            const known = this.knownAppearances.get(clientId);
+            if (
+              known?.colorIndex !== playerState.colorIndex ||
+              known?.emojiIndex !== playerState.emojiIndex
+            ) {
+              this.knownAppearances.set(clientId, {
+                colorIndex: playerState.colorIndex,
+                emojiIndex: playerState.emojiIndex,
+              });
+              appearanceChanged = true;
+              this.onPlayerUpdate(clientId, playerState);
             }
           }
+
+          const packet = playerState as PlayerState & {
+            sent?: number;
+            echoes?: Record<number, [number, number]>;
+            cues?: Cue[];
+          };
+          const sent = packet.sent;
+          const echo = packet.echoes?.[this.myId];
+          if (
+            !sent ||
+            !this.world.clock.observe(
+              clientId,
+              sent,
+              received,
+              Array.isArray(echo) && echo.every(Number.isFinite)
+                ? echo
+                : undefined,
+            )
+          )
+            return;
+          const offset = this.world.offsetMs(clientId);
+          if (metrics.enabled)
+            metrics.age.add(Math.max(0, received - sent - offset));
+          if (
+            packet.position &&
+            packet.rotation &&
+            validVector(packet.position) &&
+            validVector(packet.rotation)
+          ) {
+            this.onPlayerMove(
+              clientId,
+              packet.position,
+              packet.rotation,
+              sent + offset,
+            );
+          }
+          if (packet.entityStates)
+            this.onEntityStatesReceived(clientId, packet.entityStates);
+          // Awareness includes the last payload on join. Never replay its cues.
+          if (!changes.added.includes(clientId) && Array.isArray(packet.cues))
+            for (const cue of packet.cues.slice(-16)) {
+              if (
+                !cue?.record ||
+                !Number.isFinite(cue.at) ||
+                Math.abs(received - cue.at - offset) > 450
+              )
+                continue;
+              if (
+                typeof cue.scope !== "string" ||
+                !["number", "string"].includes(typeof cue.record.id)
+              )
+                continue;
+              const key = cue.scope + ":" + cue.record.id;
+              const seen = this.seen.get(clientId) ?? new Set<string>();
+              if (seen.has(key)) continue;
+              seen.add(key);
+              if (seen.size > 64) seen.delete(seen.values().next().value!);
+              this.seen.set(clientId, seen);
+              if (cue.scope === "sound") {
+                const sound = cue.record as unknown as SoundEvent;
+                if (
+                  validVector(sound.pos) &&
+                  Number.isFinite(sound.speed) &&
+                  ["rim", "floor", "wall", "backboard", "window"].includes(
+                    sound.surface,
+                  )
+                )
+                  this.onSoundEvent(sound);
+              } else
+                this.world.receive(cue.scope, {
+                  ...cue.record,
+                  time: Number(cue.record.time) + offset / 1000,
+                });
+            }
+        });
+
+        // Conflict resolution: if a peer with a lower clientId has our color or emoji,
+        // we defer to them and re-assign. Lower clientId always wins.
+        if (appearanceChanged && this._colorAssigned) {
+          let hasConflict = false;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          states.forEach((state: any, clientId: number) => {
+            if (clientId === this.doc.clientID) return;
+            if (clientId > this.doc.clientID) return; // They defer to us
+            const ps = state?.playerState as PlayerState | undefined;
+            if (
+              ps?.colorIndex === this._colorIndex ||
+              ps?.emojiIndex === this._emojiIndex
+            ) {
+              hasConflict = true;
+            }
+          });
+          if (hasConflict) {
+            assignAppearance();
+          }
         }
-      });
-    });
+
+        // Handle leaves
+        changes.removed.forEach((clientId: number) => {
+          if (this.knownPlayers.has(clientId)) {
+            this.knownPlayers.delete(clientId);
+            this.world.clock.remove(clientId);
+            this.seen.delete(clientId);
+            this.knownAppearances.delete(clientId);
+            this.onPlayerLeave(clientId);
+
+            for (const [
+              webrtcId,
+              mappedClientId,
+            ] of this.webrtcToClientId.entries()) {
+              if (mappedClientId === clientId) {
+                this.webrtcToClientId.delete(webrtcId);
+                this.bufferedStreams.delete(webrtcId);
+                break;
+              }
+            }
+          }
+        });
+      },
+    );
   }
 
   private webrtcToClientId = new Map<string, number>();
@@ -427,6 +495,14 @@ export class YjsWebRtcAdapter implements IGameSync {
       this.provider = null;
     }
     this.localStream = null;
+    this._colorAssigned = false;
+    this.cues.length = 0;
+    for (const id of this.knownPlayers) this.world.clock.remove(id);
+    this.seen.clear();
+    this.bufferedStreams.clear();
+    this.webrtcToClientId.clear();
+    this.knownPlayers.clear();
+    this.knownAppearances.clear();
   }
 
   public sendChatMessage(msg: string): void {
@@ -442,7 +518,11 @@ export class YjsWebRtcAdapter implements IGameSync {
       timestamp: Date.now(),
     };
 
-    this.chatArray.push([message]);
+    this.doc.transact(() => {
+      this.chatArray.push([message]);
+      if (this.chatArray.length > 100)
+        this.chatArray.delete(0, this.chatArray.length - 100);
+    });
   }
 
   public subscribeToChat(
@@ -463,13 +543,19 @@ export class YjsWebRtcAdapter implements IGameSync {
     const awareness = this.provider.awareness;
     const currentState = awareness.getLocalState()?.playerState || {};
 
-    awareness.setLocalStateField("playerState", {
+    const payload = {
       ...currentState,
       ...state,
+      sent: networkTime(),
+      echoes: this.world.clock.echoes(),
+      cues: this.cues.splice(0),
       name: this.name, // ensure name is preserved
       colorIndex: this._colorIndex,
       emojiIndex: this._emojiIndex,
-    });
+    };
+    if (metrics.enabled)
+      metrics.bytes += new TextEncoder().encode(JSON.stringify(payload)).length;
+    awareness.setLocalStateField("playerState", payload);
   }
 
   // Expose WebRTC peers map directly since we need Web Audio tracking later.

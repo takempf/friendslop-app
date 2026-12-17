@@ -1,22 +1,34 @@
+import { NavigationPad, navigate } from "@/input/navigation";
+import { listenForInterruptions } from "@/input/interruption";
+import { usePreferences, hint, moveHint } from "@/input/preferences";
+import { EQUIPMENT } from "@/gameplay/equipment";
+import { TouchControls } from "./TouchControls";
+import { Kbd, Panel } from "tk-design-system";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { FiringRange } from "@/games/firingRange/FiringRange";
 import { RangeHUD } from "@/games/firingRange/RangeHUD";
-import { PHYSICS_PRIORITY } from "@/gameplay/frameOrder";
-import { DiscWristIndicator } from "@/games/discGolf/DiscWristIndicator";
-import { DiscGolfCourse } from "@/games/discGolf/DiscGolfCourse";
-import { DiscGolfHUD } from "@/games/discGolf/DiscGolfScores";
-import { useRef, useState, useEffect, useCallback, type JSX } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import {
+  INPUT_PRIORITY,
+  PHYSICS_PRIORITY,
+  PHYSICS_STEP,
+} from "@/gameplay/frameOrder";
+import {
+  lazy,
+  Suspense,
+  useRef,
+  useState,
+  useEffect,
+  useCallback,
+  type JSX,
+} from "react";
+import { useFrame } from "@react-three/fiber";
 import { Stats } from "@react-three/drei";
-import { Perf } from "r3f-perf";
 import { Physics } from "@react-three/rapier";
-import { SchoolEnvironment } from "@/components/3d/SchoolEnvironment/SchoolEnvironment";
+import { HilltopFacility } from "@/level/HilltopFacility";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
-import { BasketballRules } from "@/games/basketball/BasketballRules";
 import { RemotePlayers } from "@/components/3d/RemotePlayers/RemotePlayers";
-import { EquipmentProvider } from "@/gameplay/EquipmentContext";
+import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
 import { EquipmentSync } from "@/gameplay/EquipmentSync";
-import { SyncTicker } from "@/components/3d/SyncTicker/SyncTicker";
 import { CRTRenderer } from "@/components/3d/CRTRenderer/CRTRenderer";
 import { PartlyCloudySky } from "@/components/3d/PartlyCloudySky/PartlyCloudySky";
 import { GameMenu } from "@/components/GameMenu/GameMenu";
@@ -25,63 +37,77 @@ import { Reticle } from "@/components/HUD/Reticle/Reticle";
 import { TargetingManager } from "@/targeting/TargetingManager";
 import { usePointerLock } from "@/hooks/usePointerLock";
 import { GRAVITY } from "@/constants/physics";
-import { CRT_TARGET_HEIGHT } from "@/constants/render";
-import { gameConfig, subscribeToConfig } from "@/config";
+import { Diagnostics } from "./Diagnostics";
+import { gameConfig } from "@/config";
+import { useRenderResolution } from "@/hooks/useRenderResolution";
 import { useActiveDevice, inputManager } from "@/input/useInput";
 
+import { GameCanvas } from "./GameCanvas";
 import css from "./Game.module.css";
 
+const Perf = lazy(() =>
+  import("r3f-perf").then(({ Perf }) => ({ default: Perf })),
+);
 type UiMode = "playing" | "chat" | "menu";
 
 const IDLE_CURSOR_TIMEOUT_MS = 3000;
 
-/** Sample once before look, locomotion and targeting, even in menu mode. */
-function InputTicker({ onMenu }: { onMenu: () => void }): null {
+/** Sample once before look and targeting. Rapier consumes movement later. */
+function InputTicker({
+  onMenu,
+  onButton,
+  onHeld,
+}: {
+  onMenu: () => void;
+  onButton: (button: number) => void;
+  onHeld: (held: string | undefined) => void;
+}): null {
+  const [pad] = useState(() => new NavigationPad());
+  const { heldEntityRef } = useEquipment();
+  const previous = useRef(-1);
   useFrame((_, delta) => {
     inputManager.update(delta);
-    if (inputManager.justPressed("menu")) onMenu();
-  }, -1.1);
-  return null;
-}
-
-function PostProcessingWrapper(): JSX.Element {
-  const scanlines = gameConfig.renderHeight / 6;
-  return <CRTRenderer scanlines={scanlines} />;
-}
-
-function RenderResolution(): null {
-  const gl = useThree((state) => state.gl);
-
-  useEffect(() => {
-    const update = (): void => {
-      const targetHeight = gameConfig.crtEnabled
-        ? gameConfig.renderHeight
-        : CRT_TARGET_HEIGHT;
-      gl.setPixelRatio(targetHeight / window.innerHeight);
-    };
-    update();
-    const unsubConfig = subscribeToConfig(update);
-    window.addEventListener("resize", update);
-    return (): void => {
-      unsubConfig();
-      window.removeEventListener("resize", update);
-    };
-  }, [gl]);
-
+    const button = gameConfig.gamepadEnabled ? pad.poll() : undefined;
+    if (button !== undefined) {
+      inputManager.setActiveDevice("gamepad");
+      onButton(button);
+    } else if (inputManager.justPressed("menu")) onMenu();
+    if (previous.current !== heldEntityRef.current) {
+      previous.current = heldEntityRef.current;
+      onHeld(EQUIPMENT[previous.current]?.kind);
+    }
+  }, INPUT_PRIORITY);
   return null;
 }
 
 export function Game(): JSX.Element {
   const gameContainerRef = useRef<HTMLCanvasElement>(null);
+  const [held, setHeld] = useState<string>();
+  const [lost, setLost] = useState(false);
+  const [generation, restore] = useState(0);
+  usePreferences();
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
+  const bindCanvas = useCallback((node: HTMLCanvasElement | null) => {
+    gameContainerRef.current = node;
+    setCanvas(node);
+  }, []);
+  const [sceneReady, setSceneReady] = useState(false);
+  const handleSceneReady = useCallback(() => {
+    performance.mark("friendslop-scene");
+    setSceneReady(true);
+  }, []);
   const { locked, setPointerLockOnElement } = usePointerLock();
   const [mode, setMode] = useState<UiMode>("menu");
   const modeRef = useRef<UiMode>(mode);
   const activeDevice = useActiveDevice();
   const [isCursorHidden, setIsCursorHidden] = useState(false);
 
-  const [, tick] = useState(0);
+  const { dpr, sceneHeight, outputHeight } = useRenderResolution();
 
   const switchMode = useCallback((newMode: UiMode): void => {
+    if (newMode !== "playing" && document.pointerLockElement)
+      document.exitPointerLock();
+    if (newMode === "playing") performance.mark("friendslop-play");
     inputManager.setGameplayActive(newMode === "playing");
     modeRef.current = newMode;
     setMode(newMode);
@@ -93,9 +119,28 @@ export function Game(): JSX.Element {
   }, []);
 
   useEffect(() => {
-    return subscribeToConfig(() => tick((n) => n + 1));
+    const pointer = (e: PointerEvent) => {
+      inputManager.setActiveDevice(
+        e.pointerType === "touch" ? "touch" : "keyboard",
+      );
+    };
+    document.addEventListener("pointerdown", pointer, true);
+    return () => document.removeEventListener("pointerdown", pointer, true);
   }, []);
-
+  useEffect(() => {
+    if (!canvas) return;
+    return listenForInterruptions(
+      canvas,
+      () => {
+        inputManager.reset();
+        switchMode("menu");
+      },
+      (value) => {
+        setLost(value);
+        if (!value) restore((n) => n + 1);
+      },
+    );
+  }, [canvas, switchMode]);
   const shouldHideCursor =
     isCursorHidden && mode === "playing" && activeDevice === "gamepad";
 
@@ -143,7 +188,7 @@ export function Game(): JSX.Element {
         }
       } else {
         if (modeRef.current !== "playing") {
-          switchMode("playing");
+          document.exitPointerLock();
         }
       }
     };
@@ -166,9 +211,7 @@ export function Game(): JSX.Element {
         e.preventDefault();
         e.stopImmediatePropagation();
         switchMode("chat");
-        if (document.pointerLockElement) {
-          document.exitPointerLock();
-        }
+
         return;
       }
 
@@ -176,9 +219,6 @@ export function Game(): JSX.Element {
         e.preventDefault();
         e.stopImmediatePropagation();
         switchMode("menu");
-        if (document.pointerLockElement) {
-          document.exitPointerLock();
-        }
       }
     };
 
@@ -189,9 +229,9 @@ export function Game(): JSX.Element {
   }, [mode, switchMode]);
 
   const handleMenuAction = (): void => {
+    if (!sceneReady || lost) return;
     if (modeRef.current === "playing") {
       switchMode("menu");
-      if (document.pointerLockElement) document.exitPointerLock();
     } else if (modeRef.current === "menu") {
       switchMode("playing");
       if (
@@ -203,7 +243,12 @@ export function Game(): JSX.Element {
     }
   };
 
-  const handleContainerClick = (): void => {
+  const handleContainerClick = (
+    event: React.MouseEvent<HTMLDivElement>,
+  ): void => {
+    // Dialog clicks bubble through React portals. Play already requested the lock.
+    if (event.target !== gameContainerRef.current) return;
+    if (!event.currentTarget.contains(event.target as Node)) return;
     if (
       modeRef.current === "playing" &&
       !locked &&
@@ -227,6 +272,7 @@ export function Game(): JSX.Element {
   const handleMenuOpenChange = useCallback(
     (open: boolean): void => {
       if (!open) {
+        if (!sceneReady || lost) return;
         switchMode("playing");
         if (
           gameContainerRef.current &&
@@ -238,97 +284,112 @@ export function Game(): JSX.Element {
         switchMode("menu");
       }
     },
-    [setPointerLockOnElement, switchMode],
+    [setPointerLockOnElement, switchMode, sceneReady, lost],
   );
 
   return (
     <div
+      data-input={activeDevice}
       className={`${css.gameContainer} ${shouldHideCursor ? css.hideCursor : ""}`}
       onClick={handleContainerClick}
     >
-      <Canvas
-        shadows
-        camera={{ position: [0, 2, 0], fov: 75 }}
-        id="game-container"
-        ref={gameContainerRef}
-      >
-        <InputTicker onMenu={handleMenuAction} />
-        <RenderResolution />
-        <PartlyCloudySky />
+      <GameCanvas ref={bindCanvas} dpr={dpr} onSceneReady={handleSceneReady}>
+        {gameConfig.diagnostics && <Diagnostics sceneHeight={sceneHeight} />}
+        <PartlyCloudySky key={`sky-${generation}`} />
         <EquipmentProvider>
+          <InputTicker
+            onHeld={setHeld}
+            onMenu={handleMenuAction}
+            onButton={(button) => {
+              if (lost) return;
+              if (modeRef.current === "menu")
+                navigate(button, handleMenuAction);
+              else if (modeRef.current === "chat") {
+                if (button === 1 || button === 8) handleChatClose();
+                else
+                  window.dispatchEvent(
+                    new CustomEvent("chatpad", { detail: button }),
+                  );
+              } else if (button === 9) handleMenuAction();
+              else if (button === 8) switchMode("chat");
+            }}
+          />
+
           <FiringRangeProvider>
-            <BasketballRules>
-              <Physics
-                gravity={[0, GRAVITY, 0]}
-                updatePriority={PHYSICS_PRIORITY}
-              >
-                <TargetingManager />
-                <SchoolEnvironment />
-                <DiscGolfCourse />
-                <FiringRange active={mode === "playing"} />
-                <FirstPersonPlayer active={mode === "playing"} />
-                <RemotePlayers />
-                <EquipmentSync />
-                <SyncTicker />
-              </Physics>
-            </BasketballRules>
+            <Physics
+              gravity={[0, GRAVITY, 0]}
+              timeStep={PHYSICS_STEP}
+              updatePriority={PHYSICS_PRIORITY}
+            >
+              <TargetingManager />
+              <HilltopFacility />
+              <FirstPersonPlayer active={mode === "playing"} />
+              <FiringRange active={mode === "playing"} />
+              <RemotePlayers />
+              <EquipmentSync />
+            </Physics>
           </FiringRangeProvider>
         </EquipmentProvider>
         {(gameConfig.crtEnabled || gameConfig.ditherEnabled) && (
-          <PostProcessingWrapper />
+          <CRTRenderer
+            key={`post-${generation}`}
+            sceneHeight={sceneHeight}
+            scanlines={outputHeight / 6}
+          />
         )}
         {gameConfig.showFps && <Stats className={css.stats} />}
-        {gameConfig.showPerf && <Perf position="top-left" />}
-      </Canvas>
+        {gameConfig.showPerf && (
+          <Suspense fallback={null}>
+            <Perf position="top-left" />
+          </Suspense>
+        )}
+      </GameCanvas>
 
       <Reticle />
-      <DiscGolfHUD />
-      <DiscWristIndicator />
+      {gameConfig.diagnostics && (
+        <Panel as="aside" aria-label="Performance" className={css.diagnostics}>
+          <output id="diagnostics">Collecting frame data…</output>
+        </Panel>
+      )}
       <RangeHUD />
 
-      {/* Controls Hint - Device aware */}
-      <div className={css.controls}>
-        {activeDevice === "gamepad" ? (
-          <>
-            Left Stick · Move
-            <br />
-            L3 · Sprint
-            <br />
-            X · Pick Up
-            <br />
-            Hold RT · Charge Throw
-          </>
+      {mode === "playing" &&
+        (activeDevice === "touch" ? (
+          <TouchControls
+            held={held}
+            menu={handleMenuAction}
+            chat={() => switchMode("chat")}
+          />
         ) : (
-          <>
-            WASD · Move
-            <br />
-            Shift · Sprint
-            <br />
-            E · Pick Up
-            <br />
-            Hold Q · Charge Throw
-          </>
-        )}
-      </div>
+          <Panel className={css.controls} as="aside" aria-label="Controls">
+            <Kbd>{moveHint(activeDevice)}</Kbd>Move
+            <Kbd>{hint("sprint", activeDevice)}</Kbd>Sprint
+            <Kbd>{hint("interact", activeDevice)}</Kbd>
+            {held ? "Use / drop" : "Pick up"}
+            {held && (
+              <>
+                <Kbd>
+                  {held === "gun"
+                    ? hint("fire", activeDevice)
+                    : "Hold " + hint("chargeThrow", activeDevice)}
+                </Kbd>
+                {held === "gun" ? "Fire" : "Charge throw"}
+              </>
+            )}
+            <Kbd>{activeDevice === "keyboard" ? "Enter" : "View"}</Kbd>Chat
+          </Panel>
+        ))}
 
-      {/* Throw charge meter - visibility and fill driven imperatively by PlayerController */}
+      {/* Throw charge meter - visibility and fill driven by EquipmentController */}
       <div
         id="throw-meter"
         className={css.throwMeter}
         style={{ display: "none" }}
       >
-        <div className={css.throwMeterFillContainer}>
+        <div className={`tk-meter-track ${css.throwMeterFillContainer}`}>
           <div
             id="throw-meter-fill"
-            style={{
-              position: "absolute",
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: "0%",
-              borderRadius: 0,
-              background: "hsl(120, 90%, 45%)",
-            }}
+            className={`tk-meter-indicator ${css.throwMeterFill}`}
           />
         </div>
       </div>
@@ -339,7 +400,12 @@ export function Game(): JSX.Element {
         isMenuOpen={mode === "menu"}
       />
 
-      <GameMenu open={mode === "menu"} onOpenChange={handleMenuOpenChange} />
+      <GameMenu
+        lost={lost}
+        loading={!sceneReady || lost}
+        open={mode === "menu"}
+        onOpenChange={handleMenuOpenChange}
+      />
     </div>
   );
 }

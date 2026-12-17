@@ -1,3 +1,4 @@
+import { getSettings } from "./preferences";
 import type { InputFrame } from "./actions";
 import type { GamepadBindings } from "./bindings";
 import { shapeStick, STICK_SATURATION } from "./stick";
@@ -34,6 +35,8 @@ const TRIGGER_PRESS_RATIO = 0.5;
  * per-controller state that has to persist across frames.
  */
 export class PadSampler {
+  private aiming = false;
+  private lastAim = false;
   private rampProgress = 0;
 
   public sample(
@@ -86,7 +89,12 @@ export class PadSampler {
       const value = pad.buttons[buttonIndex];
       if (value === undefined) continue;
 
-      if (value > TRIGGER_PRESS_RATIO) {
+      if (action === "aim" && getSettings().aimToggle) {
+        const down = value > TRIGGER_PRESS_RATIO;
+        if (down && !this.lastAim) this.aiming = !this.aiming;
+        this.lastAim = down;
+        if (this.aiming) frame.buttons.aim = true;
+      } else if (value > TRIGGER_PRESS_RATIO) {
         frame.buttons[action as keyof InputFrame["buttons"]] = true;
       }
     }
@@ -94,5 +102,7 @@ export class PadSampler {
 
   public reset(): void {
     this.rampProgress = 0;
+    this.aiming = false;
+    this.lastAim = true;
   }
 }

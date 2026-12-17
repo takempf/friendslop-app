@@ -1,0 +1,148 @@
+import {
+  BoxGeometry,
+  BufferGeometry,
+  CylinderGeometry,
+  PlaneGeometry,
+  Quaternion,
+  Vector3,
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { Box, Finish, Piece, Room } from "./layout";
+import { bakeSpill, shadeConcrete } from "./lighting";
+
+const up = new Vector3(0, 1, 0);
+
+// Keep the regular grid for baked lighting, adding just one row at each
+// edge. Project the outer vertices onto a rounded box and use radial normals
+// there so broad faces remain flat. The outer dimensions stay unchanged.
+function easedBox({ center, size }: Box, radius: number, detailed: boolean) {
+  const cuts = (d: number) => (detailed ? Math.ceil(d / 0.9) : 1) + 2;
+  const [x, y, z] = size;
+  const box = new BoxGeometry(x, y, z, cuts(x), cuts(y), cuts(z));
+  const { position } = box.attributes;
+  const smooth = box.attributes.normal.clone();
+  const axis = new Vector3();
+  const p = new Vector3();
+  for (let i = 0; i < position.count; i++) {
+    p.fromBufferAttribute(position, i);
+    for (let a = 0; a < 3; a++) {
+      const d = size[a];
+      const t = (2 * p.getComponent(a)) / d;
+      const edge = Math.abs(t) > 0.99999;
+      axis.setComponent(a, edge ? Math.sign(t) : 0);
+      const inner = edge ? Math.sign(t) : (t * cuts(d)) / (cuts(d) - 2);
+      p.setComponent(a, inner * (d / 2 - radius));
+    }
+    axis.normalize();
+    p.addScaledVector(axis, radius);
+    position.setXYZ(i, p.x, p.y, p.z);
+    smooth.setXYZ(i, axis.x, axis.y, axis.z);
+  }
+  // Choose the projection from the flat face, even at a rounded corner.
+  projectUVs(box.translate(...center));
+  return box.setAttribute("normal", smooth);
+}
+
+function shape(piece: Piece) {
+  if ("center" in piece) {
+    const [x, y, z] = piece.size;
+    if ("bays" in piece) {
+      const window = new BoxGeometry(x, y, z);
+      const { uv } = window.attributes;
+      // A whole number in U marks a bonded seam, even on partial facades.
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * piece.bays);
+      return window.translate(...piece.center);
+    }
+    if ("flutes" in piece) {
+      // One continuous folded face. The smooth backing closes the panel.
+      const panel = new PlaneGeometry(
+        z,
+        y,
+        6 * piece.flutes,
+        Math.ceil(y / 1.5),
+      );
+      const { position } = panel.attributes;
+      const profile = [0, 0, 1, 1, 1, 0];
+      for (let i = 0; i < position.count; i++) {
+        const column = i % (piece.flutes * 6 + 1);
+        position.setZ(i, x * (0.5 - profile[column % 6]));
+      }
+      panel.computeVertexNormals();
+      return projectUVs(
+        panel.rotateY((-piece.end * Math.PI) / 2).translate(...piece.center),
+      );
+    }
+    // Only broad opaque surfaces need interior samples for bounced light.
+    const detailed =
+      !["warm", "cool", "glass"].includes(piece.finish) &&
+      (piece.finish === "concrete" ||
+        piece.size.filter((d) => d >= 1).length >= 2);
+    const thickness = Math.min(x, y, z);
+    if (
+      (thickness >= 0.05 || "clip" in piece) &&
+      !["court", "tile", "deck", "glass", "cool", "warm"].includes(piece.finish)
+    ) {
+      const radius =
+        piece.finish === "obsidian" ? 0.032 : Math.min(0.018, thickness * 0.12);
+      return easedBox(piece, radius, detailed);
+    }
+    const cuts = (length: number) => (detailed ? Math.ceil(length / 0.9) : 1);
+    return projectUVs(
+      new BoxGeometry(x, y, z, cuts(x), cuts(y), cuts(z)).translate(
+        ...piece.center,
+      ),
+    );
+  }
+  const start = new Vector3(...piece.from);
+  const axis = new Vector3(...piece.to).sub(start);
+  const length = axis.length();
+  const center = start.addScaledVector(axis, 0.5);
+  const geometry =
+    "sides" in piece
+      ? new CylinderGeometry(piece.tip, piece.base, length, piece.sides)
+      : new BoxGeometry(piece.width, length, piece.depth);
+  geometry.applyQuaternion(
+    new Quaternion().setFromUnitVectors(up, axis.normalize()),
+  );
+  return projectUVs(geometry.translate(center.x, center.y, center.z));
+}
+
+// Project once at build time. A tile always covers two metres even when
+// adjacent panels have very different proportions.
+function projectUVs(geometry: BufferGeometry) {
+  const { position, normal, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const x = Math.abs(normal.getX(i)),
+      y = Math.abs(normal.getY(i)),
+      z = Math.abs(normal.getZ(i));
+    const u = x > y && x > z ? position.getZ(i) : position.getX(i);
+    const v = y > x && y > z ? -position.getZ(i) : position.getY(i);
+    uv.setXY(i, u / 2, v / 2);
+  }
+  return geometry;
+}
+
+/** Keep room-level frustum culling with a single draw per finish in each room. */
+export function batchRoom(room: Room) {
+  const batches = new Map<Finish, BufferGeometry[]>();
+  for (const piece of room.pieces) {
+    let batch = batches.get(piece.finish);
+    if (!batch) batches.set(piece.finish, (batch = []));
+    batch.push(shape(piece));
+  }
+  return Array.from(batches, ([finish, parts]) => {
+    const geometry = mergeGeometries(parts);
+    if (finish !== "glass" && finish !== "warm" && finish !== "cool")
+      bakeSpill(geometry, room.zone);
+    if (finish === "concrete") shadeConcrete(geometry);
+    geometry.computeBoundingSphere();
+    return { zone: room.zone, finish, geometry };
+  });
+}
+
+export function randomStream(seed: number) {
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}

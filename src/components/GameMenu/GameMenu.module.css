@@ -1,112 +1,73 @@
-.backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(4px);
-  z-index: 100;
-  transition: opacity var(--ease-slow);
-}
-
-.backdrop[data-starting-style],
-.backdrop[data-ending-style] {
-  opacity: 0;
-}
-
 .popup {
+  --tk-control-text: var(--tk-text-sm);
   position: fixed;
-  top: 50%;
-  left: 50%;
-  translate: -50% -50%;
-  scale: 1;
-  z-index: 101;
-
-  width: 775px;
-  height: 680px;
-  max-width: calc(100vw - var(--sp-4));
-  max-height: calc(100vh - var(--sp-4));
-
-  background: var(--clr-surface-0);
-  border: 1px solid var(--clr-border);
+  inset: 0 0 0 auto;
+  height: 100%;
+  border-width: 0 0 0 var(--tk-border-width);
   border-radius: 0;
-  box-shadow: none;
-  outline: none;
-
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-
-  transition:
-    opacity var(--ease-slow),
-    scale var(--ease-slow);
+  font-size: var(--tk-text-sm);
+  /* Keep the panel flush with the edge and its controls clear of cutouts. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-
 .popup[data-starting-style],
 .popup[data-ending-style] {
-  opacity: 0;
-  scale: 0.95;
+  transform: translateX(calc(var(--tk-enter-offset) * 4));
 }
-
-/* ── Header ─────────────────────────────────────────────── */
-
+.popup :global(.tk-dialog-body) {
+  flex: 1;
+  gap: var(--tk-space-3);
+  padding: 0;
+  overflow: hidden;
+  --inset: clamp(var(--tk-space-3), 4vw, var(--tk-space-4));
+}
 .header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 14px var(--sp-4);
-  background: var(--clr-surface-0);
-  border-bottom: 1px solid var(--clr-border);
-  flex-shrink: 0;
+  gap: var(--tk-space-2);
+  padding: var(--inset) var(--inset) 0;
 }
-
 .title {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 800;
-  color: var(--clr-text);
-  letter-spacing: var(--tracking-wider);
+  font-family: var(--tk-font-display);
+  font-stretch: var(--tk-display-stretch);
+  font-size: var(--tk-text-xl);
+  line-height: 1;
   text-transform: uppercase;
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
-
-.title::before {
-  content: "";
-  display: inline-block;
-  width: 4px;
-  height: 16px;
-  background: var(--clr-accent);
+.header button {
+  min-width: 6rem;
 }
-
-.closeBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  background: var(--clr-surface-2);
-  border: 1px solid var(--clr-border);
-  border-radius: 0;
-  color: var(--clr-text-2);
-  font-size: 18px;
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    background-color var(--ease),
-    color var(--ease),
-    border-color var(--ease);
-  padding: 0;
-}
-
-.closeBtn:hover {
-  background: var(--clr-surface-3);
-  color: #ffffff;
-  border-color: var(--clr-text-2);
-}
-
-/* ── Tabs fill the rest of the popup ────────────────────── */
-
 .tabsRoot {
+  min-height: 0;
   flex: 1;
-  overflow: hidden;
+  gap: 0;
+}
+.tabList {
+  flex: none;
+  margin-inline: var(--inset);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tabList :global(.tk-tab) {
+  outline-offset: -3px;
+  min-height: 2.75rem;
+  padding-inline: var(--tk-space-2);
+}
+.tabList :global(.tk-tab):not([data-active]) {
+  color: var(--tk-fg-muted);
+}
+.tabsRoot :global(.tk-tabs-panel) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: var(--inset);
+}
+@media (max-height: 30rem) {
+  .popup :global(.tk-dialog-body) {
+    gap: var(--tk-space-1);
+    --inset: var(--tk-space-3);
+  }
 }

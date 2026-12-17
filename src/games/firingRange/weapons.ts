@@ -54,6 +54,7 @@ export interface WeaponState {
   ammo: number;
   reserve: number;
   nextShot: number;
+  firing: boolean;
   reloadUntil: number;
   secondary: boolean;
   recoil: number;
@@ -64,6 +65,7 @@ export function freshWeapon(id: WeaponId): WeaponState {
     ammo: WEAPONS[id].magazine,
     reserve: WEAPONS[id].reserve,
     nextShot: 0,
+    firing: false,
     reloadUntil: 0,
     secondary: false,
     recoil: 0,
@@ -78,7 +80,7 @@ export function reloadWeapon(state: WeaponState, id: WeaponId, now: number) {
   )
     state.reloadUntil = now + WEAPONS[id].reloadSeconds;
 }
-/** Frame-rate independent cadence with bounded catch-up after stalls. */
+/** Preserve fractional fire intervals across steps. Times are simulation seconds. */
 export function advanceWeapon(
   state: WeaponState,
   id: WeaponId,
@@ -86,34 +88,36 @@ export function advanceWeapon(
   delta: number,
   firing: boolean,
   pressed: boolean,
-): number {
+): 0 | 1 {
   const weapon = WEAPONS[id];
-  state.recoil *= Math.exp(-12 * Math.min(delta, 0.1));
+  if (delta > 0) state.recoil *= Math.exp(-12 * Math.min(delta, 0.1));
   if (state.reloadUntil) {
-    if (now < state.reloadUntil) return 0;
+    if (now + 1e-8 < state.reloadUntil) return 0;
     const transfer = Math.min(weapon.magazine - state.ammo, state.reserve);
     state.ammo += transfer;
     state.reserve -= transfer;
     state.reloadUntil = 0;
+    // A held trigger cannot accumulate shots while the magazine is out.
+    state.nextShot = Math.max(state.nextShot, now);
   }
   if (!firing || (!weapon.automatic && !pressed)) {
-    state.nextShot = Math.max(state.nextShot, now);
+    state.firing = false;
     return 0;
   }
+  // A trigger already held when a countdown ends starts a new burst.
+  if (pressed || !state.firing) state.nextShot = Math.max(state.nextShot, now);
+  state.firing = true;
   if (!state.ammo) {
     reloadWeapon(state, id, now);
     return 0;
   }
-  if (pressed) state.nextShot = Math.max(state.nextShot, now);
-  let count = 0;
-  state.nextShot = Math.max(state.nextShot, now - 0.1);
-  while (now + 1e-8 >= state.nextShot && state.ammo > 0 && count < 3) {
-    state.ammo--;
-    state.shots++;
-    state.recoil = Math.min(0.22, state.recoil + weapon.recoil);
-    state.nextShot += weapon.interval;
-    count++;
-    if (!weapon.automatic) break;
-  }
-  return count;
+  if (now + 1e-8 < state.nextShot) return 0;
+  // Rapier delivers catch-up ticks individually. Carry fractional intervals
+  // (the CMP150 needs 4.5 ticks), but never replay skipped time in one tick.
+  if (now - state.nextShot >= weapon.interval) state.nextShot = now;
+  state.nextShot += weapon.interval;
+  state.ammo--;
+  state.shots++;
+  state.recoil = Math.min(0.22, state.recoil + weapon.recoil);
+  return 1;
 }

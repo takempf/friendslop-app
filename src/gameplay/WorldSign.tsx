@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CanvasTexture, NearestFilter, SRGBColorSpace } from "three";
+import { CanvasTexture, SRGBColorSpace } from "three";
 
 /** Canvas lettering stays local/offline and deliberately crisp at low resolution. */
 export function WorldSign({
@@ -15,11 +15,11 @@ export function WorldSign({
 }) {
   const [texture] = useState(() => {
     const canvas = document.createElement("canvas");
-    canvas.width = 1024;
-    canvas.height = 768;
+    canvas.width = width > 2 ? 1024 : 512;
+    canvas.height = Math.max(64, Math.round((canvas.width * height) / width));
     const t = new CanvasTexture(canvas);
     t.colorSpace = SRGBColorSpace;
-    t.magFilter = NearestFilter;
+    t.anisotropy = 4;
     return t;
   });
   const textureRef = useRef(texture);
@@ -27,18 +27,22 @@ export function WorldSign({
     const t = textureRef.current;
     const ctx = (t.image as HTMLCanvasElement).getContext("2d");
     if (!ctx) return;
-    ctx.fillStyle = "#182e2c";
-    ctx.fillRect(0, 0, 1024, 768);
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 12;
-    ctx.strokeRect(12, 12, 1000, 744);
-    const row = Math.min(100, 680 / Math.max(lines.length, 1));
+    const { width: w, height: h } = ctx.canvas;
+    ctx.fillStyle = "#102230";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, 0.018 * w, h);
+    const row = (h * 0.84) / Math.max(1, lines.length);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     lines.forEach((line, i) => {
-      ctx.fillStyle = i === 0 ? accent : "#f4eed6";
-      ctx.font = `${i === 0 ? "bold " : ""}${Math.min(i === 0 ? 62 : 44, row * 0.65)}px monospace`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(line, 512, 65 + i * row, 940);
+      ctx.fillStyle = i === 0 ? accent : "#faf5e6";
+      const fontSize = Math.min(
+        row * (i === 0 ? 0.86 : 0.72),
+        (w * 1.52) / Math.max(1, line.length),
+      );
+      ctx.font = `${i === 0 ? 900 : 600} ${fontSize}px Arial, sans-serif`;
+      ctx.fillText(line, w * 0.51, h * 0.08 + row * (i + 0.52), w * 0.92);
     });
     t.needsUpdate = true;
   }, [lines, accent]);
@@ -46,8 +50,12 @@ export function WorldSign({
   return (
     <group>
       <mesh position={[0, 0, -0.08]}>
-        <boxGeometry args={[width + 0.16, height + 0.16, 0.14]} />
-        <meshLambertMaterial color="#654a30" />
+        <boxGeometry args={[width + 0.06, height + 0.06, 0.14]} />
+        <meshStandardMaterial
+          color="#364859"
+          roughness={0.36}
+          metalness={0.5}
+        />
       </mesh>
       <mesh>
         <planeGeometry args={[width, height]} />

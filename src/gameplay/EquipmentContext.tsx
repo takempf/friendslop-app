@@ -3,11 +3,13 @@ import type { EntitySnapshot } from "@/sync/IGameSync";
 import { createContext, useCallback, useContext, useRef } from "react";
 import type { RapierRigidBody } from "@react-three/rapier";
 import * as THREE from "three";
-import { EQUIPMENT_COUNT } from "@/gameplay/equipment";
+import { EQUIPMENT_CAPACITY } from "@/gameplay/equipment";
 
 interface EquipmentContextType {
   registerBody: (id: number, body: RapierRigidBody | null) => void;
   registerVisual: (id: number, visual: THREE.Object3D | null) => void;
+  /** Completed local body position plus eye height, independent of visual interpolation. */
+  completedEye: React.RefObject<THREE.Vector3 | null>;
   heldPose: React.RefObject<HeldPose>;
   worldActions: React.RefObject<Map<string, () => void>>;
   entityGameData: React.RefObject<Map<number, EntitySnapshot["gameData"]>>;
@@ -33,14 +35,15 @@ const EquipmentContext = createContext<EquipmentContextType | null>(null);
 
 export function EquipmentProvider({ children }: { children: React.ReactNode }) {
   const bodyRefs = useRef<(RapierRigidBody | null)[]>(
-    Array(EQUIPMENT_COUNT).fill(null),
+    Array(EQUIPMENT_CAPACITY).fill(null),
   );
   const visualRefs = useRef<(THREE.Object3D | null)[]>(
-    Array(EQUIPMENT_COUNT).fill(null),
+    Array(EQUIPMENT_CAPACITY).fill(null),
   );
   const entityGameData = useRef(new Map<number, EntitySnapshot["gameData"]>());
   const ownerIds = useRef(new Map<number, number>());
   const heldEntityRef = useRef(-1);
+  const completedEye = useRef<THREE.Vector3 | null>(null);
   const heldPose = useRef(new HeldPose());
   const worldActions = useRef(new Map<string, () => void>());
   const ownedEntityIds = useRef<Set<number>>(new Set());
@@ -51,7 +54,7 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
     idx: -1,
     time: 0,
   });
-  const atSpawn = useRef<boolean[]>(Array(EQUIPMENT_COUNT).fill(true));
+  const atSpawn = useRef<boolean[]>(Array(EQUIPMENT_CAPACITY).fill(true));
 
   const registerBody = useCallback(
     (id: number, body: RapierRigidBody | null) => {
@@ -83,6 +86,7 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
         bodyRefs,
         visualRefs,
         heldEntityRef,
+        completedEye,
         heldPose,
         worldActions,
         ownedEntityIds,

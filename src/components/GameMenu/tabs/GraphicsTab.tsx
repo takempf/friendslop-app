@@ -1,0 +1,296 @@
+import { gameConfig, updateConfig } from "@/config";
+import { MAX_CLOUD_HEIGHT } from "@/constants/render";
+import { useRenderResolution } from "@/hooks/useRenderResolution";
+import {
+  Button,
+  Eyebrow,
+  Separator,
+  Toggle,
+  ToggleGroup,
+} from "tk-design-system";
+import { SettingSwitch } from "../SettingSwitch";
+import { SettingSlider } from "../SettingSlider";
+import styles from "../Settings.module.css";
+
+type ToggleKey =
+  | "crtEnabled"
+  | "ditherEnabled"
+  | "crtSmoothing"
+  | "showFps"
+  | "showPerf"
+  | "diagnostics";
+
+const TOGGLES: { key: ToggleKey; label: string; sublabel?: string }[] = [
+  { key: "crtEnabled", label: "CRT Filter" },
+  {
+    key: "ditherEnabled",
+    label: "Dither",
+    sublabel: "PS1 15-bit color dithering",
+  },
+  { key: "crtSmoothing", label: "Smoothing", sublabel: "CRT texture filter" },
+  {
+    key: "diagnostics",
+    label: "Performance summary",
+    sublabel:
+      "Frame and simulation times, input delay, traffic and renderer counts",
+  },
+  { key: "showFps", label: "Show FPS" },
+  {
+    key: "showPerf",
+    label: "Show Advanced Performance Data",
+    sublabel:
+      "GPU timers may show 0.000ms due to browser security restrictions",
+  },
+];
+
+export function GraphicsTab() {
+  const { heights, native, sceneHeight, outputHeight, outputWidth } =
+    useRenderResolution();
+  const lastStep = Math.max(1, heights.length - 1);
+  const cloudHeight = Math.min(
+    MAX_CLOUD_HEIGHT,
+    Math.round(sceneHeight * gameConfig.cloudResolution),
+  );
+
+  return (
+    <>
+      <div className={styles.section}>
+        <Eyebrow as="h3">Quality</Eyebrow>
+        <div className={styles.toggleRow}>
+          {(["Battery", "Balanced", "Full"] as const).map((label, i) => (
+            <Button
+              key={label}
+              size="sm"
+              onClick={() => {
+                updateConfig("sceneHeight", ([360, 480, 640] as const)[i]);
+                updateConfig("shadowSize", [0, 1024, 2048][i]);
+                updateConfig("showClouds", i !== 0);
+                updateConfig("cloudResolution", [0.25, 0.35, 0.5][i]);
+                updateConfig("cloudSteps", [16, 24, 42][i]);
+                updateConfig("renderHeight", [720, 960, 1280][i]);
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        <SettingSlider
+          label="Scene resolution"
+          readout={
+            native
+              ? `Native · ${outputWidth} × ${sceneHeight}`
+              : `${sceneHeight}p`
+          }
+          min={0}
+          max={lastStep}
+          step={1}
+          disabled={heights.length === 1}
+          value={native ? lastStep : heights.indexOf(gameConfig.sceneHeight)}
+          onChange={(i) => updateConfig("sceneHeight", heights[i])}
+        />
+        <SettingSlider
+          label="Shadow map"
+          readout={gameConfig.shadowSize || "Off"}
+          min={0}
+          max={2}
+          step={1}
+          value={[0, 1024, 2048].indexOf(gameConfig.shadowSize)}
+          onChange={(i) => updateConfig("shadowSize", [0, 1024, 2048][i])}
+        />
+        <Eyebrow as="h3">Display</Eyebrow>
+        {TOGGLES.map(({ key, label, sublabel }) => (
+          <SettingSwitch
+            key={key}
+            checked={Boolean(gameConfig[key])}
+            onCheckedChange={(next) => updateConfig(key, next)}
+            aria-label={label}
+          >
+            <span className={styles.toggleLabelGroup}>
+              <span className={styles.toggleLabel}>{label}</span>
+              {sublabel && <span className={styles.hint}>{sublabel}</span>}
+            </span>
+          </SettingSwitch>
+        ))}
+      </div>
+
+      <Separator />
+
+      <div className={styles.section}>
+        <div className={styles.paramRow}>
+          <Eyebrow as="h3">CRT mask style</Eyebrow>
+          <ToggleGroup
+            value={[gameConfig.crtMaskStyle]}
+            disabled={!gameConfig.crtEnabled}
+            aria-label="CRT mask style"
+            onValueChange={([style]) => {
+              if (style === "aperture" || style === "slot")
+                updateConfig("crtMaskStyle", style);
+            }}
+          >
+            <Toggle value="aperture">Aperture Grille</Toggle>
+            <Toggle value="slot">Slot Mask</Toggle>
+          </ToggleGroup>
+          <span className={styles.hint}>
+            Trinitron vertical stripes or classic staggered slot mask
+          </span>
+        </div>
+
+        <div className={styles.paramRow}>
+          <SettingSlider
+            label="Scanline Intensity"
+            readout={`${Math.round(gameConfig.crtScanlines * 100)}%`}
+            value={gameConfig.crtScanlines}
+            onChange={(v) => updateConfig("crtScanlines", v)}
+            min={0}
+            max={1}
+            step={0.05}
+            disabled={!gameConfig.crtEnabled}
+          />
+          <span className={styles.hint}>
+            Depth of the horizontal electron beam gaps
+          </span>
+        </div>
+
+        <div className={styles.paramRow}>
+          <SettingSlider
+            label="CRT Bloom / Glow"
+            readout={`${Math.round(gameConfig.crtBloom * 100)}%`}
+            value={gameConfig.crtBloom}
+            onChange={(v) => updateConfig("crtBloom", v)}
+            min={0}
+            max={1}
+            step={0.05}
+            disabled={!gameConfig.crtEnabled}
+          />
+          <span className={styles.hint}>
+            Emissive phosphor scatter and halation glow
+          </span>
+        </div>
+
+        <div className={styles.paramRow}>
+          <SettingSlider
+            label="RGB Convergence"
+            readout={`${Math.round(gameConfig.crtRgbShift * 100)}%`}
+            value={gameConfig.crtRgbShift}
+            onChange={(v) => updateConfig("crtRgbShift", v)}
+            min={0}
+            max={1}
+            step={0.05}
+            disabled={!gameConfig.crtEnabled}
+          />
+          <span className={styles.hint}>
+            Electron gun beam misalignment and chromatic fringe
+          </span>
+        </div>
+
+        <SettingSwitch
+          checked={gameConfig.crtFlicker}
+          disabled={!gameConfig.crtEnabled}
+          onCheckedChange={(next) => updateConfig("crtFlicker", next)}
+          aria-label="Cathode Flicker"
+        >
+          <span className={styles.toggleLabelGroup}>
+            <span className={styles.toggleLabel}>Cathode Flicker</span>
+            <span className={styles.hint}>Subtle 60Hz beam scan refresh</span>
+          </span>
+        </SettingSwitch>
+
+        {gameConfig.crtEnabled &&
+          (native ? (
+            <span className={styles.hint}>
+              CRT output matches the native scene resolution.
+            </span>
+          ) : (
+            <SettingSlider
+              label="CRT Output Resolution"
+              readout={`${outputWidth} × ${outputHeight}`}
+              value={gameConfig.renderHeight}
+              onChange={(v) => updateConfig("renderHeight", v)}
+              min={640}
+              max={2160}
+              step={80}
+            />
+          ))}
+      </div>
+
+      <Separator />
+
+      <div className={styles.section}>
+        <SettingSwitch
+          checked={gameConfig.showClouds}
+          onCheckedChange={(next) => updateConfig("showClouds", next)}
+          aria-label="Volumetric Clouds"
+        >
+          <span className={styles.toggleLabelGroup}>
+            <span className={styles.toggleLabel}>Volumetric Clouds</span>
+            <span className={styles.hint}>Raymarched 3D sky simulation</span>
+          </span>
+        </SettingSwitch>
+
+        <div className={styles.paramRow}>
+          <SettingSlider
+            label="Resolution"
+            readout={`${Math.round(gameConfig.cloudResolution * 100)}% · ${cloudHeight}p`}
+            value={gameConfig.cloudResolution}
+            onChange={(v) => updateConfig("cloudResolution", v)}
+            min={0.2}
+            max={1}
+            step={0.05}
+            disabled={!gameConfig.showClouds}
+          />
+          <span className={styles.hint}>
+            Biggest lever — cost scales with the square of this
+          </span>
+        </div>
+
+        <div className={styles.paramRow}>
+          <SettingSlider
+            label="Ray Steps"
+            readout={gameConfig.cloudSteps}
+            value={gameConfig.cloudSteps}
+            onChange={(v) => updateConfig("cloudSteps", v)}
+            min={12}
+            max={64}
+            step={2}
+            disabled={!gameConfig.showClouds}
+          />
+          <span className={styles.hint}>
+            Samples through the cloud layer — low values band the edges
+          </span>
+        </div>
+
+        <div className={styles.paramRow}>
+          <SettingSlider
+            label="Shadow Steps"
+            readout={gameConfig.cloudLightSteps}
+            value={gameConfig.cloudLightSteps}
+            onChange={(v) => updateConfig("cloudLightSteps", v)}
+            min={1}
+            max={8}
+            step={1}
+            disabled={!gameConfig.showClouds}
+          />
+          <span className={styles.hint}>
+            Self-shadowing depth — low values flatten the clouds out
+          </span>
+        </div>
+
+        <div className={styles.paramRow}>
+          <SettingSlider
+            label="Detail"
+            readout={`${gameConfig.cloudDetail} oct`}
+            value={gameConfig.cloudDetail}
+            onChange={(v) => updateConfig("cloudDetail", v)}
+            min={1}
+            max={5}
+            step={1}
+            disabled={!gameConfig.showClouds}
+          />
+          <span className={styles.hint}>
+            Noise octaves eroding the silhouettes
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}

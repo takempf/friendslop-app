@@ -19,16 +19,17 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        manualChunks: (id: string) => {
-          if (id.includes("/three/")) return "vendor-three";
-          if (id.includes("@react-three/") || id.includes("/postprocessing/"))
-            return "vendor-r3f";
-          if (
-            id.includes("/yjs/") ||
-            id.includes("/y-webrtc/") ||
-            id.includes("/partykit/")
-          )
-            return "vendor-sync";
+        codeSplitting: {
+          groups: [
+            { name: "vendor-three", test: /\/three\//, priority: 5 },
+            // React and the preload helper are also needed by the lobby.
+            {
+              name: "vendor-r3f",
+              entriesAware: true,
+              test: /\/(?:@react-three|postprocessing)\//,
+            },
+            { name: "vendor-sync", test: /\/(?:yjs|y-webrtc|partykit)\// },
+          ],
         },
       },
     },

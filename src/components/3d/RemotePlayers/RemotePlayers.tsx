@@ -1,3 +1,4 @@
+import { frameBlend, MotionHistory, networkTime } from "@/sync/motion";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
@@ -7,7 +8,10 @@ import { useGameSync } from "@/sync/GameSyncProvider";
 import { audioManager } from "@/audio/AudioManager";
 import { getPlayerColor, getPlayerEmoji } from "@/utils/colors";
 import { getEmojiTexture } from "@/utils/emojiTexture";
-import { REMOTE_PLAYER_COLLISION_GROUPS } from "@/constants/physics";
+import {
+  GROUND_RAY_COLLISION_GROUPS,
+  REMOTE_PLAYER_COLLISION_GROUPS,
+} from "@/constants/physics";
 const _targetEuler = new THREE.Euler(0, 0, 0, "XYZ");
 const _targetQuat = new THREE.Quaternion();
 const _leanAxis = new THREE.Vector3();
@@ -30,6 +34,11 @@ const CAMERA_HEIGHT_OFFSET = 0.83;
 // Height above the mesh center to place the name label (just above capsule top).
 const LABEL_Y_OFFSET = 1.15;
 
+function releaseAvatar(mesh: THREE.Mesh) {
+  mesh.traverse((child) => {
+    if (child instanceof THREE.Mesh) child.material.dispose();
+  });
+}
 function createNameTexture(
   name: string,
   colorHex: string,
@@ -57,7 +66,7 @@ function createNameTexture(
 
 export function RemotePlayers() {
   const { getPlayers } = useGameSync();
-  const { camera, scene } = useThree();
+  const { camera } = useThree();
   const { rapier, world } = useRapier();
   const groupRef = useRef<THREE.Group>(null);
 
@@ -65,7 +74,7 @@ export function RemotePlayers() {
   const playerMeshes = useRef(new Map<number, THREE.Mesh>());
   const playerBodies = useRef(new Map<number, RapierRigidBody>());
   const labelMeshes = useRef(new Map<number, THREE.Mesh>());
-  const raycaster = useRef(new THREE.Raycaster());
+  const rayRef = useRef<InstanceType<typeof rapier.Ray> | null>(null);
 
   useEffect(() => {
     const bodies = playerBodies.current;
@@ -81,11 +90,13 @@ export function RemotePlayers() {
       bodies.clear();
       meshes.forEach((mesh) => {
         group?.remove(mesh);
+        releaseAvatar(mesh);
       });
       meshes.clear();
       labels.forEach((label) => {
         group?.remove(label);
         (label.material as THREE.MeshBasicMaterial).map?.dispose();
+        releaseAvatar(label);
       });
       labels.clear();
     };
@@ -93,7 +104,9 @@ export function RemotePlayers() {
 
   // We manually manage the children of the group based on getPlayers()
   // to avoid causing React re-renders 20 times a second.
-  useFrame(() => {
+  useFrame((_, dt) => {
+    const blend = frameBlend(dt);
+    const now = networkTime();
     if (!groupRef.current) return;
     const players = getPlayers();
 
@@ -145,6 +158,7 @@ export function RemotePlayers() {
         // Create kinematic rigid body + capsule collider for physics collisions
         if (state.position) {
           const [tx, ty, tz] = state.position;
+          mesh.position.set(tx, ty - CAMERA_HEIGHT_OFFSET, tz);
           const adjustedY = ty - CAMERA_HEIGHT_OFFSET;
           const bodyDesc =
             rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(
@@ -200,10 +214,21 @@ export function RemotePlayers() {
         label.quaternion.copy(camera.quaternion);
       }
 
+      const history: MotionHistory = (mesh.userData.motion ??=
+        new MotionHistory());
+      if (
+        state.position &&
+        state.rotation &&
+        state.sampleMs &&
+        mesh.userData.last !== state.sampleMs
+      ) {
+        history.push(state.sampleMs, now, state.position, state.rotation);
+        mesh.userData.last = state.sampleMs;
+      }
+      const buffered = history.sample(now);
       // Smoothly interpolate position and rotation
       if (state.position) {
-        // Track lateral offset to target for lean computation (before lerp)
-        const [tx, ty, tz] = state.position;
+        const [tx, ty, tz] = buffered ? history.position : state.position;
         const adjustedY = ty - CAMERA_HEIGHT_OFFSET;
         _toTarget.set(tx, adjustedY, tz).sub(mesh.position);
         const yaw = state.rotation ? state.rotation[1] : 0;
@@ -215,18 +240,21 @@ export function RemotePlayers() {
         );
         const currentLean = (mesh.userData.leanAngle ?? 0) as number;
         mesh.userData.leanAngle =
-          currentLean + (targetLean - currentLean) * 0.12;
+          currentLean + (targetLean - currentLean) * frameBlend(dt, 0.12);
 
-        mesh.position.lerp(new THREE.Vector3(tx, adjustedY, tz), 0.2);
+        mesh.position.addScaledVector(
+          _toTarget,
+          _toTarget.lengthSq() > 25 ? 1 : blend,
+        );
 
         // Drive kinematic body alongside mesh position
         let body = playerBodies.current.get(id);
         if (!body) {
           const bodyDesc =
             rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(
-              mesh.position.x,
-              mesh.position.y,
-              mesh.position.z,
+              state.position[0],
+              state.position[1] - CAMERA_HEIGHT_OFFSET,
+              state.position[2],
             );
           body = world.createRigidBody(bodyDesc);
           const colliderDesc = rapier.ColliderDesc.capsule(
@@ -237,9 +265,9 @@ export function RemotePlayers() {
           playerBodies.current.set(id, body);
         } else {
           body.setNextKinematicTranslation({
-            x: mesh.position.x,
-            y: mesh.position.y,
-            z: mesh.position.z,
+            x: state.position[0],
+            y: state.position[1] - CAMERA_HEIGHT_OFFSET,
+            z: state.position[2],
           });
         }
 
@@ -257,26 +285,23 @@ export function RemotePlayers() {
           now - mesh.userData.lastRaycast > 200
         ) {
           mesh.userData.lastRaycast = now;
-          const dir = new THREE.Vector3().subVectors(
-            mesh.position,
-            camera.position,
-          );
+          // Use the same spatial query as targeting. Ignore scenery without
+          // collision, avatars, signs and the local weapon.
+          const dir = _toTarget.subVectors(mesh.position, camera.position);
           const dist = dir.length();
-          dir.normalize();
-          raycaster.current.set(camera.position, dir);
-
-          const intersects = raycaster.current.intersectObjects(
-            scene.children,
-            true,
-          );
-          let occluded = false;
-          for (const hit of intersects) {
-            if (hit.distance < dist - 0.5 && hit.object !== mesh) {
-              occluded = true;
-              break;
-            }
-          }
-          audioManager.setOcclusion(id, occluded);
+          const ray = (rayRef.current ??= new rapier.Ray(camera.position, dir));
+          ray.origin = camera.position;
+          ray.dir = dir.normalize();
+          const blocked =
+            dist > 0.5 &&
+            world.castRay(
+              ray,
+              dist - 0.5,
+              true,
+              undefined,
+              GROUND_RAY_COLLISION_GROUPS,
+            ) !== null;
+          audioManager.setOcclusion(id, blocked);
         }
       }
       if (state.rotation) {
@@ -286,7 +311,8 @@ export function RemotePlayers() {
           state.rotation[2],
           "XYZ",
         );
-        _targetQuat.setFromEuler(_targetEuler);
+        if (buffered) _targetQuat.copy(history.rotation);
+        else _targetQuat.setFromEuler(_targetEuler);
 
         // Apply lean: tilt pill around the player's horizontal forward axis
         const leanAngle = (mesh.userData.leanAngle ?? 0) as number;
@@ -297,7 +323,7 @@ export function RemotePlayers() {
           _targetQuat.premultiply(_leanQuat);
         }
 
-        mesh.quaternion.slerp(_targetQuat, 0.2);
+        mesh.quaternion.slerp(_targetQuat, blend);
       }
     });
 
@@ -305,6 +331,7 @@ export function RemotePlayers() {
     playerMeshes.current.forEach((mesh, id) => {
       if (!players.has(id)) {
         groupRef.current!.remove(mesh);
+        releaseAvatar(mesh);
         playerMeshes.current.delete(id);
 
         const body = playerBodies.current.get(id);
@@ -319,6 +346,7 @@ export function RemotePlayers() {
         if (label) {
           groupRef.current!.remove(label);
           (label.material as THREE.MeshBasicMaterial).map?.dispose();
+          releaseAvatar(label);
           labelMeshes.current.delete(id);
         }
       }

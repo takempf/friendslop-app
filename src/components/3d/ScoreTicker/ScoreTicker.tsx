@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { COURT } from "@/constants/basketball";
 
 // Physical dimensions (meters)
-const TICKER_W = 20;
+const TICKER_W = 15;
 const TICKER_H = 0.5;
 
-// Physical aspect ratio is 40:1 (20m / 0.5m).
-// Each text row is 64px tall, giving 2560px visible width in texture space.
+// Preserve the text aspect ratio when resizing the display.
 const ROW_H = 64;
 const ATLAS_W = 2048;
 const ATLAS_H = 2048;
 const TOTAL_ROWS = ATLAS_H / ROW_H; // 32 rows = 65,536 px capacity
-const VISIBLE_W = Math.round(ROW_H * (TICKER_W / TICKER_H)); // 2560 px
+const VISIBLE_W = Math.round(ROW_H * (TICKER_W / TICKER_H));
 const FONT_SIZE = 36;
 const FONT_SPEC = `bold ${FONT_SIZE}px monospace`;
 
@@ -350,7 +350,7 @@ export function ScoreTicker() {
   });
 
   return (
-    <group position={[0, 7.75, 9.68]} rotation={[0, Math.PI, 0]}>
+    <group position={[COURT.x, 10.36, COURT.entryZ + 0.03]}>
       {/* Housing frame — thin dark box behind the display */}
       <mesh position={[0, 0, -0.015]}>
         <boxGeometry args={[TICKER_W + 0.08, TICKER_H + 0.06, 0.025]} />

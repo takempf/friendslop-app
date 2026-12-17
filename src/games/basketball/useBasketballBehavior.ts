@@ -1,16 +1,11 @@
 import { useRef } from "react";
 import * as THREE from "three";
 import { useGameSync } from "@/sync/GameSyncProvider";
-import { useBasketballShotPoints } from "./BasketballRules";
+import { shotCredit } from "./scoring";
+import { useEquipment } from "@/gameplay/EquipmentContext";
 import type { EquipmentBehavior } from "@/gameplay/EquipmentBehavior";
 import { audioManager } from "@/audio/AudioManager";
-import {
-  BALL_RADIUS,
-  BALL_GATHER_ROTATION,
-  THREE_POINT_ARC_RADIUS,
-  THREE_POINT_CORNER_X,
-  HOOP_RIM_POS,
-} from "@/constants/basketball";
+import { BALL_RADIUS, BALL_GATHER_ROTATION } from "@/constants/basketball";
 import { gameConfig } from "@/config";
 import { TARGET_KINDS } from "@/targeting/types";
 const GATHER_DURATION = 0.1;
@@ -21,8 +16,8 @@ const _LOCAL_X_AXIS = new THREE.Vector3(1, 0, 0);
 const _gatherQuat = new THREE.Quaternion(),
   _heldBallRot = new THREE.Quaternion();
 export function useBasketballBehavior(): EquipmentBehavior {
-  const { broadcastSoundEvent } = useGameSync();
-  const ballShotPoints = useBasketballShotPoints();
+  const { broadcastSoundEvent, sync, myId } = useGameSync();
+  const { entityGameData, ownerVersions } = useEquipment();
   const dribbleTime = useRef(0),
     dribbleBlend = useRef(0),
     dribbleSide = useRef(1),
@@ -31,16 +26,18 @@ export function useBasketballBehavior(): EquipmentBehavior {
   return {
     throwSettings: () => gameConfig,
     aimTargetKind: TARGET_KINDS.hoop,
-    onThrow({ id, groundPosition: [gx, gz] }) {
-      const dx = gx - HOOP_RIM_POS.x,
-        dz = gz - HOOP_RIM_POS.z;
-      ballShotPoints.current.set(
-        id,
-        Math.hypot(dx, dz) >= THREE_POINT_ARC_RADIUS ||
-          Math.abs(dx) >= THREE_POINT_CORNER_X
-          ? 3
-          : 2,
-      );
+    onThrow({ id, groundPosition }) {
+      if (sync)
+        entityGameData.current.set(
+          id,
+          shotCredit(
+            id,
+            myId,
+            ownerVersions.current.get(id) ?? 0,
+            sync.world.epoch("scores"),
+            groundPosition,
+          ),
+        );
     },
     hold(
       {

@@ -6,6 +6,13 @@ const GROUP_ENVIRONMENT = 0;
 const GROUP_PLAYER = 1;
 const GROUP_BALL = 2;
 const GROUP_REMOTE_PLAYER = 3;
+const GROUP_DEBRIS = 4;
+
+// Cosmetic debris bounces off architecture without altering gameplay.
+export const DEBRIS_COLLISION_GROUPS = interactionGroups(
+  [GROUP_DEBRIS],
+  [GROUP_ENVIRONMENT],
+);
 
 /** Local dynamic player collides with environment, balls, and remote players */
 export const PLAYER_COLLISION_GROUPS = interactionGroups(

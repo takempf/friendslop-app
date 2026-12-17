@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { RESET_BUTTON_POS } from "@/constants/basketball";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { getPlayerColor, getPlayerEmoji } from "@/utils/colors";
 
@@ -173,12 +174,13 @@ export function Scoreboard() {
     t.needsUpdate = true;
   }, [scores, myId, myName, myColorIndex, myEmojiIndex, connectedPeers]);
 
-  // 5m to the right of the hoop center (x=0) → x=5
-  // On the north wall face (z≈9.70, just in front of z=9.75 wall surface)
-  // rotation [0, π, 0] so the display faces the player (toward -Z)
+  // Centered in the side bay above the reset button.
   return (
-    <group position={[5, 4.0, 9.7]} rotation={[0, Math.PI, 0]}>
-      {/* Backing frame — sits behind the display (local -Z = world +Z toward wall) */}
+    <group
+      position={[RESET_BUTTON_POS.x + 0.02, 4.0, RESET_BUTTON_POS.z]}
+      rotation={[0, -Math.PI / 2, 0]}
+    >
+      {/* Backing frame behind the display */}
       <mesh position={[0, 0, -0.012]}>
         <boxGeometry args={[BOARD_W + 0.06, BOARD_H + 0.06, 0.02]} />
         <meshLambertMaterial color="#112030" />

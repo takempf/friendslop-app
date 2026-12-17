@@ -4,6 +4,8 @@ export function usePointerLock() {
   const [locked, setLocked] = useState(false);
 
   const setPointerLockOnElement = (targetElement: HTMLElement) => {
+    // Touch-only browsers may have no pointer-lock API.
+    if (typeof targetElement.requestPointerLock !== "function") return;
     // Request pointer lock synchronously within the user gesture handler.
     // async/await would defer the fallback into a microtask, which Firefox
     // may reject as outside the user-activation context.

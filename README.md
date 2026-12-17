@@ -1,9 +1,9 @@
 # Friendslop 3D
 
-Friendslop is a first-person playground for friends. Walk from the basketball gym to Pine Six or the range without changing rooms, equipment slots or voice sessions.
+Friendslop is a first-person playground for friends. Meet in the glass atrium at Summit, walk onto the basketball court or try the shooting range. Both games share one equipment slot and voice session.
 
 - [Play guide and multiplayer rules](docs/first-person-games.md)
-- [Engine roadmap and implementation prompts](docs/retro-fps-engine-plan.md)
+- [Engine refit, measurements and device checklist](docs/retro-fps-engine-plan.md)
 - [Deployment guide](DEPLOYMENT.md)
 
 ## Local development
@@ -31,16 +31,22 @@ Pull requests run validation and the Pages build. Pushes to main validate before
 
 ## Code map
 
-| Directory         | Responsibility                                                            |
-| ----------------- | ------------------------------------------------------------------------- |
-| `src/input/`      | Keyboard, mouse, gamepad and DualSense adapters, bindings, motion and aim |
-| `src/targeting/`  | Reticle projection, candidate ranking, occlusion and assistance           |
-| `src/gameplay/`   | Shared equipment lifecycle, held pose and ownership                       |
-| `src/games/`      | Basketball, disc golf and range rules                                     |
-| `src/components/` | React UI, React Three Fiber scenes and Rapier integration                 |
-| `src/sync/`       | P2P presence, Yjs room records, checkpoints and WebRTC integration        |
-| `src/audio/`      | Spatial audio and voice                                                   |
-| `party/`          | PartyKit signaling service                                                |
+| Directory         | Responsibility                                                                                        |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| `src/input/`      | Keyboard, mouse, touch, gamepad and DualSense adapters, bindings, motion and aim                      |
+| `src/targeting/`  | Reticle projection, candidate ranking, occlusion and assistance                                       |
+| `src/engine/`     | Headless Miniplex worlds, fixed-step systems and the Rapier bridge                                    |
+| `src/gameplay/`   | Shared equipment lifecycle, held pose and ownership                                                   |
+| `src/games/`      | Basketball and firing range rules                                                                     |
+| `src/level/`      | Summit floor plan, colliders, batched architecture, materials, mountain landscape and day/night cycle |
+| `src/components/` | React UI, React Three Fiber scenes and Rapier integration                                             |
+| `src/sync/`       | P2P presence, Yjs room records, checkpoints and WebRTC integration                                    |
+| `src/audio/`      | Spatial audio and voice                                                                               |
+| `party/`          | PartyKit signaling service                                                                            |
+
+## Interface
+
+Use `tk-design-system` components for menus, forms and overlays. [The pinned package](vendor/tk-design-system/README.md) installs with `npm ci`. [The app entry point](src/main.tsx) loads Bureau at document scope so dialogs and device pickers inherit the same theme. Keep high-frequency updates such as audio levels outside the React render loop.
 
 ## Multiplayer
 

@@ -16,9 +16,14 @@ import { InputManager } from "@/input/InputManager";
 import { KeyboardMouseSource } from "@/input/sources/KeyboardMouseSource";
 import { aimState } from "@/targeting/aimState";
 import { EquipmentProvider, useEquipment } from "./EquipmentContext";
-import { EquipmentController } from "./EquipmentController";
+import {
+  useEquipmentController,
+  type EquipmentIntent,
+} from "./EquipmentController";
+import { InputTimeline } from "./InputTimeline";
+import { PHYSICS_PRIORITY } from "./frameOrder";
 import { WorldAction } from "./WorldAction";
-import { DISCS, GUNS } from "./equipment";
+import { EQUIPMENT, GUNS } from "./equipment";
 import type { EquipmentBehaviors } from "./EquipmentBehavior";
 
 // Drive the real component and Rapier body without rendering or a live peer.
@@ -28,11 +33,11 @@ type Frame = (state: typeof view, delta: number) => void;
 const frames = new Map<number, Frame>();
 let input: InputManager;
 vi.mock("@react-three/fiber", () => ({
+  useThree: () => view,
   useFrame: (run: Frame, priority: number) => frames.set(priority, run),
 }));
 vi.mock("@react-three/rapier", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@react-three/rapier")>()),
-  useAfterPhysicsStep: () => {},
   useRapier: () => ({ rapier: RAPIER }),
 }));
 vi.mock("@/input/useInput", () => ({ useInput: () => input }));
@@ -40,7 +45,7 @@ vi.mock("@/sync/GameSyncProvider", () => ({
   useGameSync: () => ({ myId: 42, remoteEntityStates: { current: new Map() } }),
 }));
 
-const id = DISCS[0].id;
+const id = 0;
 const onThrow = vi.fn();
 const onInteract = vi.fn();
 const throwable = {
@@ -55,49 +60,78 @@ const throwable = {
 };
 const behaviors: EquipmentBehaviors = {
   basketball: throwable,
-  disc: throwable,
   gun: { hold: vi.fn(), use: vi.fn() },
 };
 let equipment: ReturnType<typeof useEquipment>;
+let stepEquipment: ReturnType<typeof useEquipmentController>;
+let elapsedMs: number;
+let steps: number;
+let world: RAPIER.World;
+let timeline: InputTimeline<EquipmentIntent>;
 function Fixture() {
   const state = useEquipment();
+  const step = useEquipmentController({
+    active: true,
+    behaviors,
+    lastGroundPos: { current: [0, 0] },
+    phase: { current: 0 },
+    timeline,
+  });
   useEffect(() => {
     equipment = state;
-  }, [state]);
+    stepEquipment = step;
+  }, [state, step]);
   return (
-    <>
-      <WorldAction
-        id="test-control"
-        position={[0, 0, 0]}
-        allowWhileHolding
-        onInteract={onInteract}
-      />
-      <EquipmentController
-        active
-        behaviors={behaviors}
-        lastGroundPos={{ current: [0, 0] }}
-      />
-    </>
+    <WorldAction
+      id="test-control"
+      position={[0, 0, 0]}
+      allowWhileHolding
+      onInteract={onInteract}
+    />
   );
 }
 
 function key(code: string, down: boolean) {
-  window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
+  const event = new KeyboardEvent(down ? "keydown" : "keyup", { code });
+  Object.defineProperty(event, "timeStamp", { value: elapsedMs + 0.01 });
+  window.dispatchEvent(event);
 }
 function tap(code: string) {
   key(code, true);
   key(code, false);
 }
 function tick(delta = 1 / 60) {
-  input.update(delta);
-  for (const [priority, run] of [...frames].sort(([a], [b]) => a - b)) {
-    if (priority < 0) run(view, delta);
+  elapsedMs += delta * 1000;
+  input.update(delta, elapsedMs);
+  const callbacks = [...frames].sort(([a], [b]) => a - b);
+  for (const [priority, run] of callbacks)
+    if (priority < PHYSICS_PRIORITY) run(view, delta);
+  while (steps < Math.floor((elapsedMs * 60) / 1000 + 1e-7)) {
+    stepEquipment(timeline.consume(), camera.position, 0);
+    world.step();
+    steps++;
   }
+  for (const [priority, run] of callbacks)
+    if (priority > PHYSICS_PRIORITY) run(view, delta);
 }
+
+it("keeps live equipment on stable wire IDs and ignores retired slots", () => {
+  expect(Object.values(EQUIPMENT).map((item) => [item.id, item.kind])).toEqual([
+    ...Array.from({ length: 8 }, (_, id) => [id, "basketball"]),
+    ...[16, 17, 18, 19, 20, 21].map((id) => [id, "gun"]),
+  ]);
+  expect(GUNS.map((gun) => gun.variant)).toEqual([
+    "falcon9",
+    "falcon9",
+    "dragon",
+    "dragon",
+    "cmp150",
+    "cmp150",
+  ]);
+});
 
 describe("equipment input routing", () => {
   let root: Root;
-  let world: RAPIER.World;
   let disconnect: () => void;
   beforeAll(async () => {
     await RAPIER.init();
@@ -107,6 +141,11 @@ describe("equipment input routing", () => {
     vi.clearAllMocks();
     input = new InputManager([new KeyboardMouseSource()]);
     disconnect = input.connect();
+    timeline = new InputTimeline<EquipmentIntent>(0);
+    input.observe(timeline);
+    camera.rotation.set(0, 0, 0);
+    camera.updateMatrixWorld();
+    elapsedMs = steps = 0;
     world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     root = createRoot(document.createElement("div"));
     await act(async () =>
@@ -127,13 +166,13 @@ describe("equipment input routing", () => {
     disconnect();
     world.free();
     aimState.targetKind = aimState.targetId = null;
+    aimState.isManualAiming = false;
     vi.unstubAllGlobals();
   });
 
   it.each([30, 60, 120, 144, 240])(
     "handles one pickup and release across variable physics step counts at %i FPS",
     (fps) => {
-      let steps = 0;
       for (let frame = 0; frame < fps; frame++) {
         if (frame === 0) {
           tap("KeyE");
@@ -141,11 +180,6 @@ describe("equipment input routing", () => {
         }
         if (frame === fps / 2) key("KeyQ", false);
         tick(1 / fps);
-        const totalSteps = Math.floor(((frame + 1) * 60) / fps);
-        while (steps < totalSteps) {
-          world.step();
-          steps++;
-        }
       }
       expect(steps).toBe(60);
       expect(equipment.ownerVersions.current.get(id)).toBe(1);
@@ -155,6 +189,92 @@ describe("equipment input routing", () => {
       );
     },
   );
+
+  it("counts every charge tick during a long display frame", () => {
+    tap("KeyE");
+    key("KeyQ", true);
+    tick(0.2);
+    tick(0.3);
+    key("KeyQ", false);
+    tick();
+    expect(onThrow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ chargeRatio: expect.closeTo(0.2, 6) }),
+    );
+  });
+
+  it("caps a long hold at full power without firing early", () => {
+    tap("KeyE");
+    key("KeyQ", true);
+    for (let i = 0; i < 7; i++) tick(0.5);
+    expect(onThrow).not.toHaveBeenCalled();
+    key("KeyQ", false);
+    tick();
+    expect(onThrow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ chargeRatio: 1 }),
+    );
+  });
+
+  it("defers a short pickup to physics and preserves its target", () => {
+    tap("KeyE");
+    tick(0.004);
+    expect(equipment.heldEntityRef.current).toBe(-1);
+    equipment.grabCandidateRef.current = -1;
+    tick(0.031);
+    expect(equipment.heldEntityRef.current).toBe(id);
+    expect(equipment.ownerVersions.current.get(id)).toBe(1);
+  });
+
+  it("keeps release aim through a display frame with no physics step", () => {
+    tap("KeyE");
+    key("KeyQ", true);
+    tick();
+    key("KeyQ", false);
+    tick(0.004);
+    expect(onThrow).not.toHaveBeenCalled();
+    camera.rotation.y = Math.PI / 2;
+    tick(0.05);
+    expect(onThrow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        direction: expect.objectContaining({
+          x: expect.closeTo(0, 5),
+          z: expect.closeTo(-1, 5),
+        }),
+      }),
+    );
+  });
+
+  it("cancels a queued drop when another player takes the item", () => {
+    tap("KeyE");
+    key("KeyQ", true);
+    tick();
+    tap("KeyE");
+    key("KeyQ", false);
+    tick(0.004);
+    equipment.heldEntityRef.current = -1;
+    equipment.ownedEntityIds.current.delete(id);
+    tick(0.05);
+    expect(onThrow).not.toHaveBeenCalled();
+    expect(equipment.heldEntityRef.current).toBe(-1);
+    expect(equipment.ownedEntityIds.current.has(id)).toBe(false);
+  });
+
+  it("drops a charged item without starting a throw or carrying charge into the next pickup", () => {
+    tap("KeyE");
+    key("KeyQ", true);
+    tick(0.2);
+    tap("KeyE");
+    tick();
+    key("KeyQ", false);
+    tick();
+    expect(onThrow).not.toHaveBeenCalled();
+    tap("KeyE");
+    tap("KeyQ");
+    tick(0.1);
+    expect(onThrow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ chargeRatio: 0 }),
+    );
+    expect(equipment.ownerVersions.current.get(id)).toBe(2);
+  });
 
   it("picks up then drops on two taps before one frame", () => {
     tap("KeyE");
@@ -175,8 +295,10 @@ describe("equipment input routing", () => {
     aimState.targetId = "test-control";
     tap("KeyE");
     tap("KeyE");
-    tick();
-    tick();
+    tick(0.004);
+    expect(onInteract).not.toHaveBeenCalled();
+    aimState.targetKind = aimState.targetId = null;
+    tick(0.08);
     expect(onInteract).toHaveBeenCalledTimes(2);
     expect(equipment.heldEntityRef.current).toBe(id);
   });
@@ -194,12 +316,102 @@ describe("equipment input routing", () => {
     expect(equipment.heldEntityRef.current).toBe(-1);
   });
 
-  it("dispatches discrete tool actions in order without advancing time twice", () => {
+  function targetGun() {
     const item = GUNS[0].id;
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic());
     world.createCollider(RAPIER.ColliderDesc.ball(0.2), body);
     equipment.registerBody(item, body);
     equipment.grabCandidateRef.current = item;
+  }
+
+  it("fires once for an aliased trigger tap between steps", () => {
+    targetGun();
+    let trigger = true;
+    input.registerSource({
+      id: "gamepad",
+      connect: () => () => {},
+      reset() {},
+      sample(frame) {
+        frame.buttons.fire = frame.buttons.chargeThrow = trigger;
+      },
+    });
+    tap("KeyE");
+    tick(0.004);
+    trigger = false;
+    tick(0.004);
+    expect(behaviors.gun.use).not.toHaveBeenCalled();
+    tick(0.08);
+    const calls = vi.mocked(behaviors.gun.use!).mock.calls.map(([ctx]) => ctx);
+    expect(calls.map((c) => c.tick)).toEqual([1, 2, 3, 4, 5]);
+    expect(calls.filter((c) => c.firePressed)).toHaveLength(1);
+    expect(calls[0].firePressed).toBe(true);
+    expect(calls.every((c) => c.delta === 1 / 60)).toBe(true);
+    tick();
+    expect(behaviors.gun.use).toHaveBeenLastCalledWith(
+      expect.objectContaining({ firing: false, firePressed: false }),
+    );
+  });
+
+  it("preserves a press's ray and uses only known aim on automatic catch-up ticks", () => {
+    targetGun();
+    tap("KeyE");
+    tick();
+    const use = vi.mocked(behaviors.gun.use!);
+    use.mockClear();
+    key("KeyQ", true);
+    aimState.isManualAiming = true;
+    tick(0.004);
+    expect(use).not.toHaveBeenCalled();
+    camera.rotation.y = Math.PI / 2;
+    camera.updateMatrixWorld();
+    aimState.isManualAiming = false;
+    tick(0.05);
+    tick();
+    const calls = use.mock.calls.map(([ctx]) => ctx);
+    expect(calls.map((c) => c.firePressed)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(calls.map((c) => c.manualAim)).toEqual([true, true, true, false]);
+    for (const c of calls.slice(0, 3)) expect(c.direction.z).toBeCloseTo(-1, 5);
+    expect(calls[3].direction.x).toBeCloseTo(-1, 5);
+  });
+
+  it("cancels a queued shot at menu entry and waits for a held trigger to go neutral", () => {
+    targetGun();
+    let trigger = false;
+    input.registerSource({
+      id: "gamepad",
+      connect: () => () => {},
+      reset() {},
+      sample(frame) {
+        frame.buttons.fire = frame.buttons.chargeThrow = trigger;
+      },
+    });
+    tap("KeyE");
+    tick();
+    trigger = true;
+    tick(0.004);
+    input.setGameplayActive(false);
+    tick(0.05);
+    input.setGameplayActive(true);
+    tick(0.08);
+    const use = vi.mocked(behaviors.gun.use!);
+    expect(
+      use.mock.calls.every(([ctx]) => !ctx.firePressed && !ctx.firing),
+    ).toBe(true);
+    trigger = false;
+    tick();
+    trigger = true;
+    tick(0.04);
+    tick();
+    expect(use.mock.calls.filter(([ctx]) => ctx.firePressed)).toHaveLength(1);
+  });
+
+  it("dispatches discrete tool actions in order without advancing time twice", () => {
+    targetGun();
     tap("KeyE");
     tap("KeyB");
     tap("KeyR");
@@ -226,6 +438,7 @@ describe("equipment input routing", () => {
     key("KeyQ", true);
     tick();
     key("KeyQ", false);
+    tick(0.004);
     input.setGameplayActive(false);
     tap("KeyE");
     tick();

@@ -1,3 +1,4 @@
+import { pad } from "./preferences";
 import { DualSenseHidSource } from "./sources/DualSenseHidSource";
 
 /**
@@ -6,4 +7,4 @@ import { DualSenseHidSource } from "./sources/DualSenseHidSource";
  * It lives here rather than in `useInput` so the UI is not importing a hook
  * module just to reach the device.
  */
-export const dualSenseHidSource = new DualSenseHidSource();
+export const dualSenseHidSource = new DualSenseHidSource({ bindings: pad });

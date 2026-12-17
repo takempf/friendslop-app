@@ -1,10 +1,36 @@
-import { useState, useEffect, type JSX } from "react";
-import { Sky } from "@react-three/drei";
+import { useState, useEffect, useRef, type JSX } from "react";
+import { useFrame } from "@react-three/fiber";
+import { BackSide, DirectionalLight, HemisphereLight, Object3D } from "three";
+import { Daylight } from "@/level/Daylight";
+import { skyFragment, skyVertex } from "@/level/skyShader";
 import { VolumetricClouds } from "@/components/3d/VolumetricClouds/VolumetricClouds";
-import { SUN_POSITION } from "@/constants/sunPosition";
 import { gameConfig, subscribeToConfig } from "@/config";
 
 export function PartlyCloudySky(): JSX.Element {
+  const [sky] = useState(() => new Daylight());
+  const [target] = useState(() => {
+    const center = new Object3D();
+    center.position.set(0, 0, -10);
+    return center;
+  });
+  const keyLight = useRef<DirectionalLight>(null);
+  const fill = useRef<HemisphereLight>(null);
+  useFrame(() => {
+    sky.update(Date.now());
+    if (keyLight.current) {
+      const light = keyLight.current;
+      light.position
+        .copy(target.position)
+        .addScaledVector(sky.lightDirection, 75);
+      light.color.copy(sky.lightColor);
+      light.intensity = sky.intensity;
+    }
+    if (fill.current) {
+      fill.current.color.copy(sky.ambientColor);
+      fill.current.intensity = sky.ambient;
+    }
+  }, -2);
+
   const [, tick] = useState(0);
 
   useEffect(() => {
@@ -13,17 +39,39 @@ export function PartlyCloudySky(): JSX.Element {
 
   return (
     <>
-      <Sky
-        distance={450000}
-        sunPosition={SUN_POSITION}
-        turbidity={3}
-        rayleigh={0.4}
-        mieCoefficient={0.002}
-        mieDirectionalG={0.85}
+      <primitive object={sky.fog} attach="fog" />
+      <mesh frustumCulled={false} renderOrder={100}>
+        <boxGeometry />
+        <shaderMaterial
+          side={BackSide}
+          uniforms={sky.uniforms}
+          vertexShader={skyVertex}
+          fragmentShader={skyFragment}
+          depthWrite={false}
+        />
+      </mesh>
+      <hemisphereLight ref={fill} groundColor="#c3c6d0" />
+      <primitive object={target} />
+      <directionalLight
+        ref={keyLight}
+        target={target}
+        key={gameConfig.shadowSize}
+        castShadow={gameConfig.shadowSize > 0}
+        shadow-mapSize-width={gameConfig.shadowSize || 1024}
+        shadow-mapSize-height={gameConfig.shadowSize || 1024}
+        shadow-camera-near={28}
+        shadow-camera-far={126}
+        shadow-camera-left={-26}
+        shadow-camera-right={26}
+        shadow-camera-top={26}
+        shadow-camera-bottom={-26}
+        shadow-bias={-0.00018}
+        shadow-normalBias={0.035}
       />
 
       {gameConfig.showClouds && (
         <VolumetricClouds
+          sky={sky}
           coverage={0.5}
           density={1.0}
           resolutionScale={gameConfig.cloudResolution}

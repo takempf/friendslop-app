@@ -15,7 +15,7 @@ export const fragDither = /* glsl */ `
 
   uniform sampler2D tDiffuse;
   uniform vec2 texelSize;       // 1/resolution
-  uniform vec2 resolution;      // 640p resolution
+  uniform vec2 resolution;      // scene dimensions in pixels
   uniform float ditherEnabled;  // 1.0 = on, 0.0 = off
   uniform float toLinear;       // 1.0 = output linear (for CRT pass), 0.0 = output sRGB (for canvas)
 

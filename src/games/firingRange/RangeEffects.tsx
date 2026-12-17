@@ -69,13 +69,23 @@ export function RangeEffects() {
   const { sync } = useGameSync();
   const [shots, setShots] = useState<Shot[]>([]);
   useEffect(() => {
-    const update = () =>
-      setShots(
-        [...(sync?.world.records<Shot>(SHOT_SCOPE).values() ?? [])].filter(
-          (s) => Date.now() / 1000 - s.time < 0.5,
-        ),
-      );
-    return sync?.world.subscribe(update);
+    return sync?.world.listen(SHOT_SCOPE, (record) => {
+      const shot = record as Shot;
+      if (
+        typeof shot.id !== "string" ||
+        !Number.isFinite(shot.time) ||
+        ![shot.from, shot.to].every(
+          (v) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite),
+        )
+      )
+        return;
+      const now = Date.now() / 1000;
+      if (Math.abs(now - shot.time) > 0.5) return;
+      setShots((old) => [
+        ...old.filter((s) => now - s.time < 0.5 && s.id !== shot.id).slice(-31),
+        shot,
+      ]);
+    });
   }, [sync]);
   return (
     <>

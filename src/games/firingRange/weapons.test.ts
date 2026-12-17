@@ -30,6 +30,20 @@ describe("held firearms", () => {
     reloadWeapon(s, "falcon9", 13);
     expect(s.reloadUntil).toBe(0);
   });
+  it("does not bank automatic shots while the magazine is out", () => {
+    const state = freshWeapon("cmp150");
+    state.ammo = 0;
+    expect(advanceWeapon(state, "cmp150", 0, 1 / 60, true, true)).toBe(0);
+    for (let tick = 1; tick < 87; tick++)
+      expect(
+        advanceWeapon(state, "cmp150", tick / 60, 1 / 60, true, false),
+      ).toBe(0);
+    expect(advanceWeapon(state, "cmp150", 87 / 60, 1 / 60, true, false)).toBe(
+      1,
+    );
+    expect(state.ammo).toBe(31);
+    expect(state.reserve).toBe(224);
+  });
   it("cannot mint ammunition by repeatedly requesting reload", () => {
     const s = freshWeapon("dragon");
     s.ammo = 0;
@@ -46,8 +60,10 @@ describe("held firearms", () => {
   });
   it("does not dump a magazine when returning after a long stall", () => {
     const s = freshWeapon("dragon");
-    expect(
-      advanceWeapon(s, "dragon", 1000, 1000, true, true),
-    ).toBeLessThanOrEqual(2);
+    expect(advanceWeapon(s, "dragon", 0, 1 / 60, true, true)).toBe(1);
+    expect(advanceWeapon(s, "dragon", 1000, 1 / 60, true, false)).toBe(1);
+    expect(advanceWeapon(s, "dragon", 1000 + 1 / 60, 1 / 60, true, false)).toBe(
+      0,
+    );
   });
 });

@@ -1,4 +1,4 @@
-import { EQUIPMENT_COUNT } from "@/gameplay/equipment";
+import { EQUIPMENT_CAPACITY } from "@/gameplay/equipment";
 import * as THREE from "three";
 import {
   TARGET_KINDS,
@@ -12,11 +12,11 @@ import type { RapierRigidBody } from "@react-three/rapier";
 
 /** Ball world positions and ids, allocated once — candidates are rebuilt every frame. */
 const _ballPoints: THREE.Vector3[] = Array.from(
-  { length: EQUIPMENT_COUNT },
+  { length: EQUIPMENT_CAPACITY },
   () => new THREE.Vector3(),
 );
 const BALL_IDS: string[] = Array.from(
-  { length: EQUIPMENT_COUNT },
+  { length: EQUIPMENT_CAPACITY },
   (_, i) => `equipment:${i}`,
 );
 

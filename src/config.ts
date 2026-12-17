@@ -1,3 +1,8 @@
+import {
+  SCENE_HEIGHTS,
+  type SceneHeight,
+  SHADOW_MAP_SIZE,
+} from "./constants/render";
 // Mutable singleton read by game components every frame / throw.
 // Writes go through updateConfig; no React state needed on the read side.
 
@@ -31,6 +36,9 @@ type GameConfig = {
   /** Target vertical render resolution in physical pixels. */
   renderHeight: number;
   showFps: boolean;
+  sceneHeight: SceneHeight;
+  shadowSize: number;
+  diagnostics: boolean;
   showPerf: boolean;
   showClouds: boolean;
   /** Cloud raymarch resolution, as a fraction of the render resolution. */
@@ -41,6 +49,8 @@ type GameConfig = {
   cloudLightSteps: number;
   /** fbm octaves used to erode the cloud silhouettes. */
   cloudDetail: number;
+  /** Disable strafe lean and sprint FOV changes across all devices. */
+  reduceCameraMotion: boolean;
   /** Gamepad support enabled */
   gamepadEnabled: boolean;
   /** Gamepad look sensitivity (radians per second at full deflection) */
@@ -94,6 +104,9 @@ const LS = {
   crtRgbShift: "friendslop_graphics_crtRgbShift",
   crtFlicker: "friendslop_graphics_crtFlicker",
   showFps: "friendslop_graphics_showFps",
+  sceneHeight: "friendslop_graphics_sceneHeight",
+  shadowSize: "friendslop_graphics_shadowSize",
+  diagnostics: "friendslop_graphics_diagnostics",
   showPerf: "friendslop_graphics_showPerf",
   showClouds: "friendslop_graphics_showClouds",
   renderHeight: "friendslop_graphics_renderHeight",
@@ -101,6 +114,7 @@ const LS = {
   cloudSteps: "friendslop_graphics_cloudSteps",
   cloudLightSteps: "friendslop_graphics_cloudLightSteps",
   cloudDetail: "friendslop_graphics_cloudDetail",
+  reduceCameraMotion: "friendslop_controls_reduceCameraMotion",
   gamepadEnabled: "friendslop_controls_gamepadEnabled",
   gamepadLookSensitivity: "friendslop_controls_gamepadLookSensitivity",
   gamepadLookCurve: "friendslop_controls_gamepadLookCurve",
@@ -144,6 +158,15 @@ function lsEnum<T extends string>(
   return allowed.includes(v as T) ? (v as T) : fallback;
 }
 
+function loadSceneHeight(): SceneHeight {
+  const saved =
+    typeof localStorage === "undefined"
+      ? null
+      : localStorage.getItem(LS.sceneHeight);
+  if (saved === "native") return saved;
+  return SCENE_HEIGHTS.find((height) => String(height) === saved) ?? 640;
+}
+
 const defaultRenderHeight = 1280;
 
 export const gameConfig: GameConfig = {
@@ -161,8 +184,13 @@ export const gameConfig: GameConfig = {
   throwSpinMult: 9, // angular velocity = speed × this
   backboardRestitution: 0.25,
   rimRestitution: 0.225,
-  funnelStrength: 0.018, // per-frame inward impulse inside net cylinder
+  funnelStrength: 0.018, // inward impulse per physics step inside net cylinder
   renderHeight: lsNum(LS.renderHeight, defaultRenderHeight),
+  sceneHeight: loadSceneHeight(),
+  shadowSize: Number(
+    lsEnum(LS.shadowSize, ["0", "1024", "2048"], String(SHADOW_MAP_SIZE)),
+  ),
+  diagnostics: lsBool(LS.diagnostics, false),
   showFps: lsBool(LS.showFps, false),
   showPerf: lsBool(LS.showPerf, false),
   showClouds: lsBool(LS.showClouds, true),
@@ -170,6 +198,7 @@ export const gameConfig: GameConfig = {
   cloudSteps: lsNum(LS.cloudSteps, 42),
   cloudLightSteps: lsNum(LS.cloudLightSteps, 5),
   cloudDetail: lsNum(LS.cloudDetail, 5),
+  reduceCameraMotion: lsBool(LS.reduceCameraMotion, false),
   gamepadEnabled: lsBool(LS.gamepadEnabled, true),
   gamepadLookSensitivity: lsNum(LS.gamepadLookSensitivity, 2.5),
   gamepadLookCurve: lsNum(LS.gamepadLookCurve, 1.6),

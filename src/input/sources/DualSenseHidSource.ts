@@ -158,6 +158,9 @@ export class DualSenseHidSource implements InputSource {
   }
 
   /** True while this source holds the device, and so owes the frame its sticks. */
+  public buttons() {
+    return this.padSnapshot?.buttons;
+  }
   public ownsDevice(): boolean {
     return this.activeDevice !== null;
   }

@@ -296,7 +296,7 @@ class AudioManager {
     return volumes;
   }
 
-  public setRoom(roomName: "gym" | "classroom") {
+  public setRoom(roomName: "gym" | "range") {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
@@ -857,14 +857,11 @@ class AudioManager {
     }
   }
 
-  /** Procedural range effects use the same spatial output, device and master volume as the rest of the game. */
-  public playWeaponSound(
+  private effectPanner(
+    ctx: AudioContext,
+    output: AudioNode,
     position: [number, number, number],
-    profile: "pistol" | "rifle" | "smg" | "explosion",
   ) {
-    if (!this.ctx || !this.analyserOut) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
     const panner = ctx.createPanner();
     panner.panningModel = "HRTF";
     panner.distanceModel = "inverse";
@@ -873,7 +870,45 @@ class AudioManager {
     panner.positionX.value = position[0];
     panner.positionY.value = position[1];
     panner.positionZ.value = position[2];
-    panner.connect(this.analyserOut);
+    panner.connect(output);
+    setTimeout(() => panner.disconnect(), 700);
+    return panner;
+  }
+
+  public playCeramicSound(position: [number, number, number]) {
+    if (!this.ctx || !this.analyserOut) return;
+    const ctx = this.ctx,
+      now = ctx.currentTime;
+    const panner = this.effectPanner(ctx, this.analyserOut, position);
+    this._bounceSynth_noise(ctx, now, 3700, 1.2, 0.068, 0.19, panner);
+    for (const [delay, freq] of [
+      [0, 2450],
+      [0.026, 1710],
+      [0.081, 3080],
+      [0.119, 2330],
+    ]) {
+      this._bounceSynth_osc(
+        ctx,
+        now + delay,
+        "sine",
+        freq,
+        freq * 0.96,
+        0.046,
+        0.18,
+        0.067,
+        panner,
+      );
+    }
+  }
+
+  public playWeaponSound(
+    position: [number, number, number],
+    profile: "pistol" | "rifle" | "smg" | "explosion",
+  ) {
+    if (!this.ctx || !this.analyserOut) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const panner = this.effectPanner(ctx, this.analyserOut, position);
     const explosion = profile === "explosion";
     this._bounceSynth_osc(
       ctx,
@@ -895,7 +930,6 @@ class AudioManager {
       0.08,
       panner,
     );
-    setTimeout(() => panner.disconnect(), 700);
   }
 
   /** Oscillator with pitch-sweep envelope: startFreq → endFreq, then exponential volume decay */

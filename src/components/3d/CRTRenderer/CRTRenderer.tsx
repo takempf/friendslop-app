@@ -1,6 +1,5 @@
 import { useThree, useFrame } from "@react-three/fiber";
 import { gameConfig, subscribeToConfig } from "@/config";
-import { CRT_TARGET_HEIGHT } from "@/constants/render";
 import { useEffect, useRef } from "react";
 import {
   WebGLRenderTarget,
@@ -15,9 +14,7 @@ import {
 
 import { ditherVert, fragDither } from "@/components/3d/Dither/ditherShader";
 
-const TARGET_HEIGHT = CRT_TARGET_HEIGHT;
-
-// PASS 2: Color, Distortions, Scanlines, Phosphor Masks at NATIVE res
+// Color, distortion, scanlines and phosphor masks at the output resolution.
 const fragCRT = /* glsl */ `
   #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
@@ -167,7 +164,20 @@ const fragCRT = /* glsl */ `
   }
 `;
 
-export function CRTRenderer({ scanlines }: { scanlines: number }) {
+function sceneWidth(canvas: HTMLCanvasElement, height: number) {
+  return Math.max(
+    1,
+    Math.round((height * canvas.width) / Math.max(1, canvas.height)),
+  );
+}
+
+export function CRTRenderer({
+  scanlines,
+  sceneHeight,
+}: {
+  scanlines: number;
+  sceneHeight: number;
+}) {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera);
@@ -183,15 +193,15 @@ export function CRTRenderer({ scanlines }: { scanlines: number }) {
   } | null>(null);
 
   if (crtRef.current == null) {
-    const w0 = Math.round(TARGET_HEIGHT * (16 / 9));
+    const w0 = sceneWidth(gl.domElement, sceneHeight);
 
     const matDither = new ShaderMaterial({
       vertexShader: ditherVert,
       fragmentShader: fragDither,
       uniforms: {
         tDiffuse: { value: null },
-        texelSize: { value: [1 / w0, 1 / TARGET_HEIGHT] },
-        resolution: { value: [w0, TARGET_HEIGHT] },
+        texelSize: { value: [1 / w0, 1 / sceneHeight] },
+        resolution: { value: [w0, sceneHeight] },
         ditherEnabled: { value: gameConfig.ditherEnabled ? 1.0 : 0.0 },
         toLinear: { value: gameConfig.crtEnabled ? 1.0 : 0.0 },
       },
@@ -205,8 +215,8 @@ export function CRTRenderer({ scanlines }: { scanlines: number }) {
       uniforms: {
         maskType: { value: gameConfig.crtMaskStyle === "slot" ? 1.0 : 0.0 },
         tDiffuse: { value: null },
-        texelSize: { value: [1 / w0, 1 / TARGET_HEIGHT] },
-        resolution: { value: [w0, TARGET_HEIGHT] },
+        texelSize: { value: [1 / w0, 1 / sceneHeight] },
+        resolution: { value: [w0, sceneHeight] },
         cellHeight: { value: 6.0 },
         subpixelWidth: { value: 2.0 },
         scanlineIntensity: { value: gameConfig.crtScanlines },
@@ -223,14 +233,14 @@ export function CRTRenderer({ scanlines }: { scanlines: number }) {
       depthWrite: false,
     });
 
-    const gameTarget = new WebGLRenderTarget(w0, TARGET_HEIGHT, {
+    const gameTarget = new WebGLRenderTarget(w0, sceneHeight, {
       minFilter: LinearFilter,
       magFilter: LinearFilter,
       generateMipmaps: false,
       depthBuffer: true,
     });
 
-    const postTarget = new WebGLRenderTarget(w0, TARGET_HEIGHT, {
+    const postTarget = new WebGLRenderTarget(w0, sceneHeight, {
       minFilter: LinearFilter,
       magFilter: LinearFilter,
       generateMipmaps: false,
@@ -352,24 +362,24 @@ export function CRTRenderer({ scanlines }: { scanlines: number }) {
     }
 
     // Rebuild render targets if aspect ratio or smoothing filter changes
-    const aspect = gl.domElement.width / gl.domElement.height;
-    const w = Math.round(TARGET_HEIGHT * aspect);
+    const w = sceneWidth(gl.domElement, sceneHeight);
     const filter = gameConfig.crtSmoothing ? LinearFilter : NearestFilter;
 
     if (
       crtRef.current!.gameTarget.width !== w ||
+      crtRef.current!.gameTarget.height !== sceneHeight ||
       crtRef.current!.gameTarget.texture.magFilter !== filter
     ) {
       crtRef.current!.gameTarget.dispose();
       crtRef.current!.postTarget.dispose();
 
-      const newGameTarget = new WebGLRenderTarget(w, TARGET_HEIGHT, {
+      const newGameTarget = new WebGLRenderTarget(w, sceneHeight, {
         minFilter: filter,
         magFilter: filter,
         generateMipmaps: false,
         depthBuffer: true,
       });
-      const newPostTarget = new WebGLRenderTarget(w, TARGET_HEIGHT, {
+      const newPostTarget = new WebGLRenderTarget(w, sceneHeight, {
         minFilter: filter,
         magFilter: filter,
         generateMipmaps: false,
@@ -379,28 +389,28 @@ export function CRTRenderer({ scanlines }: { scanlines: number }) {
       crtRef.current!.gameTarget = newGameTarget;
       crtRef.current!.postTarget = newPostTarget;
 
-      matDither.uniforms.texelSize.value = [1 / w, 1 / TARGET_HEIGHT];
-      matDither.uniforms.resolution.value = [w, TARGET_HEIGHT];
+      matDither.uniforms.texelSize.value = [1 / w, 1 / sceneHeight];
+      matDither.uniforms.resolution.value = [w, sceneHeight];
       matDither.uniforms.tDiffuse.value = newGameTarget.texture;
 
-      matCRT.uniforms.texelSize.value = [1 / w, 1 / TARGET_HEIGHT];
-      matCRT.uniforms.resolution.value = [w, TARGET_HEIGHT];
+      matCRT.uniforms.texelSize.value = [1 / w, 1 / sceneHeight];
+      matCRT.uniforms.resolution.value = [w, sceneHeight];
       matCRT.uniforms.tDiffuse.value = newPostTarget.texture;
     }
 
     const { gameTarget, postTarget } = crtRef.current!;
 
-    // PASS 1 — render game scene at 640p
+    // PASS 1 — render at the selected scene resolution
     gl.setRenderTarget(gameTarget);
     gl.render(scene, camera);
 
     if (gameConfig.crtEnabled) {
-      // PASS 2 — Dither/AA at 640p into postTarget (linear light output)
+      // PASS 2 — Dither/AA into postTarget (linear light output)
       quad.material = matDither;
       gl.setRenderTarget(postTarget);
       gl.render(crtScene, crtCamera);
 
-      // PASS 3 — CRT Effects at Native Resolution into canvas (sRGB output)
+      // PASS 3 — CRT effects at the output resolution (sRGB)
       quad.material = matCRT;
       matCRT.uniforms.time.value = timeRef.current;
 
@@ -408,7 +418,7 @@ export function CRTRenderer({ scanlines }: { scanlines: number }) {
       gl.render(crtScene, crtCamera);
     } else {
       // CRT disabled, but Dither is enabled
-      // PASS 2 — Dither directly to canvas at 640p (sRGB output)
+      // PASS 2 — Dither directly to canvas (sRGB output)
       quad.material = matDither;
       gl.setRenderTarget(null);
       gl.render(crtScene, crtCamera);

@@ -1,13 +1,12 @@
-import { useState, useCallback, useEffect, type JSX } from "react";
-import { Dialog } from "@base-ui/react/dialog";
+import { useState, useCallback, type JSX } from "react";
+import { Button, Dialog, Tabs } from "tk-design-system";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { audioManager } from "@/audio/AudioManager";
-import { Tabs, TabPanel } from "@/components/ui/Tabs/Tabs";
-import { AudioTab } from "@/components/Sidebar/components/AudioTab/AudioTab";
-import { ControlsTab } from "@/components/Sidebar/components/ControlsTab/ControlsTab";
-import { PlayersTab } from "@/components/Sidebar/components/PlayersTab/PlayersTab";
-import { DebugTab } from "@/components/Sidebar/components/DebugTab/DebugTab";
-import { GraphicsTab } from "@/components/Sidebar/components/GraphicsTab/GraphicsTab";
+import { AudioTab } from "./tabs/AudioTab";
+import { ControlsTab } from "./tabs/ControlsTab";
+import { PlayersTab } from "./tabs/PlayersTab";
+import { DebugTab } from "./tabs/DebugTab";
+import { GraphicsTab } from "./tabs/GraphicsTab";
 import css from "./GameMenu.module.css";
 
 const isLocalhost =
@@ -20,17 +19,21 @@ const LS_MASTER_MUTED = "friendslop_masterMuted";
 const LS_MIC_MUTED = "friendslop_micMuted";
 
 const TABS = [
-  { value: "audio", label: "01 // Audio" },
-  { value: "controls", label: "02 // Controls" },
-  { value: "players", label: "03 // Players" },
-  { value: "graphics", label: "04 // Graphics" },
-  ...(isLocalhost ? [{ value: "debug", label: "05 // Debug" }] : []),
+  { value: "audio", label: "Audio" },
+  { value: "controls", label: "Controls" },
+  { value: "players", label: "Players" },
+  { value: "graphics", label: "Graphics" },
+  ...(isLocalhost ? [{ value: "debug", label: "Debug" }] : []),
 ];
 
 export function GameMenu({
+  lost = false,
+  loading = false,
   open,
   onOpenChange,
 }: {
+  lost?: boolean;
+  loading?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }): JSX.Element {
@@ -38,22 +41,6 @@ export function GameMenu({
     useGameSync();
 
   const [activeTab, setActiveTab] = useState("audio");
-
-  // ── ESC handling ─────────────────────────────────────────────
-  // Capture phase fires before Base UI's listener, so we can suppress
-  // its built-in ESC-to-close when open.
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") {
-        e.stopImmediatePropagation(); // prevent Base UI from closing
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return (): void => {
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-    };
-  }, [open]);
 
   // ── Audio state (persisted) ───────────────────────────────────
   const [masterVolume, setMasterVolume] = useState(() => {
@@ -77,22 +64,16 @@ export function GameMenu({
     audioManager.setMasterVolume(value);
   }, []);
 
-  const handleMasterMuted = useCallback((): void => {
-    setMasterMuted((prev) => {
-      const next = !prev;
-      localStorage.setItem(LS_MASTER_MUTED, String(next));
-      audioManager.setMasterMuted(next);
-      return next;
-    });
+  const handleMasterMuted = useCallback((muted: boolean): void => {
+    setMasterMuted(muted);
+    localStorage.setItem(LS_MASTER_MUTED, String(muted));
+    audioManager.setMasterMuted(muted);
   }, []);
 
-  const handleMicMuted = useCallback((): void => {
-    setMicMuted((prev) => {
-      const next = !prev;
-      localStorage.setItem(LS_MIC_MUTED, String(next));
-      audioManager.setMicMuted(next);
-      return next;
-    });
+  const handleMicMuted = useCallback((muted: boolean): void => {
+    setMicMuted(muted);
+    localStorage.setItem(LS_MIC_MUTED, String(muted));
+    audioManager.setMicMuted(muted);
   }, []);
 
   const handlePeerVolume = useCallback((id: number, value: number): void => {
@@ -100,75 +81,104 @@ export function GameMenu({
     audioManager.setPeerVolume(id, value);
   }, []);
 
-  const handlePeerMuted = useCallback((id: number): void => {
-    setPeerMuted((prev) => {
-      const next = !prev[id];
-      audioManager.setPeerMuted(id, next);
-      return { ...prev, [id]: next };
-    });
+  const handlePeerMuted = useCallback((id: number, muted: boolean): void => {
+    setPeerMuted((prev) => ({ ...prev, [id]: muted }));
+    audioManager.setPeerMuted(id, muted);
   }, []);
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className={css.backdrop} />
-        <Dialog.Popup className={css.popup}>
-          <div className={css.header}>
-            <Dialog.Title className={css.title}>
-              // SYSTEM CONFIGURATION
-            </Dialog.Title>
-            <Dialog.Close className={css.closeBtn} aria-label="Close">
-              ✕
-            </Dialog.Close>
-          </div>
-
-          <Tabs
-            tabs={TABS}
-            value={activeTab}
-            onValueChange={setActiveTab}
-            className={css.tabsRoot}
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next, details) => {
+        // Escape releases pointer lock. Only resume from an explicit user gesture.
+        if (
+          (!next &&
+            (loading || document.querySelector("[data-binding-capture]"))) ||
+          details.reason === "escape-key"
+        ) {
+          details.cancel();
+          return;
+        }
+        onOpenChange(next);
+      }}
+    >
+      <Dialog.Popup size="sm" className={css.popup}>
+        <div className={css.header}>
+          <Dialog.Title className={css.title}>Game menu</Dialog.Title>
+          {lost && (
+            <>
+              <p role="alert">Graphics interrupted. Waiting for restoration.</p>
+              <Button onClick={() => window.location.reload()}>Reload</Button>
+            </>
+          )}
+          <Dialog.Close
+            disabled={loading}
+            render={<Button variant="primary" />}
           >
-            <TabPanel value="audio">
-              <AudioTab
-                audioBlocked={audioBlocked}
-                masterVolume={masterVolume}
-                masterMuted={masterMuted}
-                micMuted={micMuted}
-                onMasterVolume={handleMasterVolume}
-                onMasterMuted={handleMasterMuted}
-                onMicMuted={handleMicMuted}
-              />
-            </TabPanel>
+            {loading ? "Loading…" : "Play"}
+          </Dialog.Close>
+        </div>
 
-            <TabPanel value="controls">
-              <ControlsTab />
-            </TabPanel>
+        <Tabs.Root
+          value={activeTab}
+          onValueChange={(value) => {
+            if (typeof value === "string") setActiveTab(value);
+          }}
+          className={css.tabsRoot}
+        >
+          <Tabs.List
+            className={css.tabList}
+            aria-label="Game settings"
+            onWheel={(event) => {
+              if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
+            }}
+          >
+            {TABS.map(({ value, label }) => (
+              <Tabs.Tab key={value} value={value}>
+                {label}
+              </Tabs.Tab>
+            ))}
+          </Tabs.List>
+          <Tabs.Panel value="audio">
+            <AudioTab
+              audioBlocked={audioBlocked}
+              masterVolume={masterVolume}
+              masterMuted={masterMuted}
+              micMuted={micMuted}
+              onMasterVolume={handleMasterVolume}
+              onMasterMuted={handleMasterMuted}
+              onMicMuted={handleMicMuted}
+            />
+          </Tabs.Panel>
 
-            <TabPanel value="players">
-              <PlayersTab
-                myName={myName}
-                myColorIndex={myColorIndex}
-                myEmojiIndex={myEmojiIndex}
-                connectedPeers={connectedPeers}
-                peerVolumes={peerVolumes}
-                peerMuted={peerMuted}
-                onPeerVolume={handlePeerVolume}
-                onPeerMuted={handlePeerMuted}
-              />
-            </TabPanel>
+          <Tabs.Panel value="controls">
+            <ControlsTab />
+          </Tabs.Panel>
 
-            <TabPanel value="graphics">
-              <GraphicsTab />
-            </TabPanel>
+          <Tabs.Panel value="players">
+            <PlayersTab
+              myName={myName}
+              myColorIndex={myColorIndex}
+              myEmojiIndex={myEmojiIndex}
+              connectedPeers={connectedPeers}
+              peerVolumes={peerVolumes}
+              peerMuted={peerMuted}
+              onPeerVolume={handlePeerVolume}
+              onPeerMuted={handlePeerMuted}
+            />
+          </Tabs.Panel>
 
-            {isLocalhost && (
-              <TabPanel value="debug">
-                <DebugTab />
-              </TabPanel>
-            )}
-          </Tabs>
-        </Dialog.Popup>
-      </Dialog.Portal>
+          <Tabs.Panel value="graphics">
+            <GraphicsTab />
+          </Tabs.Panel>
+
+          {isLocalhost && (
+            <Tabs.Panel value="debug">
+              <DebugTab />
+            </Tabs.Panel>
+          )}
+        </Tabs.Root>
+      </Dialog.Popup>
     </Dialog.Root>
   );
 }

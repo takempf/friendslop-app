@@ -1,0 +1,570 @@
+// @vitest-environment happy-dom
+import { useEffect } from "react";
+import { useFrame } from "@react-three/fiber";
+import {
+  BallCollider,
+  RigidBody,
+  useAfterPhysicsStep,
+} from "@react-three/rapier";
+import { expect, it, onTestFinished, vi } from "vitest";
+import * as Y from "yjs";
+import { Vector3 } from "three";
+import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
+import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
+import { RANGE_SCOPE, accuracy, type Trial, type Tier } from "./trials";
+import { RangeSession, SHOT_SCOPE } from "./RangeSession";
+import { WEAPONS, type WeaponId } from "./weapons";
+import { TouchSource } from "@/input/sources/TouchSource";
+import { GamepadSource } from "@/input/sources/GamepadSource";
+import { InputManager } from "@/input/InputManager";
+import { KeyboardMouseSource } from "@/input/sources/KeyboardMouseSource";
+import { SharedWorld } from "@/sync/SharedWorld";
+import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
+import { EquipmentSync } from "@/gameplay/EquipmentSync";
+import { INPUT_PRIORITY } from "@/gameplay/frameOrder";
+import { GUNS } from "@/gameplay/equipment";
+import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
+
+let input: InputManager;
+let world: SharedWorld;
+vi.mock("@/input/useInput", () => ({ useInput: () => input }));
+vi.mock("@/audio/AudioManager", () => ({
+  audioManager: { updateListener: vi.fn(), setRoom: vi.fn() },
+}));
+vi.mock("@/sync/GameSyncProvider", () => ({
+  useGameSync: () => ({
+    myId: 1,
+    sync: { world, updateMyPresence: vi.fn() },
+    getPlayers: () => new Map([[2, {}]]),
+    remoteEntityStates: { current: new Map() },
+    queuePresenceUpdate: vi.fn(),
+  }),
+}));
+
+type Key = readonly [ms: number, code: string, down: boolean];
+const tap = (ms: number, code: string): Key[] => [
+  [ms, code, true],
+  [ms + 1, code, false],
+];
+const burst: Key[] = [
+  [18, "KeyQ", true],
+  [1018, "KeyQ", false],
+  ...tap(1055, "KeyR"),
+];
+const epochMs = 1_800_000_000_000;
+const rates = [30, 60, 120, 144, 240];
+
+async function replay(
+  weapon: WeaponId,
+  keys: Key[],
+  fps: number,
+  stalls: boolean,
+  trial?: {
+    startMs: number;
+    device?: string;
+    tier?: Tier;
+    minePosition?: Vector3;
+    secondTarget?: number;
+    afterStep?: (tick: number, range: RangeSession, doc: Y.Doc) => void;
+  },
+) {
+  const mount = await createPhysicsScene();
+  const owner = new Y.Doc(),
+    peer = new Y.Doc();
+  const replica = new SharedWorld(peer);
+  world = new SharedWorld(owner, (scope, cue) => replica.receive(scope, cue));
+  const effects: string[] = [];
+  const effectTimes: number[] = [];
+  replica.listen(SHOT_SCOPE, (effect) => {
+    if (effect && effect.id !== effects.at(-1)) {
+      effects.push(String(effect.id));
+      effectTimes.push(Number(effect.time));
+    }
+  });
+  owner.on("update", (update: Uint8Array) => Y.applyUpdate(peer, update));
+  onTestFinished(() => {
+    owner.destroy();
+    peer.destroy();
+  });
+  const touch = new TouchSource();
+  const pressed = new Set<number>();
+  const pad = new GamepadSource({
+    getGamepads: () => [
+      {
+        id: "pad",
+        mapping: "standard",
+        connected: true,
+        axes: [],
+        buttons: Array.from({ length: 16 }, (_, i) => ({
+          pressed: pressed.has(i),
+          value: 0,
+        })),
+      } as unknown as Gamepad,
+    ],
+  });
+  const device = trial?.device;
+  if (device === "mouse") {
+    Object.defineProperty(document, "pointerLockElement", {
+      configurable: true,
+      value: document.body,
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(document, "pointerLockElement");
+    });
+  }
+  input = new InputManager([
+    device === "touch"
+      ? touch
+      : device === "gamepad"
+        ? pad
+        : new KeyboardMouseSource(),
+  ]);
+  onTestFinished(input.connect());
+  const { id } = GUNS.find((g) => g.variant === weapon)!;
+  let tick = 0,
+    lastAmmo = WEAPONS[weapon].magazine;
+  const launches: number[] = [];
+  const detonations: number[] = [];
+  let finishedAt: number | undefined;
+  const melee: number[] = [];
+  const shots: number[] = [],
+    reloads: number[] = [];
+  function Scene() {
+    const range = useRangeSession();
+    useEffect(() => {
+      range.attach(world, 1, "Player");
+      range.setConnected([1, 2]);
+      const shoot = range.shoot.bind(range);
+      const ray = vi.spyOn(range, "shoot").mockImplementation((...args) => {
+        if (args[2] === 1.8) melee.push(tick + 1);
+        return shoot(...args);
+      });
+      return () => {
+        ray.mockRestore();
+      };
+    }, [range]);
+    const {
+      registerBody,
+      bodyRefs,
+      heldEntityRef,
+      grabCandidateRef,
+      entityGameData,
+    } = useEquipment();
+    useFrame(({ clock }, delta) => {
+      input.update(delta, clock.elapsedTime * 1000);
+      grabCandidateRef.current = id;
+    }, INPUT_PRIORITY);
+    useAfterPhysicsStep((physics) => {
+      tick++;
+      if (trial && tick === 1) {
+        // Settle the shooter in the bay after pickup. Aim west at target 0.
+        const bay = new Vector3(-8, 0.97, -22);
+        physics.forEachRigidBody((body) => {
+          if (!body.isDynamic()) return;
+          body.setTranslation(bay, true);
+          body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+          body.setGravityScale(0, true);
+        });
+        range.start(
+          weapon,
+          trial.tier ?? "bronze",
+          (epochMs + trial.startMs) / 1000 - 3,
+          bay,
+        );
+      }
+      if (trial && range.mine?.status !== "active") finishedAt ??= tick;
+      trial?.afterStep?.(tick, range, owner);
+      if (trial?.secondTarget !== undefined && range.mine?.destroyed === 1)
+        camera.lookAt(range.target(trial.secondTarget, range.stepTime).point);
+      const data = entityGameData.current.get(id);
+      const ammo = data?.ammo;
+      if (data?.mine && lastAmmo > 0) {
+        launches.push(tick);
+        expect(heldEntityRef.current).toBe(-1);
+        const body = bodyRefs.current[id]!;
+        expect(body.isDynamic()).toBe(true);
+        if (trial?.minePosition) {
+          // Keep the mine still so only the moving target can trigger it.
+          body.setGravityScale(0, true);
+          body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+          body.setTranslation(trial.minePosition, true);
+        }
+      }
+      if (launches.length && !data?.mine && !detonations.length)
+        detonations.push(tick);
+      if (typeof ammo !== "number") return;
+      if (!data?.mine && ammo < lastAmmo) shots.push(tick);
+      if (ammo > lastAmmo) reloads.push(tick);
+      lastAmmo = ammo;
+    });
+    return (
+      <>
+        <FirstPersonPlayer spawn={{ position: [0, 3, 0], yaw: 0 }} active />
+        <RigidBody
+          type="kinematicPosition"
+          colliders={false}
+          ref={(body) => registerBody(id, body)}
+        >
+          <BallCollider args={[0.1]} />
+        </RigidBody>
+        <EquipmentSync />
+      </>
+    );
+  }
+  const { advance, camera } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider>
+        <Scene />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  const route = [...tap(2, "KeyE"), ...keys];
+  let ms = 0,
+    next = 0;
+  const origin = vi
+    .spyOn(performance, "timeOrigin", "get")
+    .mockReturnValue(epochMs);
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => ms);
+  const wall = vi
+    .spyOn(Date, "now")
+    .mockImplementation(() => epochMs + Math.round(ms));
+  onTestFinished(() => {
+    origin.mockRestore();
+    clock.mockRestore();
+    wall.mockRestore();
+  });
+  if (trial) camera.rotation.y = Math.PI / 2;
+  if (device === "gamepad") pressed.add(2);
+  advance(0);
+  for (let frame = 1; frame <= fps * 4; frame++) {
+    ms = (frame * 1000) / fps;
+    if (
+      stalls &&
+      ((ms > 120 && ms < 460) ||
+        (ms > 890 && ms < 1120) ||
+        (ms > 2400 && ms < 2630))
+    )
+      continue;
+    while (next < route.length && route[next][0] <= ms) {
+      const [time, code, down] = route[next++];
+      if (device === "gamepad") {
+        const button = code === "KeyE" ? 2 : 7;
+        if (down) pressed.add(button);
+        else pressed.delete(button);
+        continue;
+      }
+      if (device === "touch") {
+        if (down)
+          touch.begin(
+            14,
+            code === "KeyE" ? "interact" : "chargeThrow",
+            300,
+            290,
+            time,
+          );
+        else touch.end(14, time);
+        continue;
+      }
+      if (device === "mouse" && code === "KeyQ") {
+        const mouse = new MouseEvent(down ? "mousedown" : "mouseup", {
+          button: 0,
+        });
+        Object.defineProperty(mouse, "timeStamp", { value: time });
+        window.dispatchEvent(mouse);
+        continue;
+      }
+      const event = new KeyboardEvent(down ? "keydown" : "keyup", { code });
+      Object.defineProperty(event, "timeStamp", { value: time });
+      window.dispatchEvent(event);
+    }
+    camera.updateMatrixWorld();
+    advance(ms / 1000 + 1e-6);
+  }
+  expect(tick).toBe(240);
+  expect(new Set(effects).size).toBe(effects.length);
+  return {
+    shots,
+    reloads,
+    launches,
+    melee,
+    effects,
+    effectTimes,
+    remote: replica.getEntities().get(id),
+    result: replica.records<Trial>(RANGE_SCOPE).get(1),
+    finishedAt,
+    detonations,
+  };
+}
+
+it.each(
+  rates.flatMap((fps) => [false, true].map((stalls) => ({ fps, stalls }))),
+)(
+  "keeps the CMP150 burst and reload on the same ticks at $fps FPS with stalls $stalls",
+  async ({ fps, stalls }) => {
+    const result = await replay("cmp150", burst, fps, stalls);
+    expect(result.effects).toHaveLength(14);
+    expect(result.shots).toEqual([
+      2, 7, 11, 16, 20, 25, 29, 34, 38, 43, 47, 52, 56, 61,
+    ]);
+    expect(result.reloads).toEqual([151]);
+    result.effectTimes.forEach((time, i) => {
+      // The external clock is sampled to whole milliseconds.
+      expect(
+        Math.abs(time * 1000 - epochMs - (result.shots[i] * 1000) / 60),
+      ).toBeLessThan(1);
+    });
+    expect(result.remote?.gameData).toMatchObject({ ammo: 32, reserve: 242 });
+  },
+);
+
+it.each(["mouse", "touch", "gamepad"])(
+  "passes a bronze trial replicated to a peer using %s",
+  async (device) => {
+    const keys = [110, 380, 650, 920, 2600, 2870, 3140, 3410].flatMap(
+      (time): Key[] => [
+        [time, "KeyQ", true],
+        [time + 65, "KeyQ", false],
+      ],
+    );
+    const run = await replay("falcon9", keys, 60, false, {
+      startMs: -36200,
+      secondTarget: 3,
+      device,
+    });
+    expect(run.result).toMatchObject({
+      status: "passed",
+      score: 80,
+      shots: 8,
+      hits: 8,
+      destroyed: 2,
+    });
+    expect(run.effects).toHaveLength(8);
+  },
+);
+it("rejects a queued press from the countdown when a stall crosses the start", async () => {
+  const result = await replay(
+    "falcon9",
+    [...tap(190, "KeyQ"), ...tap(320, "KeyQ")],
+    60,
+    true,
+    { startMs: 300 },
+  );
+  expect(result.shots).toEqual([20]);
+  expect(result.effects).toHaveLength(1);
+});
+
+it("starts an automatic burst at the first eligible tick after the countdown", async () => {
+  const result = await replay(
+    "dragon",
+    [
+      [190, "KeyQ", true],
+      [580, "KeyQ", false],
+    ],
+    60,
+    true,
+    { startMs: 295 },
+  );
+  expect(result.shots).toEqual([18, 24, 30]);
+  expect(result.effects).toHaveLength(3);
+});
+
+it.each(rates)(
+  "credits tick 59 and closes the trial at tick 60 across a stall at %i FPS",
+  async (fps) => {
+    // The owner has one second left on a bronze trial. The display stalls
+    // between 890 and 1120 ms. Tick 59 is the last eligible firing tick.
+    const run = await replay("falcon9", tap(975, "KeyQ"), fps, true, {
+      startMs: -39000,
+    });
+    expect(run.shots).toEqual([59]);
+    expect(run.finishedAt).toBe(60);
+    expect(run.result).toMatchObject({
+      owner: 1,
+      status: "failed",
+      shots: 1,
+      hits: 1,
+      score: 10,
+    });
+    expect(accuracy(run.result!)).toBe(100);
+  },
+);
+
+it.each(rates)(
+  "restores a live trial for spectators and resets on restart at %i FPS",
+  async (fps) => {
+    const late = new Y.Doc();
+    onTestFinished(() => late.destroy());
+    const spectator = new RangeSession();
+    spectator.attach(new SharedWorld(late), 2, "Guest");
+    spectator.setConnected([1, 2]);
+    const run = await replay("falcon9", tap(975, "KeyQ"), fps, true, {
+      startMs: -39000,
+      afterStep(tick, range, doc) {
+        if (tick === 59) {
+          Y.applyUpdate(late, Y.encodeStateAsUpdate(doc));
+          const eye = new Vector3(-8, 1.8, -22);
+          spectator.update(range.stepTime, eye, undefined);
+          spectator.shoot(
+            eye,
+            new Vector3(-1, 0, 0),
+            100,
+            range.stepTime,
+            "falcon9",
+          );
+          expect(spectator.winner).toMatchObject({
+            owner: 1,
+            score: 10,
+            shots: 1,
+          });
+          expect(spectator.mine).toBeUndefined();
+        }
+        if (tick === 60) range.start("falcon9", "silver");
+      },
+    });
+    expect(run.finishedAt).toBe(60);
+    expect(run.result).toMatchObject({
+      tier: "silver",
+      status: "active",
+      score: 0,
+      shots: 0,
+      hits: 0,
+    });
+    expect(run.remote?.gameData?.ammo).toBe(WEAPONS.falcon9.magazine);
+  },
+);
+
+it.each(rates)("excludes the shot exactly at expiry at %i FPS", async (fps) => {
+  const run = await replay("falcon9", tap(990, "KeyQ"), fps, true, {
+    startMs: -39000,
+  });
+  expect(run.shots).toEqual([60]);
+  expect(run.finishedAt).toBe(60);
+  expect(run.result).toMatchObject({
+    status: "failed",
+    shots: 0,
+    hits: 0,
+    score: 0,
+  });
+});
+
+it.each(rates)(
+  "detects a silver target passing through the mine radius between renders at %i FPS",
+  async (fps) => {
+    const run = await replay(
+      "dragon",
+      [...tap(18, "KeyB"), ...tap(21, "KeyQ")],
+      fps,
+      true,
+      {
+        startMs: -309,
+        tier: "silver",
+        minePosition: new Vector3(-16 + Math.sqrt(8) - 0.001, 1.8, -20.2),
+      },
+    );
+    expect(run.launches).toEqual([2]);
+    expect(run.detonations).toEqual([56]);
+    expect(run.effects).toHaveLength(1);
+    expect(run.result).toMatchObject({
+      status: "active",
+      shots: 1,
+      hits: 1,
+      destroyed: 1,
+      score: 10,
+      pendingMines: [],
+    });
+    expect(run.remote?.gameData).toEqual({ ammo: 0, reserve: 240 });
+  },
+);
+
+it.each(rates)(
+  "keeps Falcon taps, cooldown, reload and repick ordered through stalls at %i FPS",
+  async (fps) => {
+    const result = await replay(
+      "falcon9",
+      [
+        [18, "KeyQ", true],
+        [200, "KeyQ", false],
+        ...tap(210, "KeyQ"),
+        ...tap(250, "KeyQ"),
+        ...tap(400, "KeyQ"),
+        ...tap(460, "KeyR"),
+        ...tap(510, "KeyQ"),
+        ...tap(520, "KeyR"),
+        ...tap(1651, "KeyQ"),
+        ...tap(1901, "KeyE"),
+        ...tap(2101, "KeyE"),
+      ],
+      fps,
+      true,
+    );
+    expect(result.shots).toEqual([2, 13, 24, 100]);
+    expect(result.reloads).toEqual([97]);
+    expect(result.effects).toHaveLength(4);
+    expect(result.remote).toMatchObject({
+      held: true,
+      ownerVersion: 2,
+      gameData: { ammo: 7, reserve: 77 },
+    });
+  },
+);
+
+it.each(rates)(
+  "applies the Falcon melee cooldown for 36 ticks without spending ammunition at %i FPS",
+  async (fps) => {
+    const result = await replay(
+      "falcon9",
+      [
+        ...tap(18, "KeyB"),
+        ...tap(21, "KeyQ"),
+        ...tap(616, "KeyQ"),
+        ...tap(628, "KeyQ"),
+        ...tap(1100, "KeyB"),
+        ...tap(1260, "KeyQ"),
+      ],
+      fps,
+      true,
+    );
+    expect(result.melee).toEqual([2, 38]);
+    expect(result.shots).toEqual([76]);
+    expect(result.remote?.gameData).toMatchObject({
+      ammo: 7,
+      reserve: 80,
+      secondary: false,
+    });
+  },
+);
+
+it.each(rates)(
+  "launches one Dragon mine on the selected tick at %i FPS",
+  async (fps) => {
+    const result = await replay(
+      "dragon",
+      [
+        ...tap(18, "KeyQ"),
+        ...tap(190, "KeyB"),
+        ...tap(192, "KeyQ"),
+        ...tap(225, "KeyQ"),
+      ],
+      fps,
+      true,
+    );
+    expect(result.shots).toEqual([2]);
+    expect(result.launches).toEqual([12]);
+    expect(result.effects).toHaveLength(1);
+    expect(result.remote).toMatchObject({
+      held: false,
+      ownerVersion: 1,
+      gameData: {
+        ammo: 0,
+        reserve: 240,
+        mine: true,
+        mineId: expect.any(String),
+        armedAt: expect.any(Number),
+        expires: expect.any(Number),
+      },
+    });
+    const data = result.remote!.gameData!;
+    expect(Number(data.armedAt)).toBeGreaterThan(1_800_000_000);
+    expect(Number(data.expires) - Number(data.armedAt)).toBeCloseTo(7.2, 5);
+  },
+);

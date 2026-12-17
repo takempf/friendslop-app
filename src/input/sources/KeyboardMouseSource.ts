@@ -3,6 +3,7 @@ import { BUTTON_ACTIONS, type InputFrame } from "../actions";
 import { DEFAULT_KEYBOARD_BINDINGS, type KeyBindings } from "../bindings";
 import { isTextInputActive, subscribeToTextInput } from "../textInputMode";
 
+import { getSettings } from "../preferences";
 const MAX_DELTA_THRESHOLD = 300;
 const DEFAULT_MOUSE_SENSITIVITY = 0.002;
 
@@ -18,6 +19,8 @@ export class KeyboardMouseSource implements InputSource {
   private readonly mouseSensitivity: number;
   private readonly heldKeys = new Set<string>();
 
+  private moveX = 0;
+  private moveY = 0;
   private mouseDeltaX = 0;
   private mouseDeltaY = 0;
   private isFirstMoveAfterLock = true;
@@ -37,10 +40,22 @@ export class KeyboardMouseSource implements InputSource {
   }
 
   public connect(events?: InputEvents): () => void {
+    const held = (codes: string[]) =>
+      codes.some((key) => this.heldKeys.has(key));
     const change = (code: string, down: boolean, time: number): void => {
       if (this.heldKeys.has(code) === down) return;
       if (down) this.heldKeys.add(code);
       else this.heldKeys.delete(code);
+      const x =
+        Number(held(this.bindings.right)) - Number(held(this.bindings.left));
+      const y =
+        Number(held(this.bindings.backward)) -
+        Number(held(this.bindings.forward));
+      if (x !== this.moveX || y !== this.moveY) {
+        this.moveX = x;
+        this.moveY = y;
+        events?.move?.(x, y, time);
+      }
       for (const action of BUTTON_ACTIONS) {
         const codes = this.bindings.buttons[action];
         if (!codes.includes(code)) continue;
@@ -66,12 +81,8 @@ export class KeyboardMouseSource implements InputSource {
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (isTextInputActive()) return;
-      if (
-        events &&
-        !events.isGameplayActive() &&
-        !this.bindings.buttons.menu.includes(event.code)
-      )
-        return;
+      // While a dialog is open Escape belongs to the dialog or its nested popup.
+      if (events && !events.isGameplayActive()) return;
       if (isBoundKey(event.code)) {
         if (!event.repeat) change(event.code, true, event.timeStamp);
         // Prevent default for gameplay keys like Space or Arrow keys
@@ -162,23 +173,8 @@ export class KeyboardMouseSource implements InputSource {
   public sample(frame: InputFrame): void {
     if (isTextInputActive()) return;
 
-    let moveX = 0;
-    let moveY = 0;
-
-    const hasForward = this.bindings.forward.some((k) => this.heldKeys.has(k));
-    const hasBackward = this.bindings.backward.some((k) =>
-      this.heldKeys.has(k),
-    );
-    const hasLeft = this.bindings.left.some((k) => this.heldKeys.has(k));
-    const hasRight = this.bindings.right.some((k) => this.heldKeys.has(k));
-
-    if (hasForward) moveY -= 1;
-    if (hasBackward) moveY += 1;
-    if (hasLeft) moveX -= 1;
-    if (hasRight) moveX += 1;
-
-    frame.moveX += moveX;
-    frame.moveY += moveY;
+    frame.moveX += this.moveX;
+    frame.moveY += this.moveY;
 
     for (const action of BUTTON_ACTIONS) {
       if (this.bindings.buttons[action].some((k) => this.heldKeys.has(k))) {
@@ -191,8 +187,10 @@ export class KeyboardMouseSource implements InputSource {
       document.pointerLockElement &&
       (this.mouseDeltaX !== 0 || this.mouseDeltaY !== 0)
     ) {
-      frame.lookYaw -= this.mouseDeltaX * this.mouseSensitivity;
-      frame.lookPitch -= this.mouseDeltaY * this.mouseSensitivity;
+      const { mouse, invert } = getSettings();
+      frame.lookYaw -= this.mouseDeltaX * this.mouseSensitivity * mouse;
+      frame.lookPitch -=
+        this.mouseDeltaY * this.mouseSensitivity * mouse * (invert ? -1 : 1);
       this.mouseDeltaX = 0;
       this.mouseDeltaY = 0;
     }
@@ -200,6 +198,7 @@ export class KeyboardMouseSource implements InputSource {
 
   public reset(): void {
     this.heldKeys.clear();
+    this.moveX = this.moveY = 0;
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
     this.isFirstMoveAfterLock = true;

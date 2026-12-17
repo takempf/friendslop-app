@@ -37,16 +37,35 @@ describe("range targets and scoring", () => {
     const done = finishTrial(t);
     expect(recordShot(done, [], 4)).toBe(done);
   });
-  it("counts misses in accuracy and destroys then respawns a target", () => {
+  it("counts misses and keeps a destroyed target down for the entire trial", () => {
     let t = createTrial(1, "A", "falcon9", "bronze", 0);
     for (let i = 0; i < 4; i++)
       t = recordShot(t, [hitTarget(origin, direction, targetAt(0, t, 4))!], 4);
     expect(t.destroyed).toBe(1);
     expect(t.score).toBe(40);
     expect(targetAt(0, t, 4.1).visible).toBe(false);
-    expect(targetAt(0, t, 5.6).visible).toBe(true);
+    expect(targetAt(0, t, t.end - 0.01).visible).toBe(false);
+    expect(targetAt(0, undefined, t.end).visible).toBe(true);
     t = recordShot(t, [], 5);
     expect(accuracy(t)).toBe(80);
+  });
+  it("credits each target once and ignores hits on a downed target", () => {
+    const trial = createTrial(1, "A", "falcon9", "bronze", 0);
+    const hit = hitTarget(origin, direction, targetAt(0, trial, 4))!;
+    const first = recordShot(trial, [hit, hit], 4);
+    expect(first).toMatchObject({
+      shots: 1,
+      hits: 1,
+      score: 10,
+      damage: [1, 0, 0, 0, 0, 0],
+    });
+    const down = { ...first, damage: [4, 0, 0, 0, 0, 0] };
+    expect(recordShot(down, [hit], 5)).toMatchObject({
+      shots: 2,
+      hits: 1,
+      score: 10,
+      damage: down.damage,
+    });
   });
   it("requires score AND accuracy AND destruction goals", () => {
     const t = {

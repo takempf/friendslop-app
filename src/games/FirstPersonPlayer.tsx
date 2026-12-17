@@ -1,14 +1,44 @@
+import { atriumSpawn } from "@/level/layout";
+import { useGameSync } from "@/sync/GameSyncProvider";
+import { useMemo, useState } from "react";
+import { useRangeSession } from "./firingRange/FiringRangeProvider";
+import { gunRules } from "./firingRange/projectiles";
+import { SimulationBridge } from "@/engine/SimulationBridge";
+import { basketballRules } from "./basketball/scoring";
+import { useRangeRules } from "./firingRange/useRangeRules";
 import { useGunBehavior } from "./firingRange/useGunBehavior";
-import { PlayerController } from "@/components/3d/PlayerController/PlayerController";
+import {
+  PlayerController,
+  type Spawn,
+} from "@/components/3d/PlayerController/PlayerController";
 import { useBasketballBehavior } from "./basketball/useBasketballBehavior";
-import { useDiscBehavior } from "./discGolf/useDiscBehavior";
 
 /** Game-specific composition; the shared player knows no sport rules. */
-export function FirstPersonPlayer({ active }: { active: boolean }) {
+export function FirstPersonPlayer({
+  active,
+  spawn,
+}: {
+  active: boolean;
+  spawn?: Spawn;
+}) {
+  const { myId, getPlayers } = useGameSync();
+  const [entry] = useState(
+    () => spawn ?? atriumSpawn(myId, getPlayers().values()),
+  );
+  const range = useRangeSession();
+  const modules = useMemo(() => [basketballRules, gunRules(range)], [range]);
   const basketball = useBasketballBehavior();
-  const disc = useDiscBehavior();
   const gun = useGunBehavior();
+  const beforeInput = useRangeRules();
   return (
-    <PlayerController active={active} behaviors={{ basketball, disc, gun }} />
+    <>
+      <PlayerController
+        spawn={entry}
+        beforeInput={beforeInput}
+        active={active}
+        behaviors={{ basketball, gun }}
+      />
+      <SimulationBridge modules={modules} />
+    </>
   );
 }

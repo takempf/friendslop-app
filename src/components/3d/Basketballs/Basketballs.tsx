@@ -9,11 +9,12 @@ import {
   BALL_RADIUS,
   RIM_Y,
   RIM_RADIUS,
-  HOOP_RIM_POS,
-  BOARD_FRONT_FACE_Z,
+  COURT,
+  HOOPS,
   BALL_COUNT,
   RACK_SLOT_POSITIONS,
 } from "@/constants/basketball";
+import { courtHeight, entranceHalfSpan } from "@/level/court";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import {
   sharedOutlineMat,
@@ -42,52 +43,40 @@ function detectSurface(pos: {
   if (pos.y < BALL_RADIUS + 0.15) return "floor";
 
   // Rim: ball is near rim height and within striking distance of the torus
-  const dxRim = pos.x - HOOP_RIM_POS.x;
-  const dzRim = pos.z - HOOP_RIM_POS.z;
-  const distRim = Math.sqrt(dxRim * dxRim + dzRim * dzRim);
-  if (Math.abs(pos.y - RIM_Y) < 0.3 && distRim < RIM_RADIUS + 0.25)
+  const { rim, faceX } = HOOPS[pos.x < COURT.x ? 0 : 1];
+  if (
+    Math.abs(pos.y - RIM_Y) < 0.3 &&
+    Math.hypot(pos.x - rim.x, pos.z - rim.z) < RIM_RADIUS + 0.25
+  )
     return "rim";
 
-  // Backboard: ball is in front of / at the board face within the board's width/height
   if (
-    pos.z > BOARD_FRONT_FACE_Z - 0.25 &&
+    Math.abs(pos.x - faceX) < 0.25 &&
     pos.y > 2.5 &&
     pos.y < 5.0 &&
-    Math.abs(pos.x) < 1.2
+    Math.abs(pos.z - rim.z) < 1.2
   )
     return "backboard";
 
-  // Window glass panes: east (x ≈ 9.75) and west (x ≈ -9.75), height 1.5–6.5, |z| < 8
   if (
-    Math.abs(Math.abs(pos.x) - 9.75) < 0.4 &&
-    pos.y > 1.5 &&
-    pos.y < 6.5 &&
-    Math.abs(pos.z) < 8
+    Math.abs(Math.abs(pos.z - COURT.z) - COURT.halfWidth) < 0.35 &&
+    pos.y < courtHeight &&
+    (pos.z > COURT.z || Math.abs(pos.x - COURT.x) > entranceHalfSpan)
   )
     return "window";
 
   return "wall";
 }
 
-/** Returns true when a ball has left the playable gym area. */
-function isOutOfBounds(pos: { x: number; y: number; z: number }): boolean {
-  // Fell below the floor (physics glitch or rolled off an edge)
-  if (pos.y < -0.8) return true;
-  // Went through the north-wall hallway gap (x ∈ [-2, 2], z < -10)
-  if (pos.z < -10.5) return true;
-  return false;
-}
-
 export function Basketballs() {
   const { rapier } = useRapier();
   const {
     bodyRefs,
+    ownedEntityIds,
     visualRefs,
     grabCandidateRef,
-    heldEntityRef,
     atSpawn,
     releaseFromSpawn,
-    returnToSpawn,
   } = useEquipment();
   const { broadcastSoundEvent } = useGameSync();
   const outlineRefs = useRef<(THREE.Mesh | null)[]>(
@@ -116,7 +105,7 @@ export function Basketballs() {
   }, [scene]);
 
   useFrame(({ gl }) => {
-    // Keep resolution in sync with the game render target (640p-based) so the
+    // Keep resolution in sync with the game render target so the
     // screen-space outline stays at a constant pixel width.
     updateOutlineResolution(gl);
 
@@ -157,24 +146,6 @@ export function Basketballs() {
           });
         }
       } else {
-        // --- In-play ball: check for out-of-bounds and respawn ---
-        const p = ballRef.translation();
-        if (isOutOfBounds(p) && heldEntityRef.current !== i) {
-          const sp = RACK_SLOT_POSITIONS[i];
-          returnToSpawn(i);
-          ballRef.setBodyType(
-            rapier.RigidBodyType.KinematicPositionBased,
-            true,
-          );
-          ballRef.setLinvel({ x: 0, y: 0, z: 0 }, true);
-          ballRef.setAngvel({ x: 0, y: 0, z: 0 }, true);
-          ballRef.setNextKinematicTranslation({
-            x: sp[0],
-            y: sp[1],
-            z: sp[2],
-          });
-        }
-
         // Snapshot velocity after physics step — available as pre-collision speed next frame
         const v = ballRef.linvel();
         prevVelocities.current[i] = { x: v.x, y: v.y, z: v.z };
@@ -199,6 +170,7 @@ export function Basketballs() {
           linearDamping={0.07} // translational air drag
           angularDamping={0.4} // spin decays in air; Rapier friction handles spin↔surface interaction
           onCollisionEnter={() => {
+            if (!ownedEntityIds.current.has(i)) return;
             const now = Date.now();
             if (now - lastBounceMs.current[i] < 80) return; // debounce
             lastBounceMs.current[i] = now;

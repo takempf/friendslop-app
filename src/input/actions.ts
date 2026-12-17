@@ -21,6 +21,13 @@ export interface ButtonTransition {
   readonly time: number;
 }
 
+/** A change to the merged movement axes between display samples. */
+export interface MovementSample {
+  readonly time: number;
+  moveX: number;
+  moveY: number;
+}
+
 export interface InputFrame {
   /** -1..1, analog magnitude preserved. Vector length clamped to 1 by the manager. */
   moveX: number;
@@ -31,7 +38,7 @@ export interface InputFrame {
   buttons: Record<ButtonAction, boolean>;
 }
 
-export type ActiveDevice = "keyboard" | "gamepad";
+export type ActiveDevice = "keyboard" | "gamepad" | "touch";
 
 /** Frames are reused by the manager. */
 export function createEmptyFrame(): InputFrame {

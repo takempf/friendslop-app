@@ -1,92 +1,56 @@
+import { randomStream } from "@/level/geometry";
 import * as THREE from "three";
 
-/**
- * Creates a tiling hardwood floor texture suitable for a gymnasium.
- * Each tile represents a ~0.15m-wide plank running along the Z axis.
- * Planks have wood-grain streaks and subtle color variation.
- */
+/** Two by four metres of lacquered maple. Each strip wraps with its own grain. */
 export function createWoodFloorTexture(): THREE.CanvasTexture {
-  const size = 512;
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
+  const width = (canvas.height = 512);
+  const height = (canvas.width = 1024);
   const ctx = canvas.getContext("2d")!;
-
-  // --- Base fill: warm reddish-brown tone ---
-  ctx.fillStyle = "#eeac56ff";
-  ctx.fillRect(0, 0, size, size);
-
-  // --- Plank separators (horizontal lines = seams between planks) ---
-  // Each plank is ~30px wide in texture space (so ~17 planks per tile)
-  const plankHeight = 30;
-  ctx.strokeStyle = "#8a3820";
-  ctx.lineWidth = 1.5;
-  for (let y = plankHeight; y < size; y += plankHeight) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(size, y);
-    ctx.stroke();
+  // Run the long grain along world X in the floor and glass reflection maps.
+  ctx.setTransform(0, 1, 1, 0, 0, 0);
+  const rng = randomStream(42);
+  ctx.fillStyle = "#b68a57";
+  ctx.fillRect(0, 0, width, height);
+  // 62.5 mm boards run lengthwise, with two different cuts per repeat.
+  for (let x = 0; x < width; x += 16) {
+    const offset = Math.floor(rng() * height);
+    const joint = Math.round(height * (0.29 + 0.42 * rng()));
+    for (const [start, length] of [
+      [offset, joint],
+      [offset + joint, height - joint],
+    ]) {
+      const tone = `hsl(${32 + rng() * 4} 65% ${68 + rng() * 10}%)`;
+      const y = start % height;
+      const grain = Array.from({ length: 30 }, () => ({
+        u: x + 2 + rng() * 12,
+        v: rng() * length,
+        run: 45 + rng() * 160,
+        bend: rng() * 7 - 3.5,
+        color: rng() < 0.5 ? "#fff4cf30" : "#93541c20",
+      }));
+      for (const top of y + length > height ? [y, y - height] : [y]) {
+        ctx.fillStyle = tone;
+        ctx.fillRect(x + 0.7, top + 0.8, 15.3, length - 0.8);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x + 1, top + 1, 15, length - 1);
+        ctx.clip();
+        for (const { u, v, run, bend, color } of grain) {
+          ctx.strokeStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(u, top + v - run / 2);
+          ctx.quadraticCurveTo(u + bend, top + v, u, top + v + run / 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
   }
-
-  // --- Wood grain: subtle streaks running along plank length ---
-  const rng = mulberry32(42);
-  for (let i = 0; i < 180; i++) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const len = 40 + rng() * 120;
-    const alpha = 0.04 + rng() * 0.1;
-    const dark = rng() > 0.5;
-    ctx.strokeStyle = dark
-      ? `rgba(100,28,10,${alpha})`
-      : `rgba(235,130,65,${alpha})`;
-    ctx.lineWidth = 0.5 + rng() * 1.5;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + (rng() - 0.5) * 4, y + len);
-    ctx.stroke();
-  }
-
-  // --- Per-plank color variation ---
-  for (let row = 0; row * plankHeight < size; row++) {
-    const v = (rng() - 0.5) * 0.12;
-    const r = Math.round(217 + v * 255);
-    const g = Math.round(112 + v * 255);
-    const b = Math.round(72 + v * 255);
-    ctx.fillStyle = `rgba(${r},${g},${b},0.15)`;
-    ctx.fillRect(0, row * plankHeight + 2, size, plankHeight - 3);
-  }
-
-  // --- Subtle specular highlight (lighter strip down the center of each plank) ---
-  for (let row = 0; row * plankHeight < size; row++) {
-    const y = row * plankHeight + plankHeight / 2;
-    const grad = ctx.createLinearGradient(
-      0,
-      y - plankHeight / 2,
-      0,
-      y + plankHeight / 2,
-    );
-    grad.addColorStop(0, "rgba(255,220,140,0)");
-    grad.addColorStop(0.5, "rgba(255,220,140,0.08)");
-    grad.addColorStop(1, "rgba(255,220,140,0)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, row * plankHeight, size, plankHeight);
-  }
-
   const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.rotation = Math.PI / 2;
-  texture.center.set(0.5, 0.5);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.x = 0.5;
+  texture.anisotropy = 8;
   return texture;
-}
-
-/** Deterministic pseudo-random number generator (returns 0–1). */
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }

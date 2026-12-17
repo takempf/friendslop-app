@@ -1,20 +1,19 @@
-@import "./components/ui/tokens.css";
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
 html,
 body,
 #root {
-  width: 100%;
   height: 100%;
   margin: 0;
-  padding: 0;
   overflow: hidden;
-  background-color: #000;
-  font-family: var(--font-ui);
-  color: var(--clr-text);
+}
+/* Keep TK's dialog inside display cutouts when playing in landscape. */
+.tk-dialog-viewport {
+  padding: max(var(--tk-space-4), env(safe-area-inset-top))
+    max(var(--tk-space-4), env(safe-area-inset-right))
+    max(var(--tk-space-4), env(safe-area-inset-bottom))
+    max(var(--tk-space-4), env(safe-area-inset-left));
+}
+
+/* Keep game overlays below TK's document-level dialog and select portals. */
+#root {
+  isolation: isolate;
 }

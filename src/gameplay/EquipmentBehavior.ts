@@ -1,4 +1,3 @@
-import type { InputFrame } from "@/input/actions";
 import type { Camera, Quaternion, Vector3 } from "three";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { EquipmentKind } from "./equipment";
@@ -25,6 +24,11 @@ interface UseContext {
   camera: Camera;
   id: number;
   direction: Vector3;
+  manualAim: boolean;
+  tick: number;
+  /** On the same monotonic millisecond clock as input events. */
+  deadlineMs: number;
+  /** One fixed step for the first call, zero for further actions on this tick. */
   delta: number;
   firing: boolean;
   firePressed: boolean;
@@ -35,9 +39,9 @@ interface UseContext {
 interface HeldBehavior {
   /** Tool state (for example ammunition) survives pickup/drop; projectile shot state does not. */
   preserveStateOnTransfer?: boolean;
-  /** Consume look before camera/reticle updates; -1 resets inactive equipment. */
-  captureLook?: (frame: InputFrame, heldId: number) => boolean;
   aimTargetKind?: string;
+  /** Optical magnification requested while manually aiming this item. */
+  aimMagnification?: (heldId: number) => number;
   hold: (context: HoldContext, position: Vector3, rotation: Quaternion) => void;
 }
 /** A held item is either a continuous tool or a charge-and-release projectile. */

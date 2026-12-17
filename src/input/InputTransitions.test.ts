@@ -168,6 +168,18 @@ describe("input between samples", () => {
     expect(actions()).toEqual([["chargeThrow", true]]);
   });
 
+  it("leaves Escape to menu popups without queuing a return to play", () => {
+    input.setGameplayActive(false);
+    key("Escape", true);
+    key("Escape", false);
+    input.update(1 / 60);
+    expect(actions()).toEqual([]);
+    input.setGameplayActive(true);
+    key("Escape", true);
+    input.update(1 / 60);
+    expect(input.justPressed("menu")).toBe(true);
+  });
+
   it("keeps Space available for menu controls and suppresses queued game actions", () => {
     input.setGameplayActive(false);
     const space = new KeyboardEvent("keydown", {
