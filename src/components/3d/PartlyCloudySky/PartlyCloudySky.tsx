@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type JSX } from "react";
-import { useFrame, useLoader } from "@react-three/fiber";
+import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import {
   BackSide,
   DirectionalLight,
@@ -7,6 +7,8 @@ import {
   Object3D,
   TextureLoader,
 } from "three";
+import { cacheDaylightShadows } from "@/level/shadowCache";
+import { Landscape } from "@/level/Landscape";
 import moonUrl from "@/level/sky/moon.webp";
 import { Stars } from "@/level/sky/Stars";
 import { Daylight } from "@/level/Daylight";
@@ -14,7 +16,11 @@ import { skyFragment, skyVertex } from "@/level/skyShader";
 import { VolumetricClouds } from "@/components/3d/VolumetricClouds/VolumetricClouds";
 import { gameConfig, subscribeToConfig } from "@/config";
 
-export function PartlyCloudySky(): JSX.Element {
+export function PartlyCloudySky({
+  time = Date.now,
+}: {
+  time?: () => number;
+}): JSX.Element {
   const [sky] = useState(() => new Daylight());
   const moonSurface = useLoader(TextureLoader, moonUrl);
   const [uniforms] = useState(() => ({
@@ -29,7 +35,7 @@ export function PartlyCloudySky(): JSX.Element {
   const keyLight = useRef<DirectionalLight>(null);
   const fill = useRef<HemisphereLight>(null);
   useFrame(() => {
-    sky.update(Date.now());
+    sky.update(time());
     if (keyLight.current) {
       const light = keyLight.current;
       light.position
@@ -44,6 +50,13 @@ export function PartlyCloudySky(): JSX.Element {
     }
   }, -2);
 
+  const scene = useThree((s) => s.scene);
+  const size = gameConfig.shadowSize;
+  useEffect(() => {
+    if (size && keyLight.current)
+      return cacheDaylightShadows(scene, keyLight.current);
+  }, [scene, size]);
+
   const [, tick] = useState(0);
 
   useEffect(() => {
@@ -53,26 +66,15 @@ export function PartlyCloudySky(): JSX.Element {
   return (
     <>
       <primitive object={sky.fog} attach="fog" />
-      <mesh frustumCulled={false} renderOrder={100}>
-        <boxGeometry />
-        <shaderMaterial
-          side={BackSide}
-          uniforms={uniforms}
-          vertexShader={skyVertex}
-          fragmentShader={skyFragment}
-          depthWrite={false}
-        />
-      </mesh>
-      <Stars sky={sky} />
       <hemisphereLight ref={fill} groundColor="#c3c6d0" />
       <primitive object={target} />
       <directionalLight
         ref={keyLight}
         target={target}
-        key={gameConfig.shadowSize}
-        castShadow={gameConfig.shadowSize > 0}
-        shadow-mapSize-width={gameConfig.shadowSize || 1024}
-        shadow-mapSize-height={gameConfig.shadowSize || 1024}
+        key={size}
+        castShadow={size > 0}
+        shadow-mapSize-width={size || 1024}
+        shadow-mapSize-height={size || 1024}
         shadow-camera-near={28}
         shadow-camera-far={126}
         shadow-camera-left={-26}
@@ -83,15 +85,29 @@ export function PartlyCloudySky(): JSX.Element {
         shadow-normalBias={0.035}
       />
 
-      {gameConfig.showClouds && (
-        <VolumetricClouds
-          sky={sky}
-          resolutionScale={gameConfig.cloudResolution}
-          marchSteps={gameConfig.cloudSteps}
-          lightSteps={gameConfig.cloudLightSteps}
-          detailOctaves={gameConfig.cloudDetail}
-        />
-      )}
+      <Landscape>
+        <mesh frustumCulled={false} renderOrder={100}>
+          <boxGeometry />
+          <shaderMaterial
+            side={BackSide}
+            uniforms={uniforms}
+            vertexShader={skyVertex}
+            fragmentShader={skyFragment}
+            depthWrite={false}
+          />
+        </mesh>
+        <Stars sky={sky} />
+
+        {gameConfig.showClouds && (
+          <VolumetricClouds
+            sky={sky}
+            resolutionScale={gameConfig.cloudResolution}
+            marchSteps={gameConfig.cloudSteps}
+            lightSteps={gameConfig.cloudLightSteps}
+            detailOctaves={gameConfig.cloudDetail}
+          />
+        )}
+      </Landscape>
     </>
   );
 }

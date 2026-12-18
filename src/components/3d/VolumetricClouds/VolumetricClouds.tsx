@@ -16,6 +16,7 @@ import {
   type Camera,
   type WebGLRenderer,
 } from "three";
+import { glazing } from "@/level/visibility";
 import { MAX_CLOUD_HEIGHT } from "@/constants/render";
 import type { Daylight } from "@/level/Daylight";
 
@@ -76,6 +77,8 @@ function createResources(sky: Daylight): CloudResources {
     fragmentShader: marchFrag,
     uniforms: {
       volume: { value: noise },
+      paneMin: { value: glazing.map((window) => window.min) },
+      paneMax: { value: glazing.map((window) => window.max) },
       uInvProjection: { value: new Matrix4() },
       uCameraWorld: { value: new Matrix4() },
       sun: sky.uniforms.sun,

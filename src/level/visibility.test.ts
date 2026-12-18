@@ -1,0 +1,21 @@
+import { PerspectiveCamera } from "three";
+import { it, expect } from "vitest";
+import { exteriorVisible } from "./visibility";
+import { RANGE } from "@/constants/range";
+import { COURT } from "@/constants/basketball";
+
+it("skips the outdoor passes downrange and restores them when turning to the exit", () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 2600);
+  camera.position.set(RANGE.x, 1.83, RANGE.firingLine);
+  camera.lookAt(RANGE.x, 2, RANGE.back);
+  expect(exteriorVisible(camera)).toBe(false);
+  camera.lookAt(RANGE.x, 2, COURT.z);
+  expect(exteriorVisible(camera)).toBe(true);
+  camera.position.set(COURT.x, 1.83, COURT.z);
+  camera.lookAt(COURT.x, 2, COURT.z + 15);
+  expect(exteriorVisible(camera)).toBe(true);
+  camera.fov = 18;
+  camera.updateProjectionMatrix();
+  camera.lookAt(COURT.x + 15, 2, COURT.z);
+  expect(exteriorVisible(camera)).toBe(false);
+});

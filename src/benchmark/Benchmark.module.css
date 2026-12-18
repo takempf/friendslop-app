@@ -1,0 +1,57 @@
+.page {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  background: var(--tk-bg);
+  color: var(--tk-fg);
+  font-size: var(--tk-text-sm);
+}
+.page section {
+  padding: var(--tk-space-5);
+  max-width: 100%;
+  overflow: auto;
+}
+.page table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font: inherit;
+  font-family: var(--tk-font-mono);
+  white-space: nowrap;
+}
+.page th,
+.page td {
+  padding: var(--tk-space-2);
+  border-bottom: 1px solid var(--tk-border);
+}
+.page th:first-child {
+  text-align: left;
+  text-transform: capitalize;
+}
+.page button {
+  margin-right: var(--tk-space-2);
+}
+.page a {
+  display: inline-block;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--tk-border);
+  padding: var(--tk-space-2) var(--tk-space-3);
+  background: var(--tk-surface);
+  margin-right: var(--tk-space-2);
+  cursor: pointer;
+  text-decoration: none;
+}
+.page a:hover {
+  border-color: currentColor;
+}
+.progress {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  color: var(--tk-fg);
+  background: var(--tk-surface);
+  padding: 0.5rem;
+  font: var(--tk-text-xs) var(--tk-font-mono);
+}

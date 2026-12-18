@@ -72,11 +72,8 @@ function shape(piece: Piece) {
         panel.rotateY((-piece.end * Math.PI) / 2).translate(...piece.center),
       );
     }
-    // Only broad opaque surfaces need interior samples for bounced light.
-    const detailed =
-      !["warm", "cool", "glass"].includes(piece.finish) &&
-      (piece.finish === "concrete" ||
-        piece.size.filter((d) => d >= 1).length >= 2);
+    // Long, thin rails also need intermediate samples for ceiling reflections.
+    const detailed = !["warm", "cool", "glass"].includes(piece.finish);
     const thickness = Math.min(x, y, z);
     if (
       (thickness >= 0.05 || "clip" in piece) &&
@@ -100,7 +97,14 @@ function shape(piece: Piece) {
   const geometry =
     "sides" in piece
       ? new CylinderGeometry(piece.tip, piece.base, length, piece.sides)
-      : new BoxGeometry(piece.width, length, piece.depth);
+      : new BoxGeometry(
+          piece.width,
+          length,
+          piece.depth,
+          Math.ceil(piece.width / 0.9),
+          Math.ceil(length / 0.9),
+          Math.ceil(piece.depth / 0.9),
+        );
   geometry.applyQuaternion(
     new Quaternion().setFromUnitVectors(up, axis.normalize()),
   );

@@ -32,12 +32,24 @@ it("shares one correctly sized reflection map per room between the floor and gla
       typeof material.onBeforeCompile
     >[0];
     material.onBeforeCompile(shader, {} as WebGLRenderer);
+    expect(shader.vertexShader).toContain("RE_Direct_RectArea(");
+    expect(shader.fragmentShader).toContain("#undef RE_Direct_RectArea");
+    expect(shader.fragmentShader).toContain("diffuseColor.rgb * vPanelDiffuse");
+    if (zone === "court") expect(shader.fragmentShader).toContain("floorInk(");
     expect(shader.uniforms.roomAtlas.value).toBe(roomAtlas.value);
     expect(material).toHaveProperty("map", floorMap.value);
     maps.add(roomAtlas.value);
     roomAtlas.value.addEventListener("dispose", disposed);
     glass.addEventListener("dispose", disposed);
   }
+  const metal = palette.materials.aluminum;
+  const shader = { ...ShaderLib.standard, uniforms: {} } as Parameters<
+    typeof metal.onBeforeCompile
+  >[0];
+  metal.onBeforeCompile(shader, {} as WebGLRenderer);
+  expect(shader.vertexShader).toContain("RE_Direct_RectArea(");
+  expect(shader.fragmentShader).toContain("diffuseColor.rgb * vPanelMetal");
+  expect(shader.fragmentShader).toContain("#undef RE_Direct_RectArea");
   expect(maps.size).toBe(rooms.length);
   palette.dispose();
   expect(disposed).toHaveBeenCalledTimes(2 * rooms.length);

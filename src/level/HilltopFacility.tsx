@@ -10,7 +10,6 @@ import { ResetButton } from "@/components/3d/ResetButton/ResetButton";
 import { ScoreTicker } from "@/components/3d/ScoreTicker/ScoreTicker";
 import { PlateMount, PracticePlates } from "./PracticePlates";
 import { GateSigns } from "./GateSigns";
-import { Landscape } from "./Landscape";
 import { batchRoom } from "./geometry";
 import { rooms } from "./layout";
 import { makePalette } from "./materials";
@@ -74,15 +73,18 @@ function CeilingLights() {
   return <primitive object={lights.group} />;
 }
 
-export const HilltopFacility = memo(function HilltopFacility() {
+export const HilltopFacility = memo(function HilltopFacility({
+  liveScores = true,
+}: {
+  liveScores?: boolean;
+}) {
   return (
     <group>
       <Architecture />
       <PracticePlates />
-      <Landscape />
       <GateSigns />
       <CeilingLights />
-      <ScoreTicker />
+      <ScoreTicker live={liveScores} />
       {HOOPS.map((hoop) => (
         <BasketballHoop key={hoop.end} hoop={hoop} />
       ))}

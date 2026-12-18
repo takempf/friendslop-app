@@ -13,6 +13,8 @@
     "preview": "vite preview",
     "party": "partykit dev",
     "test": "vitest run",
+    "benchmark:setup": "npm install --prefix node_modules/.benchmark --no-save --no-audit --no-fund --package-lock=false node-gles-webgl2@0.5.2 @napi-rs/canvas@0.1.80",
+    "benchmark": "vitest run --config bench/vitest.config.ts",
     "typecheck": "tsc -b --noEmit",
     "format:check": "prettier --check .",
     "validate": "npm run typecheck && npm run lint && npm run format:check && npm run knip && npm test",

@@ -117,10 +117,45 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
   geometry.setAttribute("spill", spill);
 }
 
+// Evaluate the emitter integral once per architectural vertex. Interpolate
+// the two lobes independently so textures and analytic court lines still
+// determine the colour at each pixel.
+const panelVaryings = /* glsl */ `
+  varying vec3 vPanelDiffuse;
+  varying vec3 vPanelSpecular;
+  varying vec3 vPanelMetal;
+`;
+const panelLighting = /* glsl */ `
+  ReflectedLight panels = ReflectedLight(vec3(0.),vec3(0.),vec3(0.),vec3(0.));
+  #if NUM_RECT_AREA_LIGHTS > 0
+    PhysicalMaterial surface;
+    surface.diffuseContribution = vec3(1.-metalness);
+    surface.roughness = roughness;
+    // Use unit reflectance for the integral, then split the Fresnel term
+    // into its constant and albedo-dependent components below.
+    surface.specularColorBlended = vec3(1.);
+    surface.specularF90 = 1.;
+    vec3 eyeDir = normalize(-mvPosition.xyz);
+    vec3 panelNormal = normalize(transformedNormal);
+    for(int i=0; i<NUM_RECT_AREA_LIGHTS; i++){
+      RE_Direct_RectArea(rectAreaLights[i], mvPosition.xyz, panelNormal,
+                          eyeDir, panelNormal, surface, panels);
+    }
+    vec2 lut = texture2D(ltc_2, LTC_Uv(panelNormal, eyeDir, roughness)).xy;
+    float grazing = lut.y / max(lut.x, 1e-6);
+    vPanelMetal = panels.directSpecular * metalness * (1. - grazing);
+    vPanelSpecular = panels.directSpecular * mix(.04 * (1. - metalness), 1., grazing);
+  #else
+    vPanelMetal = vec3(0.);
+    vPanelSpecular = vec3(0.);
+  #endif
+  vPanelDiffuse = panels.directDiffuse;
+`;
+
 export function applySpill(material: MeshStandardMaterial) {
   const compile = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + "-spill";
+  material.customProgramCacheKey = () => key + "-spill-panels";
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader
@@ -137,6 +172,33 @@ export function applySpill(material: MeshStandardMaterial) {
       .replace(
         "#include <lights_fragment_end>",
         "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * vSpill;",
+      );
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        #include <lights_pars_begin>
+        #include <lights_physical_pars_fragment>
+        uniform float roughness, metalness;
+        ${panelVaryings}`,
+      )
+      .replace(
+        "#include <project_vertex>",
+        "#include <project_vertex>\n" + panelLighting,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <lights_physical_pars_fragment>",
+        `#include <lights_physical_pars_fragment>
+        #undef RE_Direct_RectArea
+        ${panelVaryings}`,
+      )
+      .replace(
+        "#include <lights_fragment_end>",
+        `#include <lights_fragment_end>
+        reflectedLight.directDiffuse += diffuseColor.rgb * vPanelDiffuse;
+        reflectedLight.directSpecular += vPanelSpecular + diffuseColor.rgb * vPanelMetal;`,
       );
   };
 }

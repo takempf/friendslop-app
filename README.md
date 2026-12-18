@@ -29,6 +29,25 @@ Vite serves the game over HTTPS and proxies signaling requests to the local Part
 
 Pull requests run validation and the Pages build. Pushes to main validate before deployment. Follow [AGENTS.md](AGENTS.md) and use CLI tests only. Separate claims about simulated inputs or peers from observations on real hardware.
 
+## Summit frame benchmark
+
+The 120 FPS target gives each frame 8.33 ms. Use the same Node 24 environment as the app. After `npm ci`, install the native WebGL and canvas bindings once for that checkout. They live in `node_modules/.benchmark` and stay out of the browser bundle and app lockfile.
+
+```sh
+npm run benchmark:setup
+npm run benchmark
+BENCH_CHECK=1 BENCH_FRAMES=720 npm run benchmark
+```
+
+The CLI renders at 2560 × 1440 on the local GPU via ANGLE. Check the renderer name in the output before comparing machines. It warms up for 24 frames in each view and records 240 more per view by default. The camera moves through the atrium, court, window view and firing range on a fixed 120 Hz simulation clock. Both modes use the game scene, lighting, physics and post-processing with a scripted sky. They skip live controls, peers, voice and score downloads.
+
+- Each run writes raw frames, settings, draw counts and per-view summaries to `bench/results/`. Set `BENCH_OUT` to choose a filename. `BENCH_FRAMES` sets the recorded frames **per view**.
+- `BENCH_CHECK=1` makes the test fail if **any** view exceeds 8.33 ms at p99. The performance check is opt-in because hardware and background activity vary. Alternate several baseline and changed runs on the same machine with matching settings.
+- For diagnosis, try `BENCH_DISABLE=panels npm run benchmark`. The supported switches are `panels` (area lights), `shadows`, `shadowCache` (redraw shadows every frame), `clouds` and `post` (CRT and dithering). Separate multiple switches with commas.
+- CLI `frameMs` runs from simulation through GPU completion, including a forced synchronization. `submitMs` measures the CPU side including driver calls. GPU timer queries provide `gpuMs` where supported. The measurements can overlap. CLI FPS describes serialized offscreen throughput.
+
+For display timing, append `?benchmark` to the game URL on a 120 Hz display. The route starts automatically, uses the window aspect ratio at 1440p with saved graphics settings, and offers **Save JSON** at the end. Keep the tab visible and its size fixed. This mode records animation frame intervals, including browser scheduling and refresh limits, without forcing GPU synchronization. Check `longFrames` (over 12.5 ms) alongside the strict `overBudget` count to distinguish missed refreshes from small timestamp variations.
+
 ## Code map
 
 | Directory         | Responsibility                                                                                        |

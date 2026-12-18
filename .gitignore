@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 coverage/
+bench/results/
 .partykit/
 
 # Editor directories and files

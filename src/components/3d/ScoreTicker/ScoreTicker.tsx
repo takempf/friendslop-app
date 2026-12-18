@@ -286,7 +286,7 @@ function createTickerResources(): TickerResources {
   return { canvas, texture, material, totalWidth };
 }
 
-export function ScoreTicker() {
+export function ScoreTicker({ live = true }: { live?: boolean }) {
   const [resources] = useState(createTickerResources);
   const resourcesRef = useRef(resources);
   const scrollXRef = useRef(0);
@@ -303,6 +303,7 @@ export function ScoreTicker() {
 
   // Fetch scores on mount and every minute
   useEffect(() => {
+    if (!live) return;
     let cancelled = false;
 
     const load = async (): Promise<void> => {
@@ -339,7 +340,7 @@ export function ScoreTicker() {
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, []);
+  }, [live]);
 
   useFrame((_, delta) => {
     const total = totalWidthRef.current;

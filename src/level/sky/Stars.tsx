@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useRef, useState } from "react";
 import {
   AdditiveBlending,
+  type Points,
   BufferGeometry,
   Float32BufferAttribute,
 } from "three";
@@ -70,10 +72,20 @@ const fragmentShader = /* glsl */ `
 `;
 
 export function Stars({ sky }: { sky: Daylight }) {
+  const points = useRef<Points>(null);
   const [geometry] = useState(starGeometry);
+  // Even the brightest star has faded completely by this solar elevation.
+  useFrame(() => {
+    if (points.current) points.current.visible = sky.sun.y < -0.055 + 0.03;
+  });
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <points geometry={geometry} frustumCulled={false} renderOrder={-2}>
+    <points
+      ref={points}
+      geometry={geometry}
+      frustumCulled={false}
+      renderOrder={-2}
+    >
       <shaderMaterial
         uniforms={sky.uniforms}
         transparent

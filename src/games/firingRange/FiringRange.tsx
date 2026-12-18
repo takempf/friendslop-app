@@ -96,6 +96,12 @@ function Console({ active }: { active: boolean }) {
     </>
   );
 }
+
+// The readout is a live region. Retain its text nodes between visible changes.
+function updateText(node: HTMLElement | null, text: string) {
+  if (node && node.textContent !== text) node.textContent = text;
+}
+
 export function FiringRange({ active }: { active: boolean }) {
   const range = useRangeSession();
   const { sync, myId, getPlayers } = useGameSync();
@@ -136,45 +142,60 @@ export function FiringRange({ active }: { active: boolean }) {
   useEffect(() => targetingSystem.registerProvider(provider), [provider]);
   useFrame(() => range.setConnected(getPlayers().keys()), -0.7);
   useFrame(({ camera }) => {
-    const now = Date.now() / 1000;
+    if (!hud.current) return;
     const weapon = EQUIPMENT[heldEntityRef.current]?.variant;
-    if (hud.current)
-      hud.current.style.display =
-        inRange(camera.position) || weapon ? "block" : "none";
+    const visible = inRange(camera.position) || weapon;
+    const display = visible ? "block" : "none";
+    if (hud.current.style.display !== display)
+      hud.current.style.display = display;
+    if (!visible) return;
+    const now = Date.now() / 1000;
     const hit = document.getElementById("range-hit");
     if (hit) {
-      hit.style.opacity = now < range.lastHitUntil ? "1" : "0";
-      hit.textContent =
+      const opacity = now < range.lastHitUntil ? "1" : "0";
+      if (hit.style.opacity !== opacity) hit.style.opacity = opacity;
+      updateText(
+        hit,
         (range.lastHitBroke ? "BREAK" : "HIT") +
-        (range.lastHitPoints ? " +" + range.lastHitPoints : "");
+          (range.lastHitPoints ? " +" + range.lastHitPoints : ""),
+      );
     }
     const device = inputManager.getActiveDevice();
     const use = hint("interact", device);
-    const readout = document.getElementById("weapon-readout");
-    if (readout && !weapon)
-      readout.textContent = `NO WEAPON · ${use} TO PICK UP`;
-    if (hints.current)
-      hints.current.textContent = weapon
+    if (!weapon)
+      updateText(
+        document.getElementById("weapon-readout"),
+        range.recoverUntil > now
+          ? `RECOVER DRAGON FROM RACK · ${Math.ceil(range.recoverUntil - now)}s · ${use}`
+          : `NO WEAPON · ${use} TO PICK UP`,
+      );
+    updateText(
+      hints.current,
+      weapon
         ? device === "touch"
           ? "Drag Fire to aim · Use for terminal"
           : `${hint("fire", device)} fire · ${hint("aim", device)} aim · ${hint("reload", device)} reload · ${hint("secondary", device)} function · ${use} terminal`
-        : `${use} · Pick up a weapon · Trial buttons are on the blue terminal`;
-    if (!weapon && range.recoverUntil > now && readout)
-      readout.textContent = `RECOVER DRAGON FROM RACK · ${Math.ceil(range.recoverUntil - now)}s · ${use}`;
+        : `${use} · Pick up a weapon · Trial buttons are on the blue terminal`,
+    );
     if (!status.current) return;
     const trial = range.winner;
     const mine = range.mine;
     if (trial) {
       const goal = TIERS[trial.tier];
-      status.current.textContent =
+      updateText(
+        status.current,
         now < trial.start
           ? `${trial.name} · ${trial.tier.toUpperCase()} · START IN ${Math.ceil(trial.start - now)}`
           : trial.destroyed === TARGETS.length
             ? `RANGE CLEAR · ${trial.score} PTS · ${Math.round(accuracy(trial))}%`
-            : `${trial.name} · ${Math.ceil(trial.end - now)}s · SCORE ${trial.score}/${goal.score} · ACC ${Math.round(accuracy(trial))}/${goal.accuracy}% · TARGETS ${trial.destroyed}/${goal.destroyed}`;
+            : `${trial.name} · ${Math.ceil(trial.end - now)}s · SCORE ${trial.score}/${goal.score} · ACC ${Math.round(accuracy(trial))}/${goal.accuracy}% · TARGETS ${trial.destroyed}/${goal.destroyed}`,
+      );
     } else if (mine && mine.status !== "active") {
-      status.current.textContent = `${mine.tier.toUpperCase()} ${mine.status.toUpperCase()} · ${mine.score} PTS · ${Math.round(accuracy(mine))}% · ${mine.destroyed} TARGETS${mine.reason ? ` · ${mine.reason}` : ""} · Select a trial to retry.`;
-    } else status.current.textContent = range.notice;
+      updateText(
+        status.current,
+        `${mine.tier.toUpperCase()} ${mine.status.toUpperCase()} · ${mine.score} PTS · ${Math.round(accuracy(mine))}% · ${mine.destroyed} TARGETS${mine.reason ? ` · ${mine.reason}` : ""} · Select a trial to retry.`,
+      );
+    } else updateText(status.current, range.notice);
   });
   return (
     <group>

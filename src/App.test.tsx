@@ -17,6 +17,27 @@ vi.mock("./components/Game/GameSession", () => ({
   default: () => <div>Connected</div>,
 }));
 
+vi.mock("./benchmark/Benchmark", () => ({
+  default: () => <div>Offline benchmark</div>,
+}));
+
+it("starts the benchmark without joining the lobby or initializing audio", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const previous = window.location.href;
+  try {
+    history.replaceState(null, "", "?benchmark");
+    await act(async () => root.render(<App />));
+    expect(container.textContent).toBe("Offline benchmark");
+    expect(audioManager.init).not.toHaveBeenCalled();
+  } finally {
+    history.replaceState(null, "", previous);
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps the join button available after an audio failure and restores saved preferences on retry", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");

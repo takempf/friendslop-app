@@ -4,14 +4,8 @@ import { usePreferences, hint, moveHint } from "@/input/preferences";
 import { EQUIPMENT } from "@/gameplay/equipment";
 import { TouchControls } from "./TouchControls";
 import { Kbd, Panel } from "tk-design-system";
-import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
-import { FiringRange } from "@/games/firingRange/FiringRange";
 import { RangeHUD } from "@/games/firingRange/RangeHUD";
-import {
-  INPUT_PRIORITY,
-  PHYSICS_PRIORITY,
-  PHYSICS_STEP,
-} from "@/gameplay/frameOrder";
+import { INPUT_PRIORITY } from "@/gameplay/frameOrder";
 import {
   lazy,
   Suspense,
@@ -23,25 +17,17 @@ import {
 } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Stats } from "@react-three/drei";
-import { Physics } from "@react-three/rapier";
-import { HilltopFacility } from "@/level/HilltopFacility";
-import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
-import { RemotePlayers } from "@/components/3d/RemotePlayers/RemotePlayers";
-import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
-import { EquipmentSync } from "@/gameplay/EquipmentSync";
-import { CRTRenderer } from "@/components/3d/CRTRenderer/CRTRenderer";
-import { PartlyCloudySky } from "@/components/3d/PartlyCloudySky/PartlyCloudySky";
+import { useEquipment } from "@/gameplay/EquipmentContext";
 import { GameMenu } from "@/components/GameMenu/GameMenu";
 import { ChatOverlay } from "@/components/ChatOverlay/ChatOverlay";
 import { Reticle } from "@/components/HUD/Reticle/Reticle";
-import { TargetingManager } from "@/targeting/TargetingManager";
 import { usePointerLock } from "@/hooks/usePointerLock";
-import { GRAVITY } from "@/constants/physics";
 import { Diagnostics } from "./Diagnostics";
 import { gameConfig } from "@/config";
 import { useRenderResolution } from "@/hooks/useRenderResolution";
 import { useActiveDevice, inputManager } from "@/input/useInput";
 
+import { GameScene } from "./GameScene";
 import { GameCanvas } from "./GameCanvas";
 import css from "./Game.module.css";
 
@@ -295,8 +281,12 @@ export function Game(): JSX.Element {
     >
       <GameCanvas ref={bindCanvas} dpr={dpr} onSceneReady={handleSceneReady}>
         {gameConfig.diagnostics && <Diagnostics sceneHeight={sceneHeight} />}
-        <PartlyCloudySky key={`sky-${generation}`} />
-        <EquipmentProvider>
+        <GameScene
+          active={mode === "playing"}
+          sceneHeight={sceneHeight}
+          outputHeight={outputHeight}
+          generation={generation}
+        >
           <InputTicker
             onHeld={setHeld}
             onMenu={handleMenuAction}
@@ -314,29 +304,7 @@ export function Game(): JSX.Element {
               else if (button === 8) switchMode("chat");
             }}
           />
-
-          <FiringRangeProvider>
-            <Physics
-              gravity={[0, GRAVITY, 0]}
-              timeStep={PHYSICS_STEP}
-              updatePriority={PHYSICS_PRIORITY}
-            >
-              <TargetingManager />
-              <HilltopFacility />
-              <FirstPersonPlayer active={mode === "playing"} />
-              <FiringRange active={mode === "playing"} />
-              <RemotePlayers />
-              <EquipmentSync />
-            </Physics>
-          </FiringRangeProvider>
-        </EquipmentProvider>
-        {(gameConfig.crtEnabled || gameConfig.ditherEnabled) && (
-          <CRTRenderer
-            key={`post-${generation}`}
-            sceneHeight={sceneHeight}
-            scanlines={outputHeight / 6}
-          />
-        )}
+        </GameScene>
         {gameConfig.showFps && <Stats className={css.stats} />}
         {gameConfig.showPerf && (
           <Suspense fallback={null}>

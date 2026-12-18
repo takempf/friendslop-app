@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["party/index.ts"],
-  "project": ["src/**/*.{ts,tsx,css}", "party/**/*.ts"],
+  "entry": ["party/index.ts", "src/**/*.test.{ts,tsx}"],
+  "project": ["src/**/*.{ts,tsx,css}", "party/**/*.ts", "bench/**/*.{ts,tsx}"],
   "ignoreDependencies": [
     "tailwindcss",
     "@emnapi/core",

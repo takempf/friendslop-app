@@ -35,6 +35,7 @@ class SessionBoundary extends Component<{ children: React.ReactNode }> {
     return this.state.failed ? <SessionLoadError /> : this.props.children;
   }
 }
+const Benchmark = lazy(() => import("./benchmark/Benchmark"));
 type JoinState = "idle" | "starting" | "ready" | "error";
 
 function App() {
@@ -44,6 +45,17 @@ function App() {
   const [state, setState] = useState<JoinState>("idle");
   const loading = state === "starting" || state === "ready";
 
+  if (new URLSearchParams(window.location.search).has("benchmark")) {
+    return (
+      <SessionBoundary>
+        <Suspense
+          fallback={<main className={css.startScreen}>Loading benchmark…</main>}
+        >
+          <Benchmark />
+        </Suspense>
+      </SessionBoundary>
+    );
+  }
   const handleStart = async () => {
     if (loading) return;
     performance.mark("friendslop-join");

@@ -127,7 +127,9 @@ export function ceilingPanels(room: Room) {
     center: [x, , z],
     size: [w, , d],
   } = room.floor;
-  room.solid("concrete", [x, height + 0.2, z], [w, 0.4, d]);
+  // Overlap the court's beveled lintels so the sky can't leak through the joint.
+  const overlap = room.zone === "court" ? 0.08 : 0;
+  room.solid("concrete", [x, height + 0.2, z], [w + 2 * overlap, 0.4, d]);
   for (const [u, v] of centers)
     lightTray(
       room,
