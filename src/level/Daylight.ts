@@ -26,7 +26,7 @@ export class Daylight {
   readonly cloudLight = new Color();
   readonly cloudAmbient = new Color();
   readonly ambientColor = new Color();
-  readonly fog = new Fog(0, 26, 415);
+  readonly fog = new Fog(0, 26, 2240);
   readonly uniforms = {
     sun: { value: this.sun },
     moon: { value: this.moon },

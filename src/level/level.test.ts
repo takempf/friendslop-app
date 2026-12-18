@@ -419,13 +419,16 @@ it("places the valley below the summit and the forest outside the shell", () => 
   const view = createLandscape();
   const position = view.terrain.attributes.position;
   let below = 0,
-    peaks = 0;
+    nearestPeak = Infinity,
+    farthest = 0;
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
       y = position.getY(i),
       z = position.getZ(i);
     if (y < WATER_Y) below++;
-    if (y > 8) peaks++;
+    const distance = Math.hypot(x - 6, z + 16);
+    if (y > 8) nearestPeak = Math.min(nearestPeak, distance);
+    farthest = Math.max(farthest, distance);
     if (
       y >= 0 &&
       rooms.some(
@@ -437,7 +440,10 @@ it("places the valley below the summit and the forest outside the shell", () => 
       throw Error("Terrain intersects building");
   }
   expect(below).toBeGreaterThan(0);
-  expect(peaks).toBeGreaterThan(0);
+  expect(nearestPeak).toBeGreaterThan(800);
+  expect(nearestPeak).toBeLessThan(1100);
+  expect(farthest).toBeGreaterThan(1500);
+  expect(farthest).toBeLessThan(new Daylight().fog.far);
   // Smooth shared normals and a triangle budget that includes all instances.
   const normals = view.terrain.attributes.normal;
   let minUp = 1;
@@ -453,10 +459,13 @@ it("places the valley below the summit and the forest outside the shell", () => 
   expect(view.forest.length).toBeLessThanOrEqual(9);
   expect(view.forest.length).toBeGreaterThanOrEqual(7);
   const transform = new Matrix4();
+  const farTrees: number[] = [];
   for (const trees of view.forest)
     for (let i = 0; i < trees.count; i++) {
       trees.getMatrixAt(i, transform);
       const [x, , z] = transform.elements.slice(12);
+      const distance = Math.hypot(x - 6, z + 16);
+      if (distance > 300) farTrees.push(distance);
       if (
         rooms.some(
           ({ floor: { center, size } }) =>
@@ -466,6 +475,10 @@ it("places the valley below the summit and the forest outside the shell", () => 
       )
         throw Error("Tree intersects building");
     }
+  // The opposite wooded ridge should be about a kilometre from the summit.
+  expect(farTrees.length).toBeGreaterThan(300);
+  expect(Math.min(...farTrees)).toBeGreaterThan(900);
+  expect(Math.max(...farTrees)).toBeLessThan(1100);
   view.dispose();
 });
 it("repeats the same solar orbit and fog for late joins while preserving indoor fill at night", () => {
