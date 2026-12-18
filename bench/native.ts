@@ -1,5 +1,4 @@
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
 import { vi } from "vitest";
 import { TextureLoader, Texture } from "three";
 
@@ -54,12 +53,6 @@ export async function offscreen(width: number, height: number) {
     texture.needsUpdate = true;
     done?.(texture);
     return texture;
-  });
-  vi.stubGlobal("fetch", async (request: Request) => {
-    if (!request.url.includes("basketball.glb")) throw Error(request.url);
-    return new Response(
-      readFileSync("src/components/3d/Basketballs/models/basketball.glb"),
-    );
   });
   return { gl, canvas };
 }

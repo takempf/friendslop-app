@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RigidBody, BallCollider, useRapier } from "@react-three/rapier";
 import type { RapierRigidBody } from "@react-three/rapier";
-import { useRef, useMemo } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { useGameSync } from "@/sync/GameSyncProvider";
@@ -22,16 +22,9 @@ import {
   updateOutlineResolution,
 } from "@/utils/outlineMaterial";
 import { audioManager } from "@/audio/AudioManager";
-import { useGLTF, Clone, Center } from "@react-three/drei";
-import basketballModelUrl from "./models/basketball.glb?url";
+import { createBasketball } from "./basketball";
 
 type BounceSurface = "floor" | "wall" | "backboard" | "rim" | "window";
-
-useGLTF.preload(basketballModelUrl);
-
-// One shared sphere for every ball's outline + stroke pass. At most one ball is
-// ever highlighted, so allocating 2 × BALL_COUNT identical spheres was pure waste.
-const outlineSphere = new THREE.SphereGeometry(BALL_RADIUS, 12, 12);
 
 /** Infer surface type from ball world position at moment of collision. */
 function detectSurface(pos: {
@@ -73,18 +66,15 @@ export function Basketballs() {
   const {
     bodyRefs,
     ownedEntityIds,
-    visualRefs,
+    registerVisual,
     grabCandidateRef,
     atSpawn,
     releaseFromSpawn,
   } = useEquipment();
   const { broadcastSoundEvent } = useGameSync();
-  const outlineRefs = useRef<(THREE.Mesh | null)[]>(
-    Array(BALL_COUNT).fill(null),
-  );
-  const strokeRefs = useRef<(THREE.Mesh | null)[]>(
-    Array(BALL_COUNT).fill(null),
-  );
+  const outlines = useRef<(THREE.Group | null)[]>([]);
+  const [ball] = useState(createBasketball);
+  useEffect(() => () => ball.dispose(), [ball]);
 
   // Velocity sampled at end of each frame — used as pre-collision speed estimate
   const prevVelocities = useRef(
@@ -93,32 +83,15 @@ export function Basketballs() {
   // Per-ball cooldown timestamp (ms) to suppress rapid-fire sounds from sustained contact
   const lastBounceMs = useRef(RACK_SLOT_POSITIONS.map(() => 0));
 
-  const { scene } = useGLTF(basketballModelUrl);
-
-  const modelScale = useMemo(() => {
-    // Clone scene to not mutate the cached scene's matrices when measuring
-    const cloned = scene.clone();
-    const box = new THREE.Box3().setFromObject(cloned);
-    const size = box.getSize(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z);
-    return maxDim > 0 ? (BALL_RADIUS * 2) / maxDim : 1;
-  }, [scene]);
-
   useFrame(({ gl }) => {
-    // Keep resolution in sync with the game render target so the
-    // screen-space outline stays at a constant pixel width.
+    // The reset button also uses these screen-space outline materials.
     updateOutlineResolution(gl);
-
     const candidate = grabCandidateRef.current;
-    outlineRefs.current.forEach((mesh, i) => {
-      if (mesh) mesh.visible = i === candidate;
-    });
-    strokeRefs.current.forEach((mesh, i) => {
-      if (mesh) mesh.visible = i === candidate;
-    });
-
-    bodyRefs.current.forEach((ballRef, i) => {
-      if (!ballRef || i >= BALL_COUNT) return;
+    for (let i = 0; i < BALL_COUNT; i++) {
+      const outline = outlines.current[i];
+      if (outline) outline.visible = i === candidate;
+      const ballRef = bodyRefs.current[i];
+      if (!ballRef) continue;
 
       if (atSpawn.current[i]) {
         // --- Rack ball: keep kinematic at slot position ---
@@ -127,7 +100,8 @@ export function Basketballs() {
         const dx = p.x - sp[0];
         const dy = p.y - sp[1];
         const dz = p.z - sp[2];
-        if (dx * dx + dy * dy + dz * dz > 0.09) {
+        const distanceSq = dx * dx + dy * dy + dz * dz;
+        if (distanceSq > 0.09) {
           // Ball has moved more than 0.3m from its slot — someone grabbed it
           releaseFromSpawn(i);
         } else {
@@ -139,18 +113,20 @@ export function Basketballs() {
               true,
             );
           }
-          ballRef.setNextKinematicTranslation({
-            x: sp[0],
-            y: sp[1],
-            z: sp[2],
-          });
+          // Resting rack positions round to floats in Rapier.
+          if (distanceSq > 1e-10)
+            ballRef.setNextKinematicTranslation({
+              x: sp[0],
+              y: sp[1],
+              z: sp[2],
+            });
         }
       } else {
         // Snapshot velocity after physics step — available as pre-collision speed next frame
         const v = ballRef.linvel();
-        prevVelocities.current[i] = { x: v.x, y: v.y, z: v.z };
+        prevVelocities.current[i] = v;
       }
-    });
+    }
   });
 
   return (
@@ -200,34 +176,32 @@ export function Basketballs() {
             collisionGroups={BALL_COLLISION_GROUPS}
           />
 
-          <group
-            ref={(r) => {
-              visualRefs.current[i] = r;
-            }}
+          <mesh
+            ref={(mesh) => registerVisual(i, mesh)}
+            geometry={ball.geometry}
+            material={ball.material}
+            rotation={[i * 0.47, i * 0.83, i * 0.31]}
+            castShadow
+            receiveShadow
           >
-            <Center scale={modelScale}>
-              <Clone object={scene} castShadow receiveShadow />
-            </Center>
-          </group>
-
-          <mesh
-            ref={(ref) => {
-              strokeRefs.current[i] = ref;
-            }}
-            visible={false}
-            renderOrder={1}
-            geometry={outlineSphere}
-            material={sharedStrokeMat}
-          />
-          <mesh
-            ref={(ref) => {
-              outlineRefs.current[i] = ref;
-            }}
-            visible={false}
-            renderOrder={2}
-            geometry={outlineSphere}
-            material={sharedOutlineMat}
-          />
+            <group
+              ref={(group) => {
+                outlines.current[i] = group;
+              }}
+              visible={false}
+            >
+              <mesh
+                renderOrder={1}
+                geometry={ball.geometry}
+                material={sharedStrokeMat}
+              />
+              <mesh
+                renderOrder={2}
+                geometry={ball.geometry}
+                material={sharedOutlineMat}
+              />
+            </group>
+          </mesh>
         </RigidBody>
       ))}
     </>

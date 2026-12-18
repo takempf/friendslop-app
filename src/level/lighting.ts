@@ -117,7 +117,7 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
   geometry.setAttribute("spill", spill);
 }
 
-// Evaluate the emitter integral once per architectural vertex. Interpolate
+// Evaluate the emitter integral once per vertex. Interpolate
 // the two lobes independently so textures and analytic court lines still
 // determine the colour at each pixel.
 const panelVaryings = /* glsl */ `
@@ -173,32 +173,37 @@ export function applySpill(material: MeshStandardMaterial) {
         "#include <lights_fragment_end>",
         "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * vSpill;",
       );
+    applyPanelLighting(shader);
+  };
+}
 
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
+export function applyPanelLighting(
+  shader: Parameters<MeshStandardMaterial["onBeforeCompile"]>[0],
+) {
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      "#include <common>",
+      `#include <common>
         #include <lights_pars_begin>
         #include <lights_physical_pars_fragment>
         uniform float roughness, metalness;
         ${panelVaryings}`,
-      )
-      .replace(
-        "#include <project_vertex>",
-        "#include <project_vertex>\n" + panelLighting,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <lights_physical_pars_fragment>",
-        `#include <lights_physical_pars_fragment>
+    )
+    .replace(
+      "#include <project_vertex>",
+      "#include <project_vertex>\n" + panelLighting,
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      "#include <lights_physical_pars_fragment>",
+      `#include <lights_physical_pars_fragment>
         #undef RE_Direct_RectArea
         ${panelVaryings}`,
-      )
-      .replace(
-        "#include <lights_fragment_end>",
-        `#include <lights_fragment_end>
+    )
+    .replace(
+      "#include <lights_fragment_end>",
+      `#include <lights_fragment_end>
         reflectedLight.directDiffuse += diffuseColor.rgb * vPanelDiffuse;
         reflectedLight.directSpecular += vPanelSpecular + diffuseColor.rgb * vPanelMetal;`,
-      );
-  };
+    );
 }
