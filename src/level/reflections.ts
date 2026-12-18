@@ -3,12 +3,12 @@ import { rooms, type Room, type Finish } from "./layout";
 import { signal } from "./markings";
 
 const tint: Partial<Record<Finish, string>> = {
-  steel: "#1c293e",
-  rubber: "#273144",
+  steel: "#363e44",
+  rubber: "#303439",
   aluminum: "#a4b1bf",
   enamel: "#d7e0ec",
   stone: "#b4bfcd",
-  concrete: "#838587",
+  concrete: "#858582",
   obsidian: "#1c1d29",
   // Low alpha tags panes opening onto the sky for the glass shader.
   glass: "rgba(174,220,255,0.25)",

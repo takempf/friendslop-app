@@ -11,9 +11,11 @@ import {
   CONSOLE_WALL,
   trialButton,
 } from "@/constants/range";
-import { EQUIPMENT } from "@/gameplay/equipment";
+import { LAB, POOL } from "@/constants/lab";
+import { EQUIPMENT, LAB_GUNS } from "@/gameplay/equipment";
 import { atriumSpawn, rooms, type Point } from "./layout";
 import {
+  BOARD_THICKNESS,
   BOARD_Y,
   COURT,
   HOOPS,
@@ -31,7 +33,9 @@ let world: RAPIER.World;
 beforeAll(async () => {
   await RAPIER.init();
   world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-  for (const room of rooms)
+  for (const room of rooms) {
+    for (const { vertices, indices } of room.meshColliders)
+      world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices));
     for (const {
       center,
       size: [x, y, z],
@@ -48,6 +52,7 @@ beforeAll(async () => {
           : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2)
         ).setTranslation(...center),
       );
+  }
   world.step();
 });
 afterAll(() => world.free());
@@ -62,6 +67,19 @@ function ray(start: Point, end: Point) {
     true,
   );
 }
+
+it("supports objects on the lobby seats and center tables while leaving space underneath", () => {
+  for (const z of [-13, -27]) {
+    for (const offset of [-1.78, -0.86, 0, 0.86, 1.78]) {
+      const u = z + offset;
+      expect(ray([-0.88, 1, u], [-0.88, 0.1, u])?.timeOfImpact).toBeCloseTo(
+        0.53,
+        2,
+      );
+      expect(ray([-0.35, 0.12, u], [-1.4, 0.12, u])).toBeNull();
+    }
+  }
+});
 
 function walk(...points: Point[]) {
   const body = new RAPIER.Capsule(0.5, 0.5);
@@ -84,7 +102,7 @@ function walk(...points: Point[]) {
   }
 }
 
-it("gives all eight arrival slots clear approaches to both activities", () => {
+it("gives all eight arrival slots clear approaches to all three rooms", () => {
   for (let id = 0; id < 8; id++) {
     const { position, yaw } = atriumSpawn(id);
     const [x, , z] = position;
@@ -95,17 +113,43 @@ it("gives all eight arrival slots clear approaches to both activities", () => {
       const forward = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const dir = new Vector3(...door).sub(new Vector3(...eye));
       expect(forward.dot(dir)).toBeGreaterThan(0);
-      // Both destinations are ahead, one on either side of the player.
+      if (gate === gates.lab) continue;
       expect(Math.sign(forward.cross(dir).y)).toBe(
         gate === gates.court ? 1 : -1,
       );
     }
+    walk(
+      position,
+      [-3, 1.04, -20],
+      [-10, 1.04, -20],
+      [-13, 1.04, -22],
+      [-25, 1.04, -22],
+    );
     walk(position, [COURT.x, 1.04, COURT.entryZ], [COURT.x, 1.04, COURT.z]);
     walk(
       position,
       [RANGE.x, 1.04, RANGE.entrance],
       [RANGE.x, 1.04, RANGE.firingLine + 3],
     );
+  }
+});
+it("keeps lab equipment and reset within reach and provides two sloping exits from the tank", () => {
+  for (const target of [LAB.reset, ...LAB_GUNS.map((g) => g.spawn)]) {
+    const eye: Point = [-3.6, 1.83, target[2]];
+    expect(new Vector3(...eye).distanceTo(new Vector3(...target))).toBeLessThan(
+      2.5,
+    );
+    expect(ray(eye, target)).toBeNull();
+    walk([-3.6, 1.04, LAB.z], [eye[0], 1.04, eye[2]]);
+  }
+  for (const s of [-1, 1]) {
+    for (const t of [0.1, 0.5, 0.9]) {
+      const z = POOL.z + s * (POOL.halfZ - 3 * t);
+      expect(ray([POOL.x, 1, z], [POOL.x, -2, z])?.timeOfImpact).toBeCloseTo(
+        1 - POOL.bottom * t,
+        3,
+      );
+    }
   }
 });
 it("avoids spawning a late joiner inside peers occupying the preferred slots", () => {
@@ -203,8 +247,8 @@ it("centers the sideline entrance and leaves four metres of uninterrupted maple 
   expect(ray([x, 8, z], [x, 8, entryZ - 2])?.timeOfImpact).toBeCloseTo(
     halfWidth,
   );
-  // Follow each boundary, close to the walls and just outside the paint.
-  for (const inset of [0.6, 3.4]) {
+  // Follow each boundary, close to the walls and just behind the posts.
+  for (const inset of [0.6, 2.8]) {
     const dx = halfLength - inset,
       dz = halfWidth - inset;
     walk(
@@ -217,27 +261,54 @@ it("centers the sideline entrance and leaves four metres of uninterrupted maple 
   }
 });
 
-it("leaves the planter location clear and both concrete ends solid with one arm each", () => {
+it("leaves the planter location clear and both concrete ends solid", () => {
   walk([10, 1.04, -18], [10, 1.04, -12]);
-  for (const { end, faceX } of HOOPS) {
+  for (const { end } of HOOPS) {
     const wall = COURT.x + end * COURT.halfLength;
     for (const [offset, y] of [
       [-8.64, 2.36],
       [0.62, BOARD_Y],
       [0, 7],
-      [0, 1],
+      [0.62, 1],
     ]) {
       const z = COURT.z + offset;
       expect(
         ray([COURT.x, y, z], [wall + end, y, z])?.timeOfImpact,
       ).toBeCloseTo(COURT.halfLength);
     }
-    expect(
-      ray([faceX + end, BOARD_Y, COURT.z], [wall, BOARD_Y, COURT.z])
-        ?.timeOfImpact,
-    ).toBe(0);
   }
 });
+
+it.each(HOOPS)(
+  "curves the support at end $end from the board to the floor and clears the wall",
+  ({ end, faceX, rim }) => {
+    const back = faceX + end * BOARD_THICKNESS;
+    const along = (distance: number) => back + end * distance;
+    const z = rim.z;
+    const top = (distance: number) =>
+      ray([along(distance), BOARD_Y + 1, z], [along(distance), BOARD_Y - 1, z])
+        ?.timeOfImpact;
+
+    // Straight for one metre, then the outside of the elbow at 45 degrees.
+    expect(top(0.1)).toBeCloseTo(0.9, 3);
+    expect(top(1)).toBeCloseTo(0.9, 3);
+    const diagonal = 0.65 / Math.sqrt(2);
+    expect(top(1 + diagonal)).toBeCloseTo(1.55 - diagonal, 3);
+    for (const y of [0.02, 1.83, 2.85]) {
+      expect(ray([back, y, z], [along(2), y, z])?.timeOfImpact).toBeCloseTo(
+        1.45,
+        3,
+      );
+      expect(
+        ray([along(1.55), y, z - 1], [along(1.55), y, z + 1])?.timeOfImpact,
+      ).toBeCloseTo(0.9, 3);
+    }
+    const wall = COURT.x + end * COURT.halfLength;
+    expect(
+      ray([along(1.8), BOARD_Y, z], [wall + end, BOARD_Y, z])?.timeOfImpact,
+    ).toBeCloseTo(Math.abs(wall - along(1.8)), 3);
+  },
+);
 
 it("supports all eight balls within reach on either side of the door", () => {
   for (const item of Object.values(EQUIPMENT)) {
@@ -247,6 +318,20 @@ it("supports all eight balls within reach on either side of the door", () => {
     expect(ray([x, 1.83, COURT.entryZ + 1.3], [x, y, z])).toBeNull();
     expect(Math.abs(x - COURT.x)).toBeGreaterThan(gates.court.width / 2);
     expect(z).toBeLessThan(COURT.entryZ);
+  }
+});
+
+it("gives the atrium and court one inch of glass with matching solid walls", () => {
+  for (const room of rooms) {
+    for (const pane of room.pieces) {
+      if (!("bays" in pane)) continue;
+      expect(Math.min(pane.size[0], pane.size[2])).toBeCloseTo(0.0254, 6);
+      expect(room.colliders).toContainEqual({
+        center: pane.center,
+        size: pane.size,
+        restitution: 0.68,
+      });
+    }
   }
 });
 
@@ -269,12 +354,17 @@ it("keeps glass on the sidelines with slim clips every two metres", () => {
           Math.abs(center[0] - seamX) < 1e-5 &&
           Math.sign(center[2] - COURT.z) === side,
       );
-      expect(seam.map(({ center }) => center[1])).toEqual([1, 3, 5, 7, 9, 11]);
+      for (const jaw of [-1, 1]) {
+        const levels = seam
+          .filter(({ center }) => Math.sign(center[2] - z) === jaw)
+          .map(({ center }) => center[1]);
+        expect(levels).toEqual([1, 3, 5, 7, 9, 11]);
+      }
       for (const {
         center: [, , u],
         size: [, height, depth],
       } of seam) {
-        expect(u + (side * depth) / 2).toBeCloseTo(face, 5);
+        expect(Math.abs(u - z)).toBeCloseTo((thickness + depth) / 2, 5);
         expect(Math.max(depth, height)).toBeLessThanOrEqual(0.0254);
       }
     }
@@ -291,13 +381,13 @@ it("aligns downward area lights with the faces of each bank of ceiling panels", 
   expect(group.children).toHaveLength(6);
   for (const room of rooms) {
     expect(room.diffusers).toHaveLength(
-      { court: 4, atrium: 2, range: 12 }[room.zone],
+      { court: 4, atrium: 2, range: 12, lab: 6 }[room.zone],
     );
     for (const {
       center: [x, y, z],
       size: [w, , d],
     } of room.diffusers) {
-      update(z);
+      update(x, z);
       const light = group.children.find(
         (l) => l.position.x === x && l.position.z === z,
       );
@@ -367,6 +457,37 @@ it("keeps reset reachable and flutes both inward-facing walls in one concrete me
     expect(groove).toBeGreaterThan(24);
   }
   meshes.forEach(({ geometry }) => geometry.dispose());
+});
+
+it("keeps the cast panels aligned to the large walls without tiling over the flutes", () => {
+  for (const room of rooms) {
+    const batches = batchRoom(room);
+    const { form, position, normal } = batches.find(
+      (b) => b.finish === "concrete",
+    )!.geometry.attributes;
+    const relief = room.pieces.find((piece) => "flutes" in piece);
+    let panels = 0;
+    for (let i = 0; i < form.count; i++) {
+      if (form.getZ(i) === 0) continue;
+      if (
+        form.getZ(i) < 2 ||
+        form.getW(i) < 1.7 ||
+        Math.abs(normal.getY(i)) > 0.01
+      )
+        throw Error("Formwork on a narrow or nonvertical face");
+      if (
+        relief &&
+        Math.abs(position.getX(i) - relief.center[0]) <=
+          relief.size[0] / 2 + 0.001 &&
+        Math.abs(position.getY(i) - relief.center[1]) < relief.size[1] / 2 &&
+        Math.abs(position.getZ(i) - relief.center[2]) < relief.size[2] / 2 - 0.1
+      )
+        throw Error("Formwork bleeds into a ribbed wall");
+      panels++;
+    }
+    expect(panels).toBeGreaterThan(0);
+    batches.forEach((b) => b.geometry.dispose());
+  }
 });
 
 it("merges room details by finish and keeps every vertex finite", () => {

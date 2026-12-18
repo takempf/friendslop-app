@@ -2,22 +2,28 @@ import type { Camera, Vector3 } from "three";
 import type { ActiveDevice } from "@/input/actions";
 import type { AimState, TargetingConfig } from "@/targeting/types";
 import { screenToWorldDirection } from "@/targeting/screenRay";
-import { resolveAssistStrengths } from "@/targeting/assistPolicy";
+import {
+  autoAimEnabled,
+  resolveAssistStrengths,
+  type AutoAimSettings,
+} from "@/targeting/assistPolicy";
 import { pickAssistedDirection } from "@/targeting/throwCorrection";
 import type { EquipmentBehavior } from "./EquipmentBehavior";
 
-/** Held tools fire through the displayed reticle, including while it is moving
- * between locks. Throwables retain their device-scaled launch correction. */
+/** Requested direction before inertia and kick. Interaction highlights and a
+ * previous device's lock must never steer an item. */
 export function resolveEquipmentAim(
   camera: Camera,
   aspect: number,
   aim: AimState,
   behavior: Pick<EquipmentBehavior, "use" | "aimTargetKind">,
   device: ActiveDevice,
-  config: TargetingConfig,
+  config: TargetingConfig & AutoAimSettings,
   out: Vector3,
 ): Vector3 {
-  if (behavior.use || aim.isManualAiming)
+  const assisted =
+    aim.targetKind === behavior.aimTargetKind && autoAimEnabled(device, config);
+  if (aim.isManualAiming || (behavior.use && assisted))
     return screenToWorldDirection(
       camera,
       aim.screenX,
@@ -27,10 +33,11 @@ export function resolveEquipmentAim(
     );
 
   out.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  if (!assisted) return out;
   const assist = resolveAssistStrengths(device, config);
   return pickAssistedDirection(
     out,
-    aim.targetKind === behavior.aimTargetKind ? aim.targetPoint : null,
+    aim.targetPoint,
     camera.position,
     assist.yaw,
     assist.pitch,

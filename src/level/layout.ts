@@ -1,20 +1,19 @@
+import type { BufferGeometry } from "three";
 import { COURT, HOOPS } from "@/constants/basketball";
 import { RANGE } from "@/constants/range";
+import { LAB, POOL } from "@/constants/lab";
+import { fitLab } from "./lab";
 import { fitRange } from "./range";
 import { entryWall, entranceHalfSpan, courtHeight, goalWall } from "./court";
-import {
-  ceilingPanels,
-  panelBanks,
-  entryFrame,
-  gates,
-  windowBench,
-} from "./fixtures";
+import { ceilingPanels, panelBanks, entryFrame, gates } from "./fixtures";
 import { type Plate } from "./plates";
+import { windowBench } from "./seating";
 
 export type Point = [number, number, number];
 export type Finish =
   | "glass"
   | "steel"
+  | "weave"
   | "aluminum"
   | "enamel"
   | "stone"
@@ -24,11 +23,14 @@ export type Finish =
   | "deck"
   | "rubber"
   | "orange"
+  | "lab"
+  | "green"
   | "blue"
   | "warm"
   | "cool"
   | "obsidian";
-export type Zone = "court" | "atrium" | "range";
+export type Zone = "court" | "atrium" | "range" | "lab";
+export const GLASS_DEPTH = 0.0254; // One inch, measured outwards from the playing area.
 
 export interface Box {
   center: Point;
@@ -36,6 +38,7 @@ export interface Box {
 }
 export type Piece = { finish: Finish } & (
   | Box
+  | { geometry: BufferGeometry }
   | (Box & { finish: "glass"; bays: number })
   | (Box & { finish: "aluminum"; clip: true })
   | (Box & { finish: "concrete"; flutes: number; end: -1 | 1 })
@@ -49,6 +52,11 @@ export class Room {
   pieces: Piece[] = [];
   diffusers: Box[] = [];
   colliders: (Box & { restitution: number; plate?: Plate })[] = [];
+  meshColliders: {
+    vertices: Float32Array;
+    indices: Uint32Array;
+    restitution: number;
+  }[] = [];
   readonly zone: Zone;
   readonly floor: Box;
   constructor(
@@ -74,6 +82,15 @@ export class Room {
     this.trim(finish, center, size);
     this.colliders.push({ center, size, restitution });
   }
+  solidMesh(finish: Finish, geometry: BufferGeometry, restitution = 0.5) {
+    if (!geometry.index) throw Error("A solid mesh needs indexed triangles");
+    this.pieces.push({ finish, geometry });
+    this.meshColliders.push({
+      vertices: new Float32Array(geometry.attributes.position.array),
+      indices: new Uint32Array(geometry.index.array),
+      restitution,
+    });
+  }
   beam(finish: Finish, from: Point, to: Point, width: number, depth = width) {
     this.pieces.push({ finish, from, to, width, depth });
   }
@@ -91,7 +108,7 @@ export class Room {
   /** Bonded vertical panes share one smooth collider across the joints. */
   windows(
     axis: "x" | "z",
-    fixed: number,
+    inside: number,
     start: number,
     end: number,
     height: number,
@@ -102,26 +119,40 @@ export class Room {
       axis === "x" ? [v, y, u] : [u, y, v];
     const mid = (start + end) / 2;
     const span = end - start;
-    const center = along(mid, bottom + height / 2, fixed);
-    const glassDepth = 0.1;
-    const size = along(span, height, glassDepth);
+    const inward = Math.sign(this.floor.center[axis === "x" ? 0 : 2] - inside);
+    const center = along(
+      mid,
+      bottom + height / 2,
+      inside - (inward * GLASS_DEPTH) / 2,
+    );
+    const size = along(span, height, GLASS_DEPTH);
     this.pieces.push({ finish: "glass", center, size, bays });
     this.colliders.push({ center, size, restitution: 0.68 });
-    // Seat the clips against the room-facing surface of the glass.
-    const clipDepth = 0.012;
-    const inward = Math.sign(this.floor.center[axis === "x" ? 0 : 2] - fixed);
-    const clipCenter = fixed + (inward * (glassDepth + clipDepth)) / 2;
+    // Thin matching jaws pinch the seam from opposite faces.
+    const clipDepth = 0.007;
     const clips = Math.max(1, Math.floor(height / 2));
     for (let i = 1; i < bays; i++) {
       const u = start + (span * i) / bays;
       for (let j = 0; j < clips; j++) {
         const y = bottom + height / 2 + 2 * j - (clips - 1);
-        this.pieces.push({
-          finish: "aluminum",
-          clip: true,
-          center: along(u, y, clipCenter),
-          size: along(0.08, 0.02, clipDepth),
-        });
+        for (const face of [-1, 1]) {
+          const offset = (face * (GLASS_DEPTH + clipDepth) - GLASS_DEPTH) / 2;
+          this.pieces.push({
+            finish: "aluminum",
+            clip: true,
+            center: along(u, y, inside + inward * offset),
+            size: along(0.08, 0.02, clipDepth),
+          });
+        }
+        const pin = (d: number) => along(u, y, inside + inward * d);
+        this.taper(
+          "steel",
+          pin(-GLASS_DEPTH - clipDepth - 0.001),
+          pin(clipDepth + 0.001),
+          0.004,
+          0.004,
+          8,
+        );
       }
     }
   }
@@ -174,7 +205,7 @@ function court() {
   // The glazed sidelines stop at the solid partition shared with the atrium.
   room.windows(
     "z",
-    z + halfWidth + 0.05,
+    z + halfWidth,
     x - halfLength,
     x + halfLength,
     courtHeight,
@@ -182,7 +213,7 @@ function court() {
   );
   room.windows(
     "z",
-    entryZ - 0.05,
+    entryZ,
     x - halfLength,
     x - entranceHalfSpan,
     courtHeight,
@@ -190,7 +221,7 @@ function court() {
   );
   room.windows(
     "z",
-    entryZ - 0.05,
+    entryZ,
     x + entranceHalfSpan,
     x + halfLength,
     courtHeight,
@@ -202,8 +233,7 @@ function court() {
 function atrium() {
   const room = new Room("atrium", "tile", [6, -0.25, -20], [16, 0.5, 20], 0.65);
   const { x, entrance, halfWidth, ceiling } = RANGE;
-  for (const side of [-2, 14])
-    room.windows("x", side, entrance, COURT.entryZ, room.ceiling, 8);
+  room.windows("x", 13.95, entrance, COURT.entryZ, room.ceiling, 8);
   // The north partition spans the wider, taller range behind the atrium.
   const top = gates.range.clearance + gates.range.height;
   const side = halfWidth - gates.range.width / 2;
@@ -220,9 +250,45 @@ function atrium() {
   );
   entryFrame(room, "range");
   ceilingPanels(room);
-  // The wayfinding strip sits on the west glazing above the benches.
-  room.trim("obsidian", [-1.89, 2.75, -20], [0.12, 0.82, 6.42]);
-  for (const z of [-16, -24]) windowBench(room, z);
+  // A suspended directory above the junction leaves all three views open.
+  room.trim("obsidian", [2, 6.68, -20], [0.12, 0.95, 9.9]);
+  for (const s of [-1, 1]) {
+    const z = LAB.z + s * 7;
+    windowBench(room, z);
+    room.taper(
+      "steel",
+      [2, 7.14, LAB.z + s * 4.25],
+      [2, 10, LAB.z + s * 4.25],
+      0.024,
+      0.024,
+    );
+    // Paired reliefs above the gallery seats. The folds catch light from the ceiling.
+    room.trim("obsidian", [-1.72, 3.33, z], [0.12, 3.6, 3.6]);
+    for (let i = -8; i <= 8; i++) {
+      const phase = i * 0.38;
+      const depth = 0.15 + 0.12 * Math.cos(phase);
+      room.trim(
+        i === 0 ? "green" : "enamel",
+        [-1.66 + depth / 2, 3.33 + 0.39 * Math.sin(phase), z + s * i * 0.185],
+        [depth, 1.85 + 0.7 * Math.cos(phase), 0.135],
+      );
+    }
+  }
+  const upper = gates.lab.clearance + gates.lab.height;
+  for (const s of [-1, 1]) {
+    const span = 10 - gates.lab.width / 2;
+    room.solid(
+      "concrete",
+      [LAB.entrance, room.ceiling / 2, LAB.z + s * (10 - span / 2)],
+      [0.44, room.ceiling, span],
+    );
+  }
+  room.solid(
+    "concrete",
+    [LAB.entrance, (room.ceiling + upper) / 2, LAB.z],
+    [0.44, room.ceiling - upper, gates.lab.width],
+  );
+  entryFrame(room, "lab");
   return room;
 }
 
@@ -239,4 +305,17 @@ function range() {
   return room;
 }
 
-export const rooms = [atrium(), court(), range()];
+function lab() {
+  // One continuous subfloor below the tank. The raised deck surrounds it.
+  const room = new Room(
+    "lab",
+    "stone",
+    [(LAB.entrance + LAB.back) / 2, POOL.bottom - 0.25, LAB.z],
+    [LAB.entrance - LAB.back, 0.5, LAB.halfWidth * 2],
+    0.2,
+  );
+  ceilingPanels(room);
+  fitLab(room);
+  return room;
+}
+export const rooms = [atrium(), court(), range(), lab()];

@@ -121,6 +121,7 @@ it("keeps the gun alone at the bottom of the view across aspect ratios, sprint a
         behavior.hold(
           {
             camera,
+            direction: camera.getWorldDirection(new Vector3()),
             delta: 0,
             moving: false,
             moveX: 0,

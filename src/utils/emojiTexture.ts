@@ -15,7 +15,8 @@ export function getEmojiTexture(emoji: string): THREE.CanvasTexture {
   if (ctx) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = "100px sans-serif";
+    ctx.font =
+      '100px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
     // Draw the emoji in the center
     ctx.fillText(emoji, 64, 74);
   }

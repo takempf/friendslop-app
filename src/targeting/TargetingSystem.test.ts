@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import * as THREE from "three";
 import { TargetingSystem } from "./TargetingSystem";
 import type {
@@ -68,6 +68,29 @@ describe("TargetingSystem", () => {
 
     const stateAfter = system.update(ctx, config, 0.016);
     expect(stateAfter.targetId).toBeNull();
+  });
+
+  it("drops combat locks when assist is disabled but still selects interactions", () => {
+    const collect = vi.fn();
+    for (const kind of ["shooting-target", "hoop", "world-action"]) {
+      system.registerProvider({
+        kind,
+        isActive: () => true,
+        collect(_ctx, out) {
+          collect(kind);
+          out.push({ id: kind, kind, point: new THREE.Vector3(0, 0, -5) });
+        },
+      });
+    }
+    ctx.isHoldingEquipment = true;
+    ctx.autoAim = true;
+    expect(system.update(ctx, config, 1 / 60).targetKind).toBe(
+      "shooting-target",
+    );
+    collect.mockClear();
+    ctx.autoAim = false;
+    expect(system.update(ctx, config, 1 / 60).targetKind).toBe("world-action");
+    expect(collect).toHaveBeenCalledExactlyOnceWith("world-action");
   });
 
   it("swaps active providers when hold state changes", () => {

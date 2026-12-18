@@ -6,6 +6,7 @@ import {
   THREE_POINT_ARC_RADIUS,
   THREE_POINT_CORNER,
 } from "@/constants/basketball";
+import { POOL } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import { gates } from "./fixtures";
 import { signal } from "./markings";
@@ -103,25 +104,27 @@ const court = /* glsl */ `
 `;
 
 const atrium = /* glsl */ `
-  vec4 route(vec2 p, float span, vec3 color, bool ball) {
+  vec4 route(vec2 p, float span, vec3 color, int icon) {
     float edge = stripe(p.y-span*0.5,span);
-    float paint = edge*max(stripe(p.x,1.9),stripe(p.x+1.1475,0.065));
-    float ticks = dashes(span-p.y-0.0725,0.095,0.25);
-    paint = max(paint,ticks*rectInk(p-vec2(1.19,span-1.125),vec2(0.22,2.25)));
+    float paint = edge*stripe(p.x,1.36);
 
     float white = 0.;
     for (int i=0; i<3; ++i) {
       float offset = p.y-1.3-2.7*float(i);
-      white = max(white,stripe(offset-abs(p.x)*0.885,0.187)*stripe(p.x,1.04));
+      white = max(white,stripe(offset-abs(p.x)*0.8,0.11)*stripe(p.x,.78));
     }
-    vec2 q = (p-vec2(0.,span-1.22))/0.56;
+    vec2 q = (p-vec2(0.,span-1.22))/0.48;
     float r = length(q);
     float symbol = stripe(r-0.93,0.115);
-    if (ball) {
+    if (icon==0) {
       q = mat2(0.896,0.444,-0.444,0.896)*q;
       float seams = max(stripe(q.x,0.115),stripe(q.y,0.115));
       seams = max(seams,stripe(abs(q.x)-0.32-0.44*q.y*q.y,0.115));
       symbol = max(symbol,seams*step(r,0.93));
+    } else if(icon==2) {
+      vec2 axle = q-vec2(0.,-.92);
+      float cable = stripe(dot(axle,vec2(.935,.354)),.082)*stripe(q.y+.39,1.06);
+      symbol = max(symbol,max(cable,stripe(length(q-vec2(-.41,.14)),.54)));
     } else {
       symbol = max(symbol,max(stripe(r-0.47,0.115),stripe(r,0.32)));
       symbol = max(symbol,rectInk(vec2(min(abs(q.x),abs(q.y)),max(abs(q.x),abs(q.y))-0.84),vec2(0.12,0.52)));
@@ -131,9 +134,11 @@ const atrium = /* glsl */ `
   vec4 floorInk(vec2 point) {
     vec2 a = point-vec2(${gates.court.center[0].toFixed(2)},${gates.court.center[2].toFixed(2)});
     vec2 b = point-vec2(${gates.range.center[0].toFixed(2)},${gates.range.center[2].toFixed(2)});
-    vec4 orange = route(-a,9.4,${rgb(signal.orange)},true);
-    vec4 blue = route(b,9.4,${rgb(signal.blue)},false);
-    return orange.a > blue.a ? orange : blue;
+    vec4 orange = route(-a,9.4,${rgb(signal.orange)},0);
+    vec4 blue = route(b,9.4,${rgb(signal.blue)},1);
+    vec2 c=point-vec2(${gates.lab.center[0].toFixed(2)},${gates.lab.center[2].toFixed(2)});
+    vec4 green=route(vec2(-c.y,c.x),6.65,${rgb(signal.green)},2);
+    return green.a>max(orange.a,blue.a)?green:(orange.a > blue.a ? orange : blue);
   }
 `;
 
@@ -160,7 +165,18 @@ const range = /* glsl */ `
   }
 `;
 
+const lab = /* glsl */ `
+  vec4 floorInk(vec2 point) {
+    vec2 p=point-vec2(${POOL.x.toFixed(2)},${POOL.z.toFixed(2)});
+    vec2 edge=abs(p)-vec2(${POOL.halfX.toFixed(2)},${POOL.halfZ.toFixed(2)});
+    float d=max(edge.x,edge.y);
+    float opening=max(stripe(p.y+2.,2.1)*step(edge.y,0.),stripe(p.x,3.1)*step(edge.x,0.));
+    float warning=(1.-opening)*max(stripe(d-.38,.045),stripe(d-.18,.22)*dashes(p.x+p.y,.16,.32));
+    return vec4(${rgb(signal.green)},warning);
+  }
+`;
 export const floorPaint = {
+  lab: strokes + lab,
   court: strokes + court,
   atrium: strokes + atrium,
   range: strokes + range,

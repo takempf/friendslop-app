@@ -1,5 +1,6 @@
 import { ShaderMaterial, UniformsLib, UniformsUtils } from "three";
 import { floorPaint } from "./floorPaint";
+import { GLASS_DEPTH } from "./layout";
 import { roomProjection, type RoomProbe } from "./reflections";
 
 export function glazing({ zone, uniforms, floor }: RoomProbe) {
@@ -19,9 +20,11 @@ export function glazing({ zone, uniforms, floor }: RoomProbe) {
       varying vec3 worldPosition;
       varying vec3 paneNormal;
       varying float pane;
+      varying float depthInPanes;
       void main() {
         worldPosition = (modelMatrix * vec4(position,1.)).xyz;
         pane = uv.x;
+        depthInPanes = uv.y;
         paneNormal = mat3(modelMatrix) * normal;
         gl_Position = projectionMatrix * viewMatrix * vec4(worldPosition,1.);
       }`,
@@ -33,6 +36,7 @@ export function glazing({ zone, uniforms, floor }: RoomProbe) {
       varying vec3 worldPosition;
       varying vec3 paneNormal;
       varying float pane;
+      varying float depthInPanes;
 
       ${roomProjection}
       ${paint || "vec4 floorInk(vec2 p) { return vec4(0.); }"}
@@ -80,11 +84,29 @@ export function glazing({ zone, uniforms, floor }: RoomProbe) {
         float coverage = fresnel + 0.14*highlight;
         vec3 tint = reflected*vec3(0.92,0.98,1.) + vec3(0.008,0.018,0.027);
 
-        // Filter the adhesive line independently of the reflected image.
+        // Trace the refracted view across the slab. A bond reads as a hairline
+        // head-on and reveals its green cut edge and rear lip at a grazing angle.
+        vec3 through = refract(view,paneNormal,1./1.52);
+        vec3 across = vec3(paneNormal.z,0.,-paneNormal.x);
+        vec3 slope = through / max(.1,-dot(through,paneNormal));
+        float shift = depthInPanes * dot(slope,across);
         float width = max(fwidth(pane),0.0001);
-        float dist = abs(fract(pane+.5)-.5);
-        float seam = clamp((.0015-dist)/width+.5,0.,min(1.,.003/width));
-        gl_FragColor = vec4(mix(tint,vec3(.59,.78,.9),seam),coverage+.22*seam);
+        float front = fract(pane+.5)-.5;
+        float rear = front + shift;
+        float span = .5 * abs(shift) + .001;
+        float edge = clamp((span-abs(front+.5*shift))/width+.5,0.,min(1.,2.*span/width));
+        float lip = clamp((.0009-abs(front))/width+.5,0.,min(1.,.0018/width));
+        float bond = clamp((.001-abs(rear))/width+.5,0.,min(1.,.002/width));
+        float rearY = worldPosition.y + slope.y * ${GLASS_DEPTH};
+        float endGap = roomExtent.y - abs(rearY - roomCenter.y);
+        float aa = max(.0001,.5*fwidth(rearY));
+        edge = max(edge,1.-smoothstep(-aa,aa,endGap));
+        bond = max(bond,1.-smoothstep(.001,.002+aa,abs(endGap)));
+        if (depthInPanes == 0.) { edge = 1.; lip = bond = 0.; }
+        tint = mix(tint,vec3(.034,.16,.15),.78*edge);
+        tint = mix(tint,vec3(.008,.04,.05),.9*bond);
+        tint = mix(tint,vec3(.54,.79,.82),.76*lip);
+        gl_FragColor = vec4(tint,min(.92,coverage+.33*edge+.14*bond+.18*lip));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

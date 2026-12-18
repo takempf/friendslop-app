@@ -82,7 +82,7 @@ function Gun({
       <CuboidCollider
         position={model.center}
         args={model.halfSize}
-        mass={0.8}
+        mass={WEAPONS[weapon].massKg}
         collisionGroups={BALL_COLLISION_GROUPS}
       />
       <group

@@ -7,10 +7,18 @@ import { targetingSystem } from "./TargetingSystem";
 import { EquipmentProvider } from "./providers/equipmentProvider";
 import { ResetButtonProvider } from "./providers/resetButtonProvider";
 import { HoopProvider } from "./providers/hoopProvider";
-import { reticleCircleElement } from "@/components/HUD/Reticle/reticleCircleElement";
+import {
+  interactionElement,
+  reticleCircleElement,
+  reticleDotElement,
+} from "@/components/HUD/Reticle/reticleCircleElement";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { gameConfig } from "@/config";
 import { aimCursor } from "@/input/aimCursor";
+import { useInput } from "@/input/useInput";
+import { autoAimEnabled } from "./assistPolicy";
+import { aimState } from "./aimState";
+import { HELD_PRESENTATION_PRIORITY } from "@/gameplay/frameOrder";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import { TARGET_KINDS, type TargetingContext } from "./types";
 import type { OcclusionPredicate } from "./occlusion";
@@ -23,10 +31,13 @@ const OCCLUSION_EPSILON = 0.05;
 
 export function useTargeting(): void {
   const { camera, size } = useThree();
+  const input = useInput();
   const { rapier, world } = useRapier();
   const {
     bodyRefs,
     heldEntityRef,
+    heldPropRef,
+    heldPose,
     grabCandidateRef,
     buttonCandidateRef,
     lastThrowRef,
@@ -98,8 +109,11 @@ export function useTargeting(): void {
     const ctx = ctxRef.current;
     ctx.camera = camera;
     ctx.aspect = size.width / (size.height || 1);
-    ctx.isHoldingEquipment = heldEntityRef.current !== -1;
-    ctx.heldEquipmentKind = EQUIPMENT[heldEntityRef.current]?.kind;
+    ctx.heldEquipmentKind = heldPropRef.current
+      ? "prop"
+      : EQUIPMENT[heldEntityRef.current]?.kind;
+    ctx.isHoldingEquipment = ctx.heldEquipmentKind !== undefined;
+    ctx.autoAim = autoAimEnabled(input.getActiveDevice(), gameConfig);
     // The cursor is advanced by the input layer at priority -1, above.
     ctx.isManualAiming = aimCursor.active;
     ctx.manualAimX = aimCursor.x;
@@ -111,18 +125,38 @@ export function useTargeting(): void {
     grabCandidateRef.current =
       state.targetKind === TARGET_KINDS.equipment ? state.targetIndex : -1;
     buttonCandidateRef.current = state.targetKind === TARGET_KINDS.resetButton;
-
-    // Move the HUD circle in the same tick as the 3D camera, so it never trails it.
-    const circleEl = reticleCircleElement.current;
-    if (circleEl) {
-      const height = size.height || window.innerHeight;
-      const px = state.screenX * height;
-      const py = -state.screenY * height;
-      const scale = state.isManualAiming ? 1.1 : 1 - 0.1 * state.lock;
-      circleEl.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${scale})`;
-      circleEl.style.opacity = state.isManualAiming
-        ? "1"
-        : `${0.6 + 0.4 * state.lock}`;
-    }
   }, -0.6);
+
+  // Read the final pose after Rapier, including on frames between ticks.
+  useFrame(() => {
+    const height = size.height || window.innerHeight;
+    const dot = reticleDotElement.current;
+    if (dot)
+      dot.style.transform = aimCursor.active
+        ? `translate3d(${aimCursor.x * height}px, ${-aimCursor.y * height}px, 0)`
+        : "";
+    const circleEl = reticleCircleElement.current;
+    const pose = heldPose.current.get(heldEntityRef.current);
+    const action = interactionElement.current;
+    if (action) {
+      const selected = pose && aimState.targetKind === "world-action";
+      action.style.visibility = selected ? "visible" : "hidden";
+      if (selected)
+        action.style.transform = `translate3d(${aimState.screenX * height}px, ${-aimState.screenY * height}px, 0)`;
+    }
+    if (circleEl) {
+      let px = aimState.screenX * height;
+      let py = -aimState.screenY * height;
+      if (pose) {
+        _rayDir.copy(camera.position).add(pose.direction).project(camera);
+        px = _rayDir.x * size.width * 0.5;
+        py = -_rayDir.y * height * 0.5;
+      }
+      const scale = aimState.isManualAiming ? 1.1 : 1 - 0.1 * aimState.lock;
+      circleEl.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${scale})`;
+      circleEl.style.opacity = aimState.isManualAiming
+        ? "1"
+        : `${0.6 + 0.4 * aimState.lock}`;
+    }
+  }, HELD_PRESENTATION_PRIORITY);
 }

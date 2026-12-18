@@ -38,6 +38,7 @@ type GameConfig = {
   showFps: boolean;
   sceneHeight: SceneHeight;
   shadowSize: number;
+  ambientOcclusion: boolean;
   diagnostics: boolean;
   showPerf: boolean;
   showClouds: boolean;
@@ -51,6 +52,9 @@ type GameConfig = {
   cloudDetail: number;
   /** Disable strafe lean and sprint FOV changes across all devices. */
   reduceCameraMotion: boolean;
+  autoAimMouse: boolean;
+  autoAimGamepad: boolean;
+  autoAimTouch: boolean;
   /** Gamepad support enabled */
   gamepadEnabled: boolean;
   /** Gamepad look sensitivity (radians per second at full deflection) */
@@ -106,6 +110,7 @@ const LS = {
   showFps: "friendslop_graphics_showFps",
   sceneHeight: "friendslop_graphics_sceneHeight",
   shadowSize: "friendslop_graphics_shadowSize",
+  ambientOcclusion: "friendslop_graphics_ambientOcclusion",
   diagnostics: "friendslop_graphics_diagnostics",
   showPerf: "friendslop_graphics_showPerf",
   showClouds: "friendslop_graphics_showClouds",
@@ -115,6 +120,9 @@ const LS = {
   cloudLightSteps: "friendslop_graphics_cloudLightSteps",
   cloudDetail: "friendslop_graphics_cloudDetail",
   reduceCameraMotion: "friendslop_controls_reduceCameraMotion",
+  autoAimMouse: "friendslop_controls_autoAimMouse",
+  autoAimGamepad: "friendslop_controls_autoAimGamepad",
+  autoAimTouch: "friendslop_controls_autoAimTouch",
   gamepadEnabled: "friendslop_controls_gamepadEnabled",
   gamepadLookSensitivity: "friendslop_controls_gamepadLookSensitivity",
   gamepadLookCurve: "friendslop_controls_gamepadLookCurve",
@@ -184,11 +192,15 @@ export const gameConfig: GameConfig = {
   throwSpinMult: 9, // angular velocity = speed × this
   backboardRestitution: 0.25,
   rimRestitution: 0.225,
-  funnelStrength: 0.018, // inward impulse per physics step inside net cylinder
+  funnelStrength: 0.12, // fraction of lost speed redirected by the net's tension
   renderHeight: lsNum(LS.renderHeight, defaultRenderHeight),
   sceneHeight: loadSceneHeight(),
   shadowSize: Number(
     lsEnum(LS.shadowSize, ["0", "1024", "2048"], String(SHADOW_MAP_SIZE)),
+  ),
+  ambientOcclusion: lsBool(
+    LS.ambientOcclusion,
+    lsNum(LS.shadowSize, SHADOW_MAP_SIZE) !== 0,
   ),
   diagnostics: lsBool(LS.diagnostics, false),
   showFps: lsBool(LS.showFps, false),
@@ -199,6 +211,9 @@ export const gameConfig: GameConfig = {
   cloudLightSteps: lsNum(LS.cloudLightSteps, 5),
   cloudDetail: lsNum(LS.cloudDetail, 5),
   reduceCameraMotion: lsBool(LS.reduceCameraMotion, false),
+  autoAimMouse: lsBool(LS.autoAimMouse, false),
+  autoAimGamepad: lsBool(LS.autoAimGamepad, true),
+  autoAimTouch: lsBool(LS.autoAimTouch, true),
   gamepadEnabled: lsBool(LS.gamepadEnabled, true),
   gamepadLookSensitivity: lsNum(LS.gamepadLookSensitivity, 2.5),
   gamepadLookCurve: lsNum(LS.gamepadLookCurve, 1.6),
@@ -217,7 +232,7 @@ export const gameConfig: GameConfig = {
   aimAssistGrabDiameter: lsNum(LS.aimAssistGrabDiameter, 1.0),
   aimAssistSmoothing: lsNum(LS.aimAssistSmoothing, 12),
   aimAssistSlowdown: lsNum(LS.aimAssistSlowdown, 0.45),
-  aimAssistMouseScale: lsNum(LS.aimAssistMouseScale, 0),
+  aimAssistMouseScale: lsNum(LS.aimAssistMouseScale, 1),
   aimAssistStrength: lsNum(LS.aimAssistStrength, 0.5),
   aimAssistPitchStrength: lsNum(LS.aimAssistPitchStrength, 0.2),
   showTargetDebug: lsBool(LS.showTargetDebug, false),

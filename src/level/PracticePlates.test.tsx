@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { extend } from "@react-three/fiber";
+import { useLayoutEffect } from "react";
+import { PropWorld } from "@/gameplay/props/PropWorld";
 import {
   BallCollider,
   CuboidCollider,
@@ -7,6 +9,7 @@ import {
   useRapier,
 } from "@react-three/rapier";
 import {
+  BatchedMesh,
   BoxGeometry,
   CanvasTexture,
   CylinderGeometry,
@@ -23,7 +26,6 @@ import { RANGE } from "@/constants/range";
 import { BALL_RADIUS } from "@/constants/basketball";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import { SharedWorld } from "@/sync/SharedWorld";
-import { CHIP_LIMIT } from "./debris";
 import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
 import { rooms } from "./layout";
 import { PlateMount, PracticePlates } from "./PracticePlates";
@@ -68,11 +70,16 @@ it("ignores shots outside the ceramic face and never extends a broken plate's ti
   expect(shared.records(PLATE_SCOPE).size).toBe(0);
   strikePlates(shared, 2, face, 8);
   strikePlates(shared, 3, face, 9);
-  expect(shared.records(PLATE_SCOPE).get(p.id)).toEqual({ owner: 2, time: 8 });
+  expect(shared.records(PLATE_SCOPE).get(p.id)).toEqual({
+    owner: 2,
+    time: 8,
+    contact: { x: 0, y: 0 },
+  });
   strikePlates(shared, 3, face, 8 + REPAIR_SECONDS);
   expect(shared.records(PLATE_SCOPE).get(p.id)).toEqual({
     owner: 3,
     time: 8 + REPAIR_SECONDS,
+    contact: { x: 0, y: 0 },
   });
   expect(fractureAge(shared, { owner: 1, time: NaN }, 9)).toBe(Infinity);
   expect(fractureAge(shared, { owner: 1, time: 100 }, 9)).toBe(Infinity);
@@ -131,6 +138,44 @@ it.each([30, 144])(
   },
 );
 
+it("only the thrower's simulation reports a hard crate impact", async () => {
+  const doc = new Y.Doc();
+  onTestFinished(() => doc.destroy());
+  world = new SharedWorld(doc);
+  const targets = rooms
+    .flatMap((room) => room.colliders)
+    .filter((c) => c.plate)
+    .slice(0, 2);
+  function Fixture() {
+    const { world: physics, rapier } = useRapier();
+    useLayoutEffect(() => {
+      const props = new PropWorld(rapier, physics);
+      for (const [i, { plate }] of targets.entries()) {
+        const [x, y, z] = plate!.face;
+        props.add("crate", x, y, z + 1.2);
+        props.launch(i, new Vector3(0, 0, -1), null, i + 1);
+      }
+    }, [physics, rapier]);
+    return (
+      <RigidBody type="fixed" colliders={false}>
+        {targets.map((c) => (
+          <PlateMount key={c.plate!.id} {...c} id={c.plate!.id} />
+        ))}
+      </RigidBody>
+    );
+  }
+  const mount = await createPhysicsScene();
+  const { advance } = await mount(
+    <EquipmentProvider>
+      <Fixture />
+    </EquipmentProvider>,
+  );
+  for (let i = 0; i < 30; i++) advance(i / 60);
+  expect([...world.records(PLATE_SCOPE).keys()]).toEqual([
+    targets[0].plate!.id,
+  ]);
+});
+
 it("replicates impacts, applies clock offsets on late join and reassembles without a second packet", async () => {
   const source = new Y.Doc(),
     peer = new Y.Doc();
@@ -168,15 +213,19 @@ it("replicates impacts, applies clock offsets on late join and reassembles witho
   }
   const mount = await createPhysicsScene();
   const { scene, advance } = await mount(<Fixture />);
-  const [intact, chips] = scene.children.filter(
+  const [intact] = scene.children.filter(
     (obj): obj is InstancedMesh => obj instanceof InstancedMesh,
   );
+  const bursts = () =>
+    scene
+      .getObjectByName("practice:chips")!
+      .children.filter((obj): obj is BatchedMesh => obj instanceof BatchedMesh);
   let now = epoch + 1;
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
   onTestFinished(() => clock.mockRestore());
   advance(0);
   expect(intact.count).toBe(plates.length - 1);
-  expect(chips.count).toBe(0);
+  expect(bursts()).toHaveLength(0);
   expect(sound).not.toHaveBeenCalled();
 
   // A fresh impact and an explosion arrive in the same document update.
@@ -192,8 +241,11 @@ it("replicates impacts, applies clock offsets on late join and reassembles witho
   advance(0.04);
   expect(sound).toHaveBeenCalledTimes(3);
   expect(intact.count).toBe(0);
-  expect(chips.count).toBe(CHIP_LIMIT);
-  expect(physics.world.bodies.len()).toBe(CHIP_LIMIT + 1);
+  expect(bursts()).toHaveLength(3);
+  const [chips] = bursts();
+  expect(physics.world.bodies.len()).toBe(
+    bursts().reduce((n, b) => n + b.instanceCount, 1),
+  );
   const m = new Matrix4();
   chips.getMatrixAt(0, m);
   const position = new Vector3().setFromMatrixPosition(m);
@@ -205,11 +257,15 @@ it("replicates impacts, applies clock offsets on late join and reassembles witho
   for (let i = 3; i <= 50; i++) advance(i / 50);
   chips.getMatrixAt(0, m);
   expect(new Vector3().setFromMatrixPosition(m).y).toBeLessThan(position.y);
-  for (let i = 51; i <= 130; i++) advance(i / 50);
-  expect(chips.count).toBe(0);
+  for (let i = 51; i <= 249; i++) advance(i / 50);
+  expect(bursts()).toHaveLength(3);
+  chips.getMatrixAt(0, m);
+  expect(new Vector3().setFromMatrixScale(m).x).toBeCloseTo(1);
+  advance(5.04);
+  expect(bursts()).toHaveLength(0);
   expect(physics.world.bodies.len()).toBe(1);
   now += REPAIR_SECONDS;
-  advance(2.62);
+  advance(5.06);
   expect(intact.count).toBe(plates.length);
   expect(Y.encodeStateVector(peer)).toEqual(state);
   expect(world.records(PLATE_SCOPE).size).toBe(plates.length);

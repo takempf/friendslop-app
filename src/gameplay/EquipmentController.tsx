@@ -5,6 +5,7 @@ import {
   PHYSICS_STEP,
 } from "./frameOrder";
 import { applyWorldPose } from "./HeldPose";
+import { HeldAim } from "./HeldAim";
 import { useRef, useEffect, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier, type RapierRigidBody } from "@react-three/rapier";
@@ -24,6 +25,7 @@ import { EQUIPMENT } from "./equipment";
 import type {
   EquipmentBehavior,
   EquipmentBehaviors,
+  HeldProp,
 } from "./EquipmentBehavior";
 import {
   BALL_COLLISION_GROUPS,
@@ -32,6 +34,7 @@ import {
 import { gameConfig } from "@/config";
 import { resolveEquipmentAim } from "./equipmentAim";
 import { aimState } from "@/targeting/aimState";
+import { autoAimEnabled } from "@/targeting/assistPolicy";
 
 const launchVelocity = new Vector3(),
   forward = new Vector3(),
@@ -41,6 +44,13 @@ const position = new Vector3(),
   rotation = new Quaternion();
 const MAX_CHARGE_TICKS = Math.round(2.5 / PHYSICS_STEP);
 
+function liftThrow(degrees: number) {
+  right.crossVectors(forward, up).normalize();
+  // Looking almost straight up should never pitch a throw behind the player.
+  const elevation = Math.acos(Math.min(1, Math.max(-1, forward.y)));
+  forward.applyAxisAngle(right, Math.min(elevation, (degrees * Math.PI) / 180));
+}
+
 interface ToolAim {
   kind: "tool";
   // Preserve the interpolated eye and zoom that produced the displayed ray.
@@ -49,6 +59,8 @@ interface ToolAim {
   direction: Vector3;
   orientation: Quaternion;
   manual: boolean;
+  autoAim: boolean;
+  targetIndex: number;
 }
 
 export type EquipmentIntent =
@@ -58,11 +70,12 @@ export type EquipmentIntent =
       target: string | null;
       grab: number;
       reset: boolean;
-      holding: number;
+      holding: number | HeldProp;
       orientation: Quaternion;
     }
   | {
-      kind: "release";
+      kind: "throw";
+      prop?: HeldProp;
       orientation: Quaternion;
       direction: Vector3;
     };
@@ -111,6 +124,7 @@ export function useEquipmentController({
     bodyRefs,
     visualRefs,
     heldEntityRef,
+    heldPropRef,
     heldPose,
     worldActions,
     ownedEntityIds,
@@ -125,8 +139,11 @@ export function useEquipmentController({
 
   const [stepView] = useState(() => new Camera());
   const [toolView] = useState(() => new Camera());
+  const [handling] = useState(() => new HeldAim());
+  const [displayDirection] = useState(() => new Vector3());
   const chargeTicks = useRef(0);
-  const chargingId = useRef(-1);
+  const chargingId = useRef<number | HeldProp>(-1);
+  const heldItem = () => heldPropRef.current ?? heldEntityRef.current;
   const releasedVisual = useRef(-1);
   const relativeRotation = useRef(new Quaternion());
   const meter = useRef<HTMLElement | null>(null),
@@ -164,8 +181,11 @@ export function useEquipmentController({
     }
     const holding = heldEntityRef.current;
     const grab = grabCandidateRef.current;
-    const item = EQUIPMENT[holding >= 0 ? holding : grab];
+    const item = heldPropRef.current
+      ? undefined
+      : EQUIPMENT[holding >= 0 ? holding : grab];
     const behavior = item && behaviors[item.kind];
+    const autoAim = autoAimEnabled(input.getActiveDevice(), gameConfig);
     const toolAim: ToolAim | undefined = behavior?.use
       ? {
           kind: "tool",
@@ -174,9 +194,22 @@ export function useEquipmentController({
           direction: aim(behavior, new Vector3()),
           orientation: camera.quaternion.clone(),
           manual: aimState.isManualAiming,
+          autoAim,
+          targetIndex:
+            autoAim && aimState.targetKind === behavior.aimTargetKind
+              ? aimState.targetIndex
+              : -1,
         }
       : undefined;
-    timeline.setViewContext(toolAim);
+    const throwAim =
+      behavior && !behavior.use
+        ? {
+            kind: "throw" as const,
+            orientation: camera.quaternion.clone(),
+            direction: aim(behavior, new Vector3()),
+          }
+        : undefined;
+    timeline.setViewContext(toolAim ?? throwAim);
     timeline.captureActions(({ action, down }) => {
       if (action === "interact" && down) {
         return {
@@ -185,19 +218,22 @@ export function useEquipmentController({
             aimState.targetKind === "world-action" ? aimState.targetId : null,
           grab,
           reset: buttonCandidateRef.current,
-          holding,
+          holding: heldItem(),
           orientation: camera.quaternion.clone(),
         };
       }
       // A tap can wait for physics while the reticle keeps moving.
-      if (down && (action === "fire" || action === "chargeThrow"))
-        return toolAim;
-      if (action !== "chargeThrow" || down || behavior?.use) return;
-      return {
-        kind: "release",
-        orientation: camera.quaternion.clone(),
-        direction: aim(behavior ?? {}, new Vector3()),
-      };
+      if (down && action === "chargeThrow") return toolAim;
+      if (action === "fire" && down && toolAim) return toolAim;
+      if ((action === "fire" && down) || (action === "chargeThrow" && !down))
+        return (
+          throwAim ?? {
+            kind: "throw",
+            prop: heldPropRef.current ?? undefined,
+            orientation: camera.quaternion.clone(),
+            direction: aim({}, new Vector3()),
+          }
+        );
     });
   }, EQUIPMENT_CAPTURE_PRIORITY);
 
@@ -206,10 +242,17 @@ export function useEquipmentController({
     frame: InputFrame,
     delta: number,
     view: Camera = camera,
+    secondsAhead = 0,
   ) {
+    const direction =
+      secondsAhead > 0
+        ? handling.sample(secondsAhead, displayDirection)
+        : handling.direction;
     behaviors[EQUIPMENT[id].kind].hold(
       {
         camera: view,
+        direction,
+        secondsAhead,
         delta,
         moving: Math.hypot(frame.moveX, frame.moveY) > 0.1,
         moveX: frame.moveX,
@@ -222,6 +265,7 @@ export function useEquipmentController({
       rotation,
     );
     heldPose.current.set(id, position, rotation);
+    heldPose.current.direction.copy(direction);
   }
 
   function detach(
@@ -245,6 +289,15 @@ export function useEquipmentController({
     intent: Extract<EquipmentIntent, { kind: "interact" }>,
     frame: InputFrame,
   ) {
+    // Dropping a prop takes precedence even when aiming at another pickup
+    // or a reset switch. Ignore a delayed drop after a reset.
+    const prop = heldPropRef.current;
+    if (prop || typeof intent.holding !== "number") {
+      if (typeof intent.holding !== "number" && intent.holding !== prop) return;
+      prop?.drop();
+      cancelCharge();
+      return;
+    }
     if (intent.target !== null) {
       worldActions.current.get(intent.target)?.();
       return;
@@ -266,6 +319,7 @@ export function useEquipmentController({
       cancelCharge();
       releaseFromSpawn(id);
       heldEntityRef.current = id;
+      handling.reset(EQUIPMENT[id].handling, intent.orientation);
       ownerIds.current.set(id, myId);
       ownedEntityIds.current.add(id);
       ownerVersions.current.set(
@@ -291,6 +345,7 @@ export function useEquipmentController({
     id: number,
     body: RapierRigidBody,
     command: InputCommand<EquipmentIntent>,
+    sprinting: boolean,
     delta: number,
     action?: ToolAction,
     context = command.view,
@@ -308,8 +363,13 @@ export function useEquipmentController({
       tick: command.tick,
       deadlineMs: command.deadlineMs,
       direction: view?.direction ?? aim(behavior, forward),
+      handling,
+      autoAim:
+        view?.autoAim ?? autoAimEnabled(input.getActiveDevice(), gameConfig),
+      targetIndex: view?.targetIndex ?? -1,
       manualAim: view?.manual ?? aimState.isManualAiming,
       moving: Math.hypot(command.frame.moveX, command.frame.moveY) > 0.1,
+      sprinting,
       delta,
       firing:
         action === "fire" || (!action && (buttons.fire || buttons.chargeThrow)),
@@ -328,19 +388,20 @@ export function useEquipmentController({
     id: number,
     body: RapierRigidBody,
     behavior: Extract<EquipmentBehavior, { use?: never }>,
-    context: Extract<EquipmentIntent, { kind: "release" }>,
+    context: Extract<EquipmentIntent, { kind: "throw" }>,
     frame: InputFrame,
+    charge: number | null,
   ) {
     stepView.quaternion.copy(context.orientation);
+    handling.advance(context.direction, PHYSICS_STEP);
     pose(id, frame, PHYSICS_STEP, stepView);
-    forward.copy(context.direction);
-    const ratio = chargeTicks.current / MAX_CHARGE_TICKS;
+    forward.copy(handling.direction);
+    const ratio = charge ?? 0.5;
     const settings = behavior.throwSettings();
     const speed =
       settings.minThrowSpeed +
       (settings.maxThrowSpeed - settings.minThrowSpeed) * ratio;
-    right.crossVectors(forward, up).normalize();
-    forward.applyAxisAngle(right, (settings.throwArcDeg * Math.PI) / 180);
+    liftThrow(charge === null ? 0 : settings.throwArcDeg);
     detach(
       id,
       body,
@@ -362,10 +423,10 @@ export function useEquipmentController({
     command: InputCommand<EquipmentIntent>,
     origin: Vector3Like,
     eyeHeight: number,
+    sprinting = false,
   ) {
     releasedVisual.current = -1;
-    if (command.cancelled || heldEntityRef.current !== chargingId.current)
-      cancelCharge();
+    if (command.cancelled || heldItem() !== chargingId.current) cancelCharge();
     const { frame, transitions } = command;
     stepView.position.set(origin.x, origin.y + eyeHeight, origin.z);
     stepView.projectionMatrix.copy(camera.projectionMatrix);
@@ -380,15 +441,17 @@ export function useEquipmentController({
       }
       const id = heldEntityRef.current;
       const body = bodyRefs.current[id];
-      if (!body) continue;
-      const behavior = behaviors[EQUIPMENT[id].kind];
-      if (behavior.use) {
+      const prop = heldPropRef.current;
+      if (!body && !prop) continue;
+      const behavior = body && behaviors[EQUIPMENT[id].kind];
+      if (body && behavior?.use) {
         const action = toolAction(edge, command);
         if (action) {
           updateTool(
             id,
             body,
             command,
+            sprinting,
             advancedTool === id ? 0 : PHYSICS_STEP,
             action,
             context,
@@ -397,23 +460,55 @@ export function useEquipmentController({
         }
         continue;
       }
-      if (action !== "chargeThrow") continue;
-      if (down) {
-        chargingId.current = id;
+      if (action === "chargeThrow" && down) {
+        chargingId.current = prop ?? id;
         chargeTicks.current = 0;
-      } else if (chargingId.current === id && context?.kind === "release") {
-        launch(id, body, behavior, context, frame);
-      } else cancelCharge();
+        continue;
+      }
+      if (context?.kind !== "throw" || (context.prop && context.prop !== prop))
+        continue;
+      // RT sends both edges at the same timestamp. Keep its press available
+      // for charging and only toss immediately on a dedicated Fire binding.
+      if (
+        action === "fire" &&
+        transitions.some(
+          (other) =>
+            other.action === "chargeThrow" &&
+            other.down &&
+            other.time === edge.time,
+        )
+      )
+        continue;
+      if (action === "chargeThrow" && chargingId.current !== (prop ?? id))
+        continue;
+      const charge =
+        action === "fire" ? null : chargeTicks.current / MAX_CHARGE_TICKS;
+      if (prop) {
+        forward.copy(context.direction);
+        if (charge !== null) liftThrow(gameConfig.throwArcDeg);
+        prop.launch(forward, charge);
+        cancelCharge();
+      } else if (body && behavior && !behavior.use) {
+        launch(id, body, behavior, context, frame, charge);
+      }
     }
+    if (chargingId.current !== -1 && chargingId.current === heldItem())
+      chargeTicks.current = Math.min(MAX_CHARGE_TICKS, chargeTicks.current + 1);
     const id = heldEntityRef.current;
     const body = bodyRefs.current[id];
     if (!body) return;
-    if (behaviors[EQUIPMENT[id].kind].use && advancedTool !== id) {
-      updateTool(id, body, command, PHYSICS_STEP);
+    const behavior = behaviors[EQUIPMENT[id].kind];
+    if (!behavior.use) {
+      handling.advance(
+        command.view?.kind === "throw"
+          ? command.view.direction
+          : aim(behavior, forward),
+        PHYSICS_STEP,
+      );
+    } else if (advancedTool !== id) {
+      updateTool(id, body, command, sprinting, PHYSICS_STEP);
       if (heldEntityRef.current !== id) return;
     }
-    if (chargingId.current === id)
-      chargeTicks.current = Math.min(MAX_CHARGE_TICKS, chargeTicks.current + 1);
     stepView.quaternion.copy(camera.quaternion);
     pose(id, frame, PHYSICS_STEP, stepView);
     body.setNextKinematicTranslation(position);
@@ -423,11 +518,17 @@ export function useEquipmentController({
   useFrame(() => {
     const id = heldEntityRef.current;
     const body = bodyRefs.current[id];
-    if (chargingId.current !== id) cancelCharge();
+    if (chargingId.current !== heldItem()) cancelCharge();
     if (active && body) {
       // Even a frame with no physics step must follow the current eye. Zero
       // elapsed time keeps dribbling, sounds and wind-up on the physics clock.
-      pose(id, input.getFrame(), 0);
+      pose(
+        id,
+        input.getFrame(),
+        0,
+        camera,
+        Math.max(0, Math.min(PHYSICS_STEP, phase.current)),
+      );
     }
     if (meter.current && fill.current) {
       const ratio = chargeTicks.current / MAX_CHARGE_TICKS;

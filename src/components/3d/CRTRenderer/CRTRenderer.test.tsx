@@ -8,9 +8,15 @@ import { CRTRenderer } from "./CRTRenderer";
 
 it("keeps the scene and post targets pixel-for-pixel with a high-density canvas", async () => {
   const mount = await createPhysicsScene();
-  const crtEnabled = gameConfig.crtEnabled;
-  const render = async (sceneHeight: 640 | "native", crt: boolean) => {
+  const { crtEnabled, ambientOcclusion, ditherEnabled } = gameConfig;
+  const render = async (
+    sceneHeight: 640 | "native",
+    crt: boolean,
+    ao = true,
+  ) => {
     gameConfig.crtEnabled = crt;
+    gameConfig.ditherEnabled = true;
+    gameConfig.ambientOcclusion = ao;
     const resolution = resolveResolution(
       { sceneHeight, crtEnabled: crt, renderHeight: 1280 },
       1600,
@@ -19,6 +25,7 @@ it("keeps the scene and post targets pixel-for-pixel with a high-density canvas"
     );
     const { gl, advance } = await mount(
       <CRTRenderer
+        key={String(ao)}
         sceneHeight={resolution.sceneHeight}
         scanlines={resolution.outputHeight / 6}
       />,
@@ -27,6 +34,7 @@ it("keeps the scene and post targets pixel-for-pixel with a high-density canvas"
     gl.domElement.height = Math.floor(1000 * resolution.dpr);
     const passes: number[][] = [];
     gl.setRenderTarget = (target: WebGLRenderTarget | null) => {
+      if (!passes.length) expect(!!target?.depthTexture).toBe(ao);
       const { width, height } = target ?? gl.domElement;
       passes.push([width, height]);
     };
@@ -36,23 +44,29 @@ it("keeps the scene and post targets pixel-for-pixel with a high-density canvas"
   try {
     expect(await render(640, true)).toEqual([
       [1024, 640],
+      [512, 320],
+      [512, 320],
       [1024, 640],
       [2048, 1280],
     ]);
     expect(await render("native", true)).toEqual([
       [4000, 2500],
+      [1024, 640],
+      [1024, 640],
       [4000, 2500],
       [4000, 2500],
     ]);
     expect(await render("native", false)).toEqual([
       [4000, 2500],
+      [1024, 640],
+      [1024, 640],
       [4000, 2500],
     ]);
-    expect(await render(640, false)).toEqual([
+    expect(await render(640, false, false)).toEqual([
       [1024, 640],
       [1024, 640],
     ]);
   } finally {
-    gameConfig.crtEnabled = crtEnabled;
+    Object.assign(gameConfig, { crtEnabled, ambientOcclusion, ditherEnabled });
   }
 });

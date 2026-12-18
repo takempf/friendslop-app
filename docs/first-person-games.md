@@ -1,6 +1,6 @@
 # First-person experiments
 
-Basketball and the firing range share one world, one equipment slot and a multiplayer session. Everyone in the group needs the same client version.
+Basketball, the firing range and the physics lab share one world, one equipment slot and a multiplayer session. Everyone in the group needs the same client version.
 
 ## Controls and recovery
 
@@ -16,7 +16,11 @@ Losing focus, rotating the screen, losing a pointer or disconnecting a controlle
 
 ## Summit
 
-Everyone arrives in the glass atrium. Turn left and follow the vermilion stripe to **01 Court**. Turn right at spawn and follow the cobalt stripe to **02 Range**. The signs above the exits point back to the atrium. If you fall out of the level, you return to your starting position.
+Everyone arrives in the atrium gallery. Follow the orange stripe left to **01 Court**, the blue stripe right to **02 Range** or the green stripe straight ahead to **03 Physics**. The signs above the exits point back to the atrium. If you fall out of the level, you return to your starting position.
+
+With empty hands, aim directly at a loose prop within eight metres. Press **Interact** (E / X) to pull it toward you. Press again to drop it, even during a charge. Left-click to toss it straight ahead. For a longer, arcing throw, hold Q or RT to build power and release to throw. On touch, hold and release Throw. You can carry props between rooms and pick them up again wherever they land. Two supply crates sit beside the right weapon rack in the range.
+
+Each plywood panel takes four pistol or SMG hits, two rifle hits, or a mix. Damage stays on the panel you hit. Once it breaks, you can shoot through the opening or carry the lighter shell. Fragments clear after five seconds. **Reset Lab** restores crates that came from the lab, wherever they were carried. Range supply crates keep their damage for the rest of the session.
 
 Look for four round white plates with a split orange diamond between the shooting lanes. Hit one with a hard throw, a shot or a nearby blast to break its ceramic face. The mount stays in place and a fresh face appears after 12 seconds. Only the six suspended bullseyes count toward range scores.
 
@@ -27,7 +31,7 @@ A full day lasts 16 real minutes. The moon goes through its phases over 12 game 
 Enter at midcourt. The maple floor extends four metres past the sidelines and baselines. Both hoops count toward the same scoreboard, and the hoop you score on flashes in your player color.
 
 - Aim at a ball on either side of the entrance and press E or gamepad X to pick it up. Press again to drop it.
-- Move to dribble. Hold Q or RT to gather and charge, aim and release to shoot. Full charge takes 2.5 seconds. Opening a menu or chat cancels the shot.
+- Move to dribble. Left-click for a quick forward pass. Hold Q or RT to gather and charge, aim and release to shoot. Full charge takes 2.5 seconds. Opening a menu or chat cancels the shot.
 - A basket is worth two or three points based on the last place the shooter stood on the floor. Aim at the reset button and press E or X to clear the scores.
 
 ## Firing range
@@ -46,9 +50,20 @@ The 72 × 28 m concrete hall has three lanes and six shared guns. Pick up a weap
 
 Reference: [Perfect Dark firing range](https://perfectdark.retropixel.net/pd/ci/firingrange.php) and [weapon descriptions](https://perfectdark.retropixel.net/pd/weapons/). This is a mechanics and visual interpretation, not a frame-exact emulation. The owner resolves target motion on fixed steps. Spectators use an estimated clock offset, so the first packets and asymmetric latency can affect their view. Trusted competitive FPS combat remains a separate future task.
 
+## Physics lab
+
+The lab has its own rack of the three range weapons on the left as you enter.
+
+- Shoot a striped timber upright to spill the drums. An off-centre hit spins the object.
+- Throw a crate, sealed drum or concrete block into the tank. The block sinks. The bridge crosses the tank and the ramps on either side lead back to the deck.
+- Shoot the brass pendulum to swing it through the block wall. Pull a limb or shoot the articulated test dummy to release it from its pose.
+- Use **Reset Lab** on the right of the entrance to rebuild the experiments for everyone and return loose lab guns to the rack. This leaves court scores and range trials alone.
+
 ## Composition and extension
 
 `gameplay/EquipmentContext.tsx` is the shared runtime registry: physics bodies, visuals, held id, ownership, generic game data and spawn lifecycle. Stable numeric ids in `gameplay/equipment.ts` are network identities, not array positions to shuffle between releases. Append definitions when adding equipment; protocol-breaking registry changes need a new room protocol version.
+
+`WorldProps` runs the same dynamic bodies, carry spring, contacts and multiplayer updates across the facility. `SummitProps` places the loose objects and records which bodies Reset Lab rebuilds.
 
 `PlayerController` handles locomotion, grounding, jumping, crouching and camera placement. `useEquipmentController` handles pickup/drop, charging, aiming and launching. `EquipmentBehavior` injects hold poses and either continuous tool use or charge/release throwing, plus the target kind. Tool use receives the existing assisted/manual aim ray; guns never enter the throw-charge lifecycle. `games/FirstPersonPlayer.tsx` registers basketball and gun behavior and the ECS systems. Basketball keeps its dribble/gather animation and grounded two/three-point calculation in its own module.
 
@@ -65,7 +80,7 @@ Use [basketball scoring](../src/games/basketball/scoring.ts) and [the correspond
 
 ### Input and frame order
 
-The game root owns the device connection. `InputTicker` samples once per display frame. [Frame priorities](../src/gameplay/frameOrder.ts) put look, eye placement, targeting, action capture and incoming ownership updates before Rapier. Each 60 Hz step consumes one command shared by movement, interaction, possession, charging and release. Zero-step frames retain queued input. Held pose updates and outgoing snapshots follow physics, then local visuals override Rapier interpolation.
+The game root owns the device connection. `InputTicker` samples once per display frame. [Frame priorities](../src/gameplay/frameOrder.ts) put look, eye placement, targeting, action capture and incoming ownership updates before Rapier. Each 60 Hz step consumes one command shared by movement, interaction, possession, charging and release. Zero-step frames retain queued input. After Rapier steps, the rendered eye and dynamic props interpolate between the same two completed ticks. Held poses and outgoing snapshots follow physics.
 
 Keyboard directions carry event timestamps and combine with the last observed stick position. A turn is visible immediately and only affects movement from its sample onward. Controls → Reduce camera motion turns off strafe lean and sprint FOV changes. Movement speed, crouching and optical zoom are unchanged.
 
@@ -75,7 +90,7 @@ Weapon cadence, recoil, reloads and pistol-whip cooldown advance on the 60 Hz si
 
 Opening menus or chat, losing focus or pointer lock, hiding the document and disconnecting a controller cancel pending actions. A cancelled charge cannot launch the item. The input manager holds up to 128 changes between samples. The simulation timeline holds up to 256 observations across frames. Overflow cancels the gesture. Use **Audio → Test audio** to check output without triggering gameplay.
 
-Held items render from their camera-authored pose after Rapier interpolation, and replicate that same pose. A release uses the simulated player's eye position for that tick. The ball leaves the hand before the first dynamic step. The owner checks hoop crossings after each step.
+Basketballs and guns render from their camera-authored pose after Rapier interpolation and replicate that same pose. Loose props stay dynamic. Their carry spring follows the last completed player position on each physics step. A release uses the simulated player's eye position for that tick. The ball leaves the hand before the first dynamic step. The owner checks hoop crossings after each step.
 
 ## Multiplayer contract
 

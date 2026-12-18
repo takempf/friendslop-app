@@ -1,3 +1,5 @@
+import { resolveOcclusion } from "../CRTRenderer/occlusionShader";
+
 export const ditherVert = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -22,6 +24,7 @@ export const fragDither = /* glsl */ `
   varying vec2 vUv;
 
   const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+  ${resolveOcclusion}
 
   // --- FXAA ---
   const float FXAA_SPAN_MAX   = 8.0;
@@ -90,13 +93,19 @@ export const fragDither = /* glsl */ `
 
   void main() {
     vec3 color = applyFXAA(tDiffuse, vUv, texelSize);
+    #ifdef USE_OCCLUSION
+      color = shadeContacts(color, vUv);
+    #endif
 
     if (ditherEnabled > 0.5) {
       vec2 virtualPos = floor(vUv * resolution);
       color = applyDither(color, virtualPos, toLinear > 0.5);
     } else if (toLinear < 0.5) {
-      // CRT is off and dither is off: convert linear to sRGB for direct canvas display
-      color = pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
+      // Restore the canvas tone curve when only occlusion is active.
+      gl_FragColor = vec4(color,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      return;
     }
 
     gl_FragColor = vec4(color, 1.0);

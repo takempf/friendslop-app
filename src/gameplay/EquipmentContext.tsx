@@ -1,4 +1,5 @@
 import { HeldPose } from "./HeldPose";
+import type { HeldProp } from "./EquipmentBehavior";
 import type { EntitySnapshot } from "@/sync/IGameSync";
 import { createContext, useCallback, useContext, useRef } from "react";
 import type { RapierRigidBody } from "@react-three/rapier";
@@ -17,6 +18,7 @@ interface EquipmentContextType {
   bodyRefs: React.MutableRefObject<(RapierRigidBody | null)[]>;
   visualRefs: React.MutableRefObject<(THREE.Object3D | null)[]>;
   heldEntityRef: React.MutableRefObject<number>;
+  heldPropRef: React.RefObject<HeldProp | null>;
   ownedEntityIds: React.MutableRefObject<Set<number>>;
   ownerVersions: React.MutableRefObject<Map<number, number>>;
   grabCandidateRef: React.MutableRefObject<number>;
@@ -43,6 +45,7 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
   const entityGameData = useRef(new Map<number, EntitySnapshot["gameData"]>());
   const ownerIds = useRef(new Map<number, number>());
   const heldEntityRef = useRef(-1);
+  const heldPropRef = useRef<HeldProp | null>(null);
   const completedEye = useRef<THREE.Vector3 | null>(null);
   const heldPose = useRef(new HeldPose());
   const worldActions = useRef(new Map<string, () => void>());
@@ -86,6 +89,7 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
         bodyRefs,
         visualRefs,
         heldEntityRef,
+        heldPropRef,
         completedEye,
         heldPose,
         worldActions,

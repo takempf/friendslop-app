@@ -1,0 +1,173 @@
+// @vitest-environment happy-dom
+import { useEffect } from "react";
+import { useFrame } from "@react-three/fiber";
+import { BallCollider, RigidBody } from "@react-three/rapier";
+import { Vector3 } from "three";
+import { expect, it, onTestFinished, vi } from "vitest";
+import * as Y from "yjs";
+import {
+  reticleCircleElement,
+  reticleDotElement,
+} from "@/components/HUD/Reticle/reticleCircleElement";
+import { BALL_COLLISION_GROUPS } from "@/constants/physics";
+import { TARGETS } from "@/constants/range";
+import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
+import {
+  FiringRangeProvider,
+  useRangeSession,
+} from "@/games/firingRange/FiringRangeProvider";
+import { SHOT_SCOPE } from "@/games/firingRange/RangeSession";
+import { boreY } from "@/games/firingRange/gunModels";
+import { WEAPONS } from "@/games/firingRange/weapons";
+import { InputManager } from "@/input/InputManager";
+import { SharedWorld } from "@/sync/SharedWorld";
+import { aimState } from "@/targeting/aimState";
+import { targetingSystem } from "@/targeting/TargetingSystem";
+import { TargetingManager } from "@/targeting/TargetingManager";
+import { EquipmentProvider, useEquipment } from "./EquipmentContext";
+import { GUNS } from "./equipment";
+import { INPUT_PRIORITY } from "./frameOrder";
+import { createPhysicsScene } from "./test/createPhysicsScene";
+
+let input: InputManager;
+const doc = new Y.Doc();
+const world = new SharedWorld(doc);
+vi.mock("@/input/useInput", () => ({ useInput: () => input }));
+vi.mock("@/audio/AudioManager", () => ({
+  audioManager: { updateListener: vi.fn(), setRoom: vi.fn() },
+}));
+vi.mock("@/sync/GameSyncProvider", () => ({
+  useGameSync: () => ({
+    myId: 1,
+    sync: { world },
+    getPlayers: () => new Map(),
+    remoteEntityStates: { current: new Map() },
+  }),
+}));
+
+it("projects the same trailing aim for the HUD, rifle and live round across a device switch", async () => {
+  const { id } = GUNS.find((gun) => gun.variant === "dragon")!;
+  const x = TARGETS[0].x + 1.25;
+  const shots = vi.fn();
+  world.listen(SHOT_SCOPE, shots);
+  const ring = document.createElement("div");
+  reticleCircleElement.current = ring;
+  const dot = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  reticleDotElement.current = dot;
+  onTestFinished(() => {
+    reticleCircleElement.current = null;
+    reticleDotElement.current = null;
+    doc.destroy();
+  });
+  let equipment!: ReturnType<typeof useEquipment>;
+  let frame = 0;
+  input = new InputManager([
+    {
+      id: "keyboard",
+      connect: () => () => {},
+      reset() {},
+      sample(out) {
+        out.buttons.interact = frame === 1;
+        out.buttons.fire = frame === 4;
+        out.lookYaw = frame === 4 ? 0.15 : frame === 10 ? -0.08 : 0;
+        out.buttons.aim = frame === 10;
+      },
+    },
+  ]);
+  function Fixture() {
+    const range = useRangeSession();
+    const api = useEquipment();
+    useEffect(() => {
+      equipment = api;
+      range.attach(world, 1, "Player");
+      range.setConnected([1]);
+      return targetingSystem.registerProvider({
+        kind: "shooting-target",
+        isActive: (ctx) => ctx.heldEquipmentKind === "gun",
+        collect(_ctx, out) {
+          out.push({
+            id: "face",
+            kind: "shooting-target",
+            index: 0,
+            point: range.target(0, range.stepTime).point,
+          });
+        },
+      });
+    }, [api, range]);
+    useFrame((_, delta) => {
+      input.update(delta, (frame * 1000) / 60);
+      if (frame === 3) input.setActiveDevice("gamepad");
+    }, INPUT_PRIORITY);
+    return (
+      <>
+        <TargetingManager />
+        <FirstPersonPlayer
+          spawn={{ position: [x, 0.97, -40], yaw: 0 }}
+          active
+        />
+        <RigidBody
+          type="kinematicPosition"
+          colliders={false}
+          position={[x, 1.8, -41]}
+          ref={(body) => api.registerBody(id, body)}
+        >
+          <BallCollider args={[0.1]} collisionGroups={BALL_COLLISION_GROUPS} />
+        </RigidBody>
+      </>
+    );
+  }
+  const mount = await createPhysicsScene();
+  const { advance, camera } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider>
+        <Fixture />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  const tick = () => advance(++frame / 60 + 1e-7);
+  advance(0);
+  tick();
+  expect(equipment.heldEntityRef.current).toBe(id);
+  tick();
+  expect(aimState.targetId).toBeNull();
+  const pose = equipment.heldPose.current;
+  expect(pose.direction.x).toBeCloseTo(0, 6);
+  tick();
+  expect(aimState.targetId).toBe("face");
+  expect(pose.direction.x).toBeLessThan(0);
+  expect(pose.direction.x).toBeGreaterThan(-0.02);
+  tick();
+  expect(aimState.targetId).toBeNull();
+  expect(input.getActiveDevice()).toBe("keyboard");
+  expect(shots).toHaveBeenCalledOnce();
+  const { from, velocity } = shots.mock.calls[0][0];
+  const axis = new Vector3(0, 0, -1).applyQuaternion(pose.rotation);
+  const muzzle = new Vector3(0, boreY, WEAPONS.dragon.muzzleZ)
+    .applyQuaternion(pose.rotation)
+    .add(pose.position);
+  expect(muzzle.distanceTo(new Vector3().fromArray(from))).toBeLessThan(
+    0.00001,
+  );
+  expect(
+    axis.distanceTo(new Vector3().fromArray(velocity).normalize()),
+  ).toBeLessThan(0.00001);
+  expect(axis.x).toBeGreaterThan(-0.06);
+  expect(camera.getWorldDirection(new Vector3()).x).toBeLessThan(-0.14);
+
+  function checkRing() {
+    const screen = camera.position.clone().add(pose.direction).project(camera);
+    const pixels = ring.style.transform.match(/[-.\d]+px/g)!.map(parseFloat);
+    expect(pixels[0]).toBeCloseTo(screen.x * 400, 4);
+    expect(pixels[1]).toBeCloseTo(-screen.y * 300, 4);
+  }
+  checkRing();
+  const previous = pose.direction.y;
+  advance(4.5 / 60);
+  expect(pose.direction.y).toBeGreaterThan(previous);
+  checkRing();
+  while (frame < 10) tick();
+  expect(dot.style.transform).toContain("48px");
+  checkRing();
+  tick();
+  expect(dot.style.transform).toBe("");
+});

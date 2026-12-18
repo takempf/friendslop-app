@@ -875,6 +875,40 @@ class AudioManager {
     return panner;
   }
 
+  public playWoodBreak(position: [number, number, number]) {
+    if (!this.ctx || !this.analyserOut) return;
+    const ctx = this.ctx,
+      now = ctx.currentTime;
+    const panner = this.effectPanner(ctx, this.analyserOut, position);
+    // A short hollow knock with several staggered fibre tears.
+    this._bounceSynth_osc(
+      ctx,
+      now,
+      "sine",
+      270,
+      90,
+      0.095,
+      0.26,
+      0.058,
+      panner,
+    );
+    for (const [delay, frequency] of [
+      [0, 3100],
+      [0.017, 1640],
+      [0.041, 2300],
+      [0.087, 810],
+    ])
+      this._bounceSynth_noise(
+        ctx,
+        now + delay,
+        frequency,
+        0.82,
+        0.045,
+        0.16,
+        panner,
+      );
+  }
+
   public playCeramicSound(position: [number, number, number]) {
     if (!this.ctx || !this.analyserOut) return;
     const ctx = this.ctx,

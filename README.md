@@ -1,6 +1,6 @@
 # Friendslop 3D
 
-Friendslop is a first-person playground for friends. Meet in the glass atrium at Summit, walk onto the basketball court or try the shooting range. Both games share one equipment slot and voice session.
+Friendslop is a first-person playground for friends. Meet in the Summit gallery and head left to the basketball court, right to the firing range or straight ahead to the physics lab. All three rooms share one equipment slot and voice session.
 
 - [Play guide and multiplayer rules](docs/first-person-games.md)
 - [Engine refit, measurements and device checklist](docs/retro-fps-engine-plan.md)
@@ -43,10 +43,16 @@ The CLI renders at 2560 × 1440 on the local GPU via ANGLE. Check the renderer n
 
 - Each run writes raw frames, settings, draw counts and per-view summaries to `bench/results/`. Set `BENCH_OUT` to choose a filename. `BENCH_FRAMES` sets the recorded frames **per view**.
 - `BENCH_CHECK=1` makes the test fail if **any** view exceeds 8.33 ms at p99. The performance check is opt-in because hardware and background activity vary. Alternate several baseline and changed runs on the same machine with matching settings.
-- For diagnosis, try `BENCH_DISABLE=panels npm run benchmark`. The supported switches are `panels` (area lights), `shadows`, `shadowCache` (redraw shadows every frame), `clouds` and `post` (CRT and dithering). Separate multiple switches with commas.
-- CLI `frameMs` runs from simulation through GPU completion, including a forced synchronization. `submitMs` measures the CPU side including driver calls. GPU timer queries provide `gpuMs` where supported. The measurements can overlap. CLI FPS describes serialized offscreen throughput.
+- For diagnosis, try `BENCH_DISABLE=ao npm run benchmark`. The supported switches are `ao` (ambient occlusion), `panels` (area lights), `shadows`, `shadowCache` (redraw shadows every frame), `clouds` and `post` (all post-processing including AO, CRT and dithering). Separate multiple switches with commas.
+- The first CLI pass measures serialized latency. Each `frameMs` runs from simulation through GPU completion, including a forced synchronization. `submitMs` measures CPU time including driver calls. GPU timer queries provide `gpuMs` where supported. The measurements can overlap.
+- The second CLI pass measures uncapped throughput with the same route and frame count. Set `BENCH_UNCAPPED=0` to run only the latency test.
 
-For display timing, append `?benchmark` to the game URL on a 120 Hz display. The route starts automatically, uses the window aspect ratio at 1440p with saved graphics settings, and offers **Save JSON** at the end. Keep the tab visible and its size fixed. This mode records animation frame intervals, including browser scheduling and refresh limits, without forcing GPU synchronization. Check `longFrames` (over 12.5 ms) alongside the strict `overBudget` count to distinguish missed refreshes from small timestamp variations.
+Choose **Game menu → Graphics → Run benchmark** for a two-pass test. A new tab plays the four views at 1440p with your saved graphics settings and the window's aspect ratio. Keep that tab visible and its size fixed. The report shows results by view and offers **Save JSON**. Close the tab to see the latest completed summary in **Graphics**. You can also append `?benchmark` to the game URL to run it without joining a lobby.
+
+1. **Frame delivery** records animation frame intervals, including browser scheduling and refresh limits, without forcing GPU synchronization. Use a 120 Hz or faster display to check the 120 FPS target. Compare `longFrames` (over 12.5 ms) with `overBudget` to distinguish larger delays from small timestamp variations. Where supported, GPU timers sample every eighth frame and are read after the pass ends.
+2. **Uncapped rendering** runs the camera path again independently of display refresh. FPS is the number of frames rendered divided by elapsed wall time. The clock runs continuously from the first measured frame through GPU completion of the last frame, including scheduling delays and the GPU wait at each view boundary. The simulation still advances in fixed 1/120 second steps. Mean headroom is the fraction of the 8.33 ms budget left after subtracting the average render time. Negative values mean average throughput fell below 120 FPS.
+
+Use uncapped FPS to compare rendering capacity and delivery p95 and p99 to check for stutters. The JSON keeps elapsed times, frame counts and submission samples under `uncapped`, separate from the first pass.
 
 ## Code map
 
@@ -56,7 +62,7 @@ For display timing, append `?benchmark` to the game URL on a 120 Hz display. The
 | `src/targeting/`  | Reticle projection, candidate ranking, occlusion and assistance                                       |
 | `src/engine/`     | Headless Miniplex worlds, fixed-step systems and the Rapier bridge                                    |
 | `src/gameplay/`   | Shared equipment lifecycle, held pose and ownership                                                   |
-| `src/games/`      | Basketball and firing range rules                                                                     |
+| `src/games/`      | Basketball, firing range and physics lab                                                              |
 | `src/level/`      | Summit floor plan, colliders, batched architecture, materials, mountain landscape and day/night cycle |
 | `src/components/` | React UI, React Three Fiber scenes and Rapier integration                                             |
 | `src/sync/`       | P2P presence, Yjs room records, checkpoints and WebRTC integration                                    |

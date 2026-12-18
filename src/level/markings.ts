@@ -1,7 +1,7 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
 import { gates } from "./fixtures";
 
-export const signal = { orange: "#ff4b16", blue: "#104fef" };
+export const signal = { orange: "#ff4b16", blue: "#104fef", green: "#008568" };
 type Gate = (typeof gates)[keyof typeof gates];
 
 function sheet(w: number, h: number) {
@@ -14,11 +14,62 @@ function sheet(w: number, h: number) {
   return { map, ctx: canvas.getContext("2d")! };
 }
 
+// Ceramic UVs use the left half for the face, the right for the reverse.
+export function targetInk() {
+  const { map, ctx } = sheet(1024, 512);
+  ctx.fillStyle = "#fffaf1";
+  ctx.fillRect(0, 0, 1024, 512);
+  const dark = "#17212d",
+    amber = "#ff5a19";
+  ctx.translate(256, 256);
+  ctx.scale(256, 256);
+  // Kiln-fired clay on the unglazed back, with a pressed foot ring.
+  ctx.fillStyle = "#d6b99c";
+  ctx.fillRect(1, -1, 2, 2);
+  ctx.save();
+  ctx.translate(2, 0);
+  ctx.lineWidth = 0.016;
+  for (const [r, color] of [
+    [0.883, "#f2d9be"],
+    [0.9, "#b69881"],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, 2 * Math.PI);
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#bc3913";
+  ctx.rotate(Math.PI / 4);
+  ctx.fillRect(-0.068, -0.62, 0.136, 1.24);
+  ctx.fillRect(-0.62, -0.068, 1.24, 0.136);
+  ctx.restore();
+  for (const [radius, color] of [
+    [1, dark],
+    [0.97, "#fffaf1"],
+    [0.8, "#18529d"],
+    [0.5, dark],
+    [0.485, "#fffaf1"],
+    [0.215, dark],
+    [0.2, amber],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  ctx.fillStyle = dark;
+  for (let i = 0; i < 32; i++) {
+    ctx.fillRect(-0.008, -0.945, 0.016, i % 4 === 0 ? 0.1 : 0.045);
+    ctx.rotate(Math.PI / 16);
+  }
+  return map;
+}
+
 // Split diamonds distinguish breakable targets from scoring rings.
 export function plateInk() {
-  const { map, ctx } = sheet(256, 256);
+  const { map, ctx } = sheet(512, 256);
   ctx.fillStyle = "#f9fbff";
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 256);
   ctx.strokeStyle = "#243345";
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -51,7 +102,19 @@ function symbol(
   ctx.beginPath();
   ctx.arc(0, 0, 0.93, 0, 2 * Math.PI);
   ctx.stroke();
-  if (gate === gates.court) {
+  if (gate === gates.lab) {
+    ctx.lineWidth = 0.08;
+    ctx.beginPath();
+    ctx.moveTo(0, -0.92);
+    ctx.lineTo(-0.41, 0.14);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-0.41, 0.14, 0.27, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -0.92, 1.13, 1.11, 1.54);
+    ctx.stroke();
+  } else if (gate === gates.court) {
     ctx.rotate(-0.46);
     ctx.beginPath();
     ctx.moveTo(-0.93, 0);
@@ -78,28 +141,34 @@ function symbol(
   ctx.restore();
 }
 
-export function directionsInk() {
-  const { map, ctx } = sheet(1024, 128);
-  ctx.font = "900 64px Arial, sans-serif";
+export function directionsInk(returning = false) {
+  const { map, ctx } = sheet(1536, 144);
+  ctx.font = "900 62px Arial, sans-serif";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "#fbfdff";
-  ctx.fillRect(511, 24, 2, 80);
-  for (const gate of Object.values(gates)) {
-    const left = gate === gates.court;
+  const order = [gates.court, gates.lab, gates.range];
+  if (returning) order.reverse();
+  for (const [i, gate] of order.entries()) {
     ctx.save();
-    ctx.fillText(gate.label, left ? 154 : 608, 68, 265);
-    ctx.translate(left ? 0 : 1024, 64);
-    ctx.scale(left ? 1 : -1, 1);
-    ctx.strokeStyle = ctx.fillStyle = signal[gate.accent];
-    ctx.lineWidth = 11;
+    ctx.translate(i * 512, 72);
+    ctx.fillStyle = "#fafbff";
+    if (i) ctx.fillRect(0, -46, 2, 92);
+    ctx.fillText(
+      returning && gate === gates.lab ? "GALLERY" : gate.label,
+      124,
+      4,
+      340,
+    );
+    ctx.translate(68, 0);
+    ctx.rotate((i * Math.PI) / 2);
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = signal[gate.accent];
     ctx.beginPath();
-    ctx.moveTo(72, -31);
-    ctx.lineTo(41, 0);
-    ctx.lineTo(72, 31);
-    ctx.moveTo(42, 0);
-    ctx.lineTo(112, 0);
+    ctx.moveTo(0, -33);
+    ctx.lineTo(-33, 0);
+    ctx.lineTo(0, 33);
+    ctx.moveTo(-32, 0);
+    ctx.lineTo(42, 0);
     ctx.stroke();
-    symbol(ctx, gate, 452, 0, 33);
     ctx.restore();
   }
   return map;
@@ -123,12 +192,14 @@ export function gateInk(gate: Gate, returning: boolean, height: number) {
     ctx.lineTo(w * 0.88 + h * 0.31, h * 0.49);
     ctx.stroke();
   } else {
-    ctx.font = `900 ${h * 1.05}px Arial, sans-serif`;
-    ctx.fillText(gate.number, 16, h * 0.56, 306);
-    ctx.fillRect(352, h * 0.15, 4, h * 0.7);
-    ctx.font = "900 110px Arial, sans-serif";
+    ctx.fillStyle = signal[gate.accent];
+    ctx.font = `900 ${h * 0.91}px Arial, sans-serif`;
+    ctx.fillText(gate.number, 46, h * 0.54, 265);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(352, h * 0.15, 3, h * 0.7);
+    ctx.font = "800 96px Arial, sans-serif";
     ctx.fillText(gate.label, 393, h * 0.55, 416);
-    symbol(ctx, gate, 916, h / 2, 73);
+    symbol(ctx, gate, 916, h / 2, 65);
   }
   return map;
 }

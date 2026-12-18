@@ -14,6 +14,7 @@ import {
   setShot,
 } from "@/benchmark/route";
 import { report, type Sample } from "@/benchmark/report";
+import { runUncapped } from "@/benchmark/uncapped";
 
 test("Summit 1440p frame budget", async () => {
   const width = 2560,
@@ -53,11 +54,18 @@ test("Summit 1440p frame budget", async () => {
       .split(",")
       .filter(Boolean);
     for (const flag of disabled)
-      expect(["panels", "post", "clouds", "shadows", "shadowCache"]).toContain(
-        flag,
-      );
+      expect([
+        "panels",
+        "post",
+        "ao",
+        "clouds",
+        "shadows",
+        "shadowCache",
+      ]).toContain(flag);
     if (disabled.includes("clouds")) gameConfig.showClouds = false;
     if (disabled.includes("shadows")) gameConfig.shadowSize = 0;
+    if (disabled.includes("ao") || disabled.includes("post"))
+      gameConfig.ambientOcclusion = false;
     if (disabled.includes("post"))
       gameConfig.ditherEnabled = gameConfig.crtEnabled = false;
     const store = root.render(
@@ -119,6 +127,17 @@ test("Summit 1440p frame budget", async () => {
       true,
     );
     const result = report(samples);
+    const uncapped =
+      process.env.BENCH_UNCAPPED === "0"
+        ? undefined
+        : await runUncapped(
+            state,
+            (ms) => {
+              time = ms;
+            },
+            { frames: count },
+          );
+    console.log("Serialized frame latency");
     console.table(
       [...result.segments, { shot: "total", ...result.total }].map((s) => ({
         shot: s.shot,
@@ -133,6 +152,23 @@ test("Summit 1440p frame budget", async () => {
         triangles: s.triangles.p50,
       })),
     );
+    if (uncapped) {
+      console.log("Uncapped rendering throughput");
+      console.table(
+        [...uncapped.segments, { shot: "total", ...uncapped.total }].map(
+          (s) => ({
+            shot: s.shot,
+            frames: s.frames,
+            elapsedMs: s.elapsedMs.toFixed(2),
+            fps: s.fps.toFixed(1),
+            meanMs: s.meanMs.toFixed(2),
+            submit95: s.submitMs.p95.toFixed(2),
+            headroomMs: s.headroomMs.toFixed(2),
+            percent: s.headroomPercent.toFixed(1),
+          }),
+        ),
+      );
+    }
     const out =
       process.env.BENCH_OUT ??
       "bench/results/" + result.recordedAt.replaceAll(":", "-") + ".json";
@@ -146,6 +182,7 @@ test("Summit 1440p frame budget", async () => {
         device,
         disabled,
         ...result,
+        uncapped,
       }),
     );
     console.log("Saved", out);

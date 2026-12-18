@@ -1,3 +1,5 @@
+import { useLastRun } from "@/benchmark/lastRun";
+import { benchmarkHeight, longFrameMs } from "@/benchmark/route";
 import { gameConfig, updateConfig } from "@/config";
 import { MAX_CLOUD_HEIGHT } from "@/constants/render";
 import { useRenderResolution } from "@/hooks/useRenderResolution";
@@ -43,6 +45,48 @@ const TOGGLES: { key: ToggleKey; label: string; sublabel?: string }[] = [
   },
 ];
 
+function BenchmarkControl() {
+  const last = useLastRun();
+  return (
+    <div className={styles.paramRow}>
+      <div className={styles.deviceRow}>
+        <Eyebrow as="h3">Benchmark · {benchmarkHeight}p</Eyebrow>
+        <Button
+          size="sm"
+          nativeButton={false}
+          render={<a href="?benchmark=menu" target="_blank" rel="noopener" />}
+        >
+          Run benchmark
+        </Button>
+      </div>
+      <span className={styles.hint}>
+        Measures uncapped FPS and frame delivery in a new tab. Keep it visible
+        at a fixed size.
+      </span>
+      {last && (
+        <output className={styles.paramRow} aria-label="Last benchmark">
+          <span className={styles.hint}>
+            Last run · {new Date(last.recordedAt).toLocaleString()}
+          </span>
+          {last.uncappedFps !== undefined && (
+            <strong>
+              Uncapped · {last.uncappedFps.toFixed(1)} FPS ·{" "}
+              {(1000 / last.uncappedFps).toFixed(2)} ms average
+            </strong>
+          )}
+          <span>
+            Delivery · {last.fps.toFixed(1)} FPS · p95 {last.p95.toFixed(2)} ms
+            · p99 {last.p99.toFixed(2)} ms
+          </span>
+          <span className={styles.hint}>
+            {last.longFrames} of {last.frames} frames over {longFrameMs} ms
+          </span>
+        </output>
+      )}
+    </div>
+  );
+}
+
 export function GraphicsTab() {
   const { heights, native, sceneHeight, outputHeight, outputWidth } =
     useRenderResolution();
@@ -64,6 +108,7 @@ export function GraphicsTab() {
               onClick={() => {
                 updateConfig("sceneHeight", ([360, 480, 640] as const)[i]);
                 updateConfig("shadowSize", [0, 1024, 2048][i]);
+                updateConfig("ambientOcclusion", i !== 0);
                 updateConfig("showClouds", i !== 0);
                 updateConfig("cloudResolution", [0.25, 0.35, 0.5][i]);
                 updateConfig("cloudSteps", [16, 24, 42][i]);
@@ -97,6 +142,19 @@ export function GraphicsTab() {
           value={[0, 1024, 2048].indexOf(gameConfig.shadowSize)}
           onChange={(i) => updateConfig("shadowSize", [0, 1024, 2048][i])}
         />
+        <SettingSwitch
+          checked={gameConfig.ambientOcclusion}
+          onCheckedChange={(next) => updateConfig("ambientOcclusion", next)}
+          aria-label="Ambient occlusion (AO)"
+        >
+          <span className={styles.toggleLabelGroup}>
+            <span className={styles.toggleLabel}>Ambient occlusion (AO)</span>
+            <span className={styles.hint}>
+              Adds soft shadows where surfaces meet
+            </span>
+          </span>
+        </SettingSwitch>
+        <BenchmarkControl />
         <Eyebrow as="h3">Display</Eyebrow>
         {TOGGLES.map(({ key, label, sublabel }) => (
           <SettingSwitch

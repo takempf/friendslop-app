@@ -4,10 +4,11 @@ import { rooms } from "./layout";
 
 RectAreaLightUniformsLib.init();
 
-// The building runs along Z. Interleave the fields so consecutive rows
-// have independent lights. This keeps the shader at six area lights even
-// when the full 72 m gallery is in view. All banks retain baked spill.
+// Interleave the north-south banks and reuse their six area lights for
+// the lab's six banks to the west. All banks retain baked spill.
+const lab = rooms.find((room) => room.zone === "lab")!.diffusers;
 const banks = rooms
+  .filter((room) => room.zone !== "lab")
   .flatMap((room) => room.diffusers)
   .sort((a, b) => b.center[2] - a.center[2]);
 const slots = 6;
@@ -17,15 +18,18 @@ export function createPanelLights() {
     const lamp = new RectAreaLight(0xf8fbff);
     lamp.rotation.x = -Math.PI / 2;
     group.add(lamp);
-    return { lamp, options: banks.filter((_, j) => j % slots === i) };
+    return {
+      lamp,
+      options: [...banks.filter((_, j) => j % slots === i), lab[i]],
+    };
   });
-  function update(z: number) {
+  function update(x: number, z: number) {
     for (const { lamp, options } of lights) {
       let active = options[0],
         distance = Infinity,
         next = Infinity;
       for (const bank of options) {
-        const d = Math.abs(z - bank.center[2]);
+        const d = Math.hypot(z - bank.center[2], x - bank.center[0]);
         if (d < distance) {
           next = distance;
           distance = d;

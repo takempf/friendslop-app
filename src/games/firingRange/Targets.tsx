@@ -1,19 +1,16 @@
 import { useFrame } from "@react-three/fiber";
-import { useRapier } from "@react-three/rapier";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Color, InstancedMesh, Object3D } from "three";
 import { audioManager } from "@/audio/AudioManager";
-import { RANGE, TARGETS } from "@/constants/range";
-import { usePhysicsAnimation } from "@/gameplay/usePhysicsAnimation";
-import { CHIP_LIMIT, Debris } from "@/level/debris";
+import { RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
+import { useCeramic } from "@/level/debris";
+import { targetInk } from "@/level/markings";
 import { useRangeSession } from "./FiringRangeProvider";
-import { clamp, suspension, targetFace, targetShard, trolley } from "./models";
+import { clamp, suspension, trolley } from "./models";
 import { HITS_TO_BREAK, type RangeTarget } from "./trials";
 
 function geometry() {
   return {
-    plate: targetFace(),
-    shard: targetShard(),
     clamp: clamp(),
     trolley: trolley().rotateY(Math.PI / 2),
     rod: suspension().rotateY(-Math.PI / 2),
@@ -22,10 +19,8 @@ function geometry() {
 
 export function Targets() {
   const [parts] = useState(geometry);
-  const [debris] = useState(() => new Debris("disc"));
-  const { rapier, world } = useRapier();
+  const ceramic = useCeramic(TARGET_RADIUS, 0.018, targetInk);
   const range = useRangeSession();
-  const chips = useRef<InstancedMesh>(null);
   const carrier = useRef<InstancedMesh>(null);
   const rod = useRef<InstancedMesh>(null);
   const head = useRef<InstancedMesh>(null);
@@ -42,13 +37,11 @@ export function Targets() {
     for (const index of TARGETS.keys()) {
       const target = range.target(index, now);
       const last = targets[index];
-      if (last?.visible && target.damage >= HITS_TO_BREAK) {
-        const plate = {
-          id: TARGETS[index].plateId,
-          face: target.point.toArray(),
-        };
-        debris.burst(rapier, world, plate, target.angle);
-        audioManager.playCeramicSound(plate.face);
+      if (last?.visible && target.damage > last.damage) {
+        const impact = range.impact(index, now);
+        const broken = target.damage >= HITS_TO_BREAK;
+        ceramic.strike(impact, broken);
+        if (broken) audioManager.playCeramicSound(impact.point.toArray());
       }
       if (
         !last ||
@@ -117,16 +110,9 @@ export function Targets() {
   }, -0.55);
   useLayoutEffect(
     () => () => {
-      debris.dispose(world);
       for (const shape of Object.values(parts)) shape.dispose();
     },
-    [parts, debris, world],
-  );
-  usePhysicsAnimation(
-    (dt) => debris.step(dt, world),
-    (alpha) => {
-      if (chips.current) debris.draw(chips.current, alpha);
-    },
+    [parts],
   );
   return (
     <>
@@ -157,18 +143,10 @@ export function Targets() {
       <instancedMesh
         name="range:targets"
         ref={face}
-        args={[parts.plate, undefined, TARGETS.length]}
-      >
-        <meshBasicMaterial vertexColors toneMapped={false} />
-      </instancedMesh>
-      <instancedMesh
-        name="range:chips"
-        ref={chips}
-        args={[parts.shard, undefined, CHIP_LIMIT]}
-        frustumCulled={false}
-      >
-        <meshBasicMaterial vertexColors toneMapped={false} />
-      </instancedMesh>
+        args={[ceramic.face, ceramic.material, TARGETS.length]}
+        receiveShadow
+      />
+      <primitive name="range:chips" object={ceramic.group} />
     </>
   );
 }

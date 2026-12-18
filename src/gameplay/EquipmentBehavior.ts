@@ -1,9 +1,22 @@
 import type { Camera, Quaternion, Vector3 } from "three";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { EquipmentKind } from "./equipment";
+import type { HeldAim } from "./HeldAim";
+
+/** Loose props stay dynamic in the shared world and have no equipment wire ID.
+ * A new handle per pickup keeps queued releases tied to that specific hold. */
+export interface HeldProp {
+  id: number;
+  drop(): void;
+  launch(direction: Vector3, charge: number | null): void;
+}
 
 interface HoldContext {
   camera: Camera;
+  /** Actual sight line, including drag and any residual kick. */
+  direction: Vector3;
+  /** Presentation-only time since the last fixed step. */
+  secondsAhead?: number;
   delta: number;
   moving: boolean;
   moveX: number;
@@ -23,9 +36,14 @@ interface ReleaseContext {
 interface UseContext {
   camera: Camera;
   id: number;
+  /** Requested direction on the input timeline, before handling. */
   direction: Vector3;
+  handling: HeldAim;
+  targetIndex: number;
+  autoAim: boolean;
   manualAim: boolean;
   moving: boolean;
+  sprinting: boolean;
   tick: number;
   /** On the same monotonic millisecond clock as input events. */
   deadlineMs: number;

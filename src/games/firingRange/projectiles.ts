@@ -1,14 +1,27 @@
 import type { Module } from "@/engine/Simulation";
 import type { RangeSession } from "./RangeSession";
 import { Vector3 } from "three";
+import { LAB_SCOPE } from "@/constants/lab";
+import { LAB_GUNS } from "@/gameplay/equipment";
 import { TARGETS } from "@/constants/range";
 import { WEAPONS } from "./weapons";
 
 export function gunRules(range: RangeSession): Module {
   const position = new Vector3();
+  const epochs = new Map<number, string>();
   return {
     kind: "gun",
     step(e, room) {
+      if (LAB_GUNS.some((gun) => gun.id === e.id)) {
+        const previous = epochs.get(e.id);
+        const epoch = room.epoch(LAB_SCOPE);
+        epochs.set(e.id, epoch);
+        if (previous !== undefined && previous !== epoch && !e.held) {
+          e.data = undefined;
+          e.respawn = true;
+          return;
+        }
+      }
       if (e.held) return;
       const { data } = e;
       e.respawn = e.position.y < -4;

@@ -22,6 +22,7 @@ import { KeyboardMouseSource } from "@/input/sources/KeyboardMouseSource";
 import { SharedWorld } from "@/sync/SharedWorld";
 import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
 import { EquipmentSync } from "@/gameplay/EquipmentSync";
+import type { HeldPose } from "@/gameplay/HeldPose";
 import { INPUT_PRIORITY } from "@/gameplay/frameOrder";
 import { GUNS } from "@/gameplay/equipment";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
@@ -66,7 +67,12 @@ async function replay(
     tier?: Tier;
     minePosition?: Vector3;
     secondTarget?: number;
-    afterStep?: (tick: number, range: RangeSession, doc: Y.Doc) => void;
+    afterStep?: (
+      tick: number,
+      range: RangeSession,
+      doc: Y.Doc,
+      pose: HeldPose,
+    ) => void;
   },
 ) {
   const mount = await createPhysicsScene();
@@ -148,6 +154,7 @@ async function replay(
       registerBody,
       bodyRefs,
       heldEntityRef,
+      heldPose,
       grabCandidateRef,
       entityGameData,
     } = useEquipment();
@@ -174,7 +181,7 @@ async function replay(
         );
       }
       if (trial && range.mine?.status !== "active") finishedAt ??= tick;
-      trial?.afterStep?.(tick, range, owner);
+      trial?.afterStep?.(tick, range, owner, heldPose.current);
       if (trial?.secondTarget !== undefined && range.mine?.destroyed === 1)
         camera.lookAt(range.target(trial.secondTarget, range.stepTime).point);
       const data = entityGameData.current.get(id);
@@ -295,6 +302,57 @@ async function replay(
     detonations,
   };
 }
+
+it.each(["falcon9", "cmp150", "dragon"] as const)(
+  "carries the %s low on a toggled sprint, fires on target, and animates its full reload",
+  async (weapon) => {
+    const heights: number[] = [];
+    const axes: Vector3[] = [];
+    const run = await replay(
+      weapon,
+      [
+        [40, "KeyS", true],
+        ...tap(45, "ShiftLeft"),
+        ...tap(525, "KeyQ"),
+        [650, "KeyS", false],
+        ...tap(1205, "KeyR"),
+        ...tap(1505, "KeyQ"),
+      ],
+      120,
+      false,
+      {
+        startMs: 0,
+        afterStep(tick, _range, _doc, pose) {
+          heights[tick] = pose.position.y;
+          axes[tick] = new Vector3(0, 0, -1).applyQuaternion(pose.rotation);
+        },
+      },
+    );
+    const running = heights.slice(15, 32);
+    expect(Math.max(...running)).toBeLessThan(heights[2] - 0.025);
+    expect(Math.max(...running) - Math.min(...running)).toBeGreaterThan(0.015);
+    expect(axes[31].x).toBeLessThan(-0.3);
+    expect(axes[31].y).toBeLessThan(-0.1);
+    expect(axes[32].x).toBeCloseTo(0, 1);
+    expect(run.shots).toEqual([32]);
+    expect(run.result?.hits).toBe(1);
+
+    const start = 73;
+    const duration = Math.round(60 * WEAPONS[weapon].reloadSeconds);
+    const at = (fraction: number) => start + Math.round(duration * fraction);
+    expect(run.reloads).toEqual([at(1)]);
+    expect(heights[start]).toBeCloseTo(heights[start - 1]);
+    expect(heights[at(0.1)]).toBeLessThan(heights[start]);
+    expect(heights[at(0.3)]).toBeLessThan(heights[at(0.1)]);
+    expect(axes[at(0.3)].x).toBeLessThan(-0.12);
+    expect(heights[at(0.38)] - heights[at(0.29)]).toBeGreaterThan(0.01);
+    expect(heights[at(0.58)] - heights[at(0.67)]).toBeGreaterThan(0.01);
+    expect(heights[at(0.9)]).toBeGreaterThan(heights[at(0.75)]);
+    // Compare to the initial hold, before the sprint widened the FOV.
+    expect(heights[at(1)]).toBeCloseTo(heights[2], 3);
+    expect(axes[at(1)].distanceTo(axes[start])).toBeLessThan(0.001);
+  },
+);
 
 it.each(
   rates.flatMap((fps) => [false, true].map((stalls) => ({ fps, stalls }))),

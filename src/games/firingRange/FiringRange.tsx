@@ -1,3 +1,4 @@
+import { inLab } from "@/constants/lab";
 import { hint } from "@/input/preferences";
 import { inputManager } from "@/input/useInput";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -105,7 +106,7 @@ function updateText(node: HTMLElement | null, text: string) {
 export function FiringRange({ active }: { active: boolean }) {
   const range = useRangeSession();
   const { sync, myId, getPlayers } = useGameSync();
-  const { heldEntityRef } = useEquipment();
+  const { heldEntityRef, heldPropRef } = useEquipment();
   const hud = useRef<HTMLElement | null>(null);
   const status = useRef<HTMLElement | null>(null);
   const hints = useRef<HTMLElement | null>(null);
@@ -144,7 +145,8 @@ export function FiringRange({ active }: { active: boolean }) {
   useFrame(({ camera }) => {
     if (!hud.current) return;
     const weapon = EQUIPMENT[heldEntityRef.current]?.variant;
-    const visible = inRange(camera.position) || weapon;
+    const lab = inLab(camera.position);
+    const visible = lab || inRange(camera.position) || weapon;
     const display = visible ? "block" : "none";
     if (hud.current.style.display !== display)
       hud.current.style.display = display;
@@ -162,6 +164,41 @@ export function FiringRange({ active }: { active: boolean }) {
     }
     const device = inputManager.getActiveDevice();
     const use = hint("interact", device);
+    if (!weapon && (heldPropRef.current || heldEntityRef.current >= 0)) {
+      const toss =
+        device === "keyboard" ? `${hint("fire", device)} toss · ` : "";
+      updateText(
+        document.getElementById("weapon-readout"),
+        lab ? "03   /   PHYSICS LAB" : "02   /   FIRING RANGE",
+      );
+      updateText(
+        hints.current,
+        device === "touch"
+          ? "Tap Use to drop · Hold Throw and release to lob"
+          : `${use} drop · ${toss}Hold ${hint("chargeThrow", device)} and release to lob`,
+      );
+      updateText(
+        status.current,
+        lab ? "" : "Hit the white practice plates with a hard throw",
+      );
+      return;
+    }
+    if (lab) {
+      if (!weapon)
+        updateText(
+          document.getElementById("weapon-readout"),
+          "03   /   PHYSICS LAB",
+        );
+      let guide = `${use} pick up a gun or pull a prop`;
+      if (weapon)
+        guide = `${hint("fire", device)} fire · ${hint("reload", device)} reload · ${use} drop / reset`;
+      updateText(hints.current, guide);
+      updateText(
+        status.current,
+        "Shoot the timber supports or the brass pendulum",
+      );
+      return;
+    }
     if (!weapon)
       updateText(
         document.getElementById("weapon-readout"),
@@ -175,7 +212,7 @@ export function FiringRange({ active }: { active: boolean }) {
         ? device === "touch"
           ? "Drag Fire to aim · Use for terminal"
           : `${hint("fire", device)} fire · ${hint("aim", device)} aim · ${hint("reload", device)} reload · ${hint("secondary", device)} function · ${use} terminal`
-        : `${use} · Pick up a weapon · Trial buttons are on the blue terminal`,
+        : `${use} · Pick up a weapon or crate · Trial buttons are on the blue terminal`,
     );
     if (!status.current) return;
     const trial = range.winner;

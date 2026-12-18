@@ -1,15 +1,15 @@
 import { useFrame } from "@react-three/fiber";
-import { CylinderCollider, useRapier } from "@react-three/rapier";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { InstancedMesh, Matrix4 } from "three";
+import { CylinderCollider } from "@react-three/rapier";
+import { useEffect, useRef } from "react";
+import { InstancedMesh, Matrix4, Vector3 } from "three";
+import { propData } from "@/gameplay/props/PropWorld";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { EQUIPMENT } from "@/gameplay/equipment";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import type { Box } from "./layout";
 import { audioManager } from "@/audio/AudioManager";
-import { usePhysicsAnimation } from "@/gameplay/usePhysicsAnimation";
 import { useGameSync } from "@/sync/GameSyncProvider";
-import { CHIP_LIMIT, Debris } from "./debris";
+import { useCeramic } from "./debris";
 import { plateInk } from "./markings";
 import {
   breakPlate,
@@ -21,8 +21,9 @@ import {
   type Fracture,
 } from "./plates";
 
+const front = 0.03;
 const transforms = plates.map(({ face: [x, y, z] }) =>
-  new Matrix4().makeRotationX(Math.PI / 2).setPosition(x, y, z + 0.032),
+  new Matrix4().makeTranslation(x, y, z + front),
 );
 
 // Rapier reports contact forces per fixed step, including short contacts
@@ -45,13 +46,17 @@ export function PlateMount({
         const body = other.rigidBody;
         if (!sync || !body?.isDynamic()) return;
         const entity = bodyRefs.current.indexOf(body);
-        if (
-          !ownedEntityIds.current.has(entity) ||
-          EQUIPMENT[entity]?.kind !== "basketball"
-        )
-          return;
-        if (totalForceMagnitude * PHYSICS_STEP > body.mass() * 5)
-          breakPlate(sync.world, id, myId, Date.now() / 1000);
+        const localBall =
+          ownedEntityIds.current.has(entity) &&
+          EQUIPMENT[entity]?.kind === "basketball";
+        if (!localBall && propData(body)?.thrower !== myId) return;
+        if (totalForceMagnitude * PHYSICS_STEP > body.mass() * 5) {
+          const p = body.translation();
+          breakPlate(sync.world, id, myId, Date.now() / 1000, {
+            x: p.x - center[0],
+            y: p.y - center[1],
+          });
+        }
       }}
     />
   );
@@ -59,11 +64,8 @@ export function PlateMount({
 
 export function PracticePlates() {
   const { sync } = useGameSync();
-  const { rapier, world } = useRapier();
-  const [debris] = useState(() => new Debris());
-  const [ink] = useState(plateInk);
+  const ceramic = useCeramic(PLATE_SIZE / 2, 0.012, plateInk);
   const skins = useRef<InstancedMesh>(null);
-  const chips = useRef<InstancedMesh>(null);
   const records = useRef(new Map<number, Fracture>());
   const broken = useRef(-1);
   const shared = sync?.world;
@@ -76,14 +78,6 @@ export function PracticePlates() {
     return shared?.subscribe(refresh, PLATE_SCOPE);
   }, [shared]);
 
-  useLayoutEffect(
-    () => () => {
-      debris.dispose(world);
-      ink.dispose();
-    },
-    [debris, ink, world],
-  );
-
   useFrame(() => {
     const mesh = skins.current;
     if (!mesh) return;
@@ -91,12 +85,15 @@ export function PracticePlates() {
     let mask = 0;
     if (shared)
       for (const plate of plates) {
-        const age = fractureAge(shared, records.current.get(plate.id), now);
+        const hit = records.current.get(plate.id);
+        const age = fractureAge(shared, hit, now);
         if (age >= REPAIR_SECONDS) continue;
         const bit = 1 << plate.id;
         mask |= bit;
         if (age < 0.5 && !(broken.current & bit)) {
-          debris.burst(rapier, world, plate);
+          const point = new Vector3(...plate.face);
+          point.z += front;
+          ceramic.strike({ point, contact: hit?.contact, backed: true });
           audioManager.playCeramicSound(plate.face);
         }
       }
@@ -107,38 +104,17 @@ export function PracticePlates() {
       if (!(mask & (1 << plate.id))) mesh.setMatrixAt(count++, transforms[i]);
     mesh.count = count;
     mesh.instanceMatrix.needsUpdate = true;
-  });
-  usePhysicsAnimation(
-    (dt) => debris.step(dt, world),
-    (alpha) => {
-      if (chips.current) debris.draw(chips.current, alpha);
-    },
-  );
+  }, -0.55);
 
   return (
     <>
       <instancedMesh
         ref={skins}
-        args={[undefined, undefined, plates.length]}
+        args={[ceramic.face, ceramic.material, plates.length]}
         frustumCulled={false}
         receiveShadow
-      >
-        <cylinderGeometry args={[PLATE_SIZE / 2, PLATE_SIZE / 2, 0.036, 48]} />
-        <meshStandardMaterial
-          map={ink}
-          roughness={0.23}
-          emissiveMap={ink}
-          emissive="#606060"
-        />
-      </instancedMesh>
-      <instancedMesh
-        ref={chips}
-        args={[undefined, undefined, CHIP_LIMIT]}
-        frustumCulled={false}
-      >
-        <boxGeometry />
-        <meshStandardMaterial roughness={0.41} />
-      </instancedMesh>
+      />
+      <primitive name="practice:chips" object={ceramic.group} />
     </>
   );
 }

@@ -25,6 +25,7 @@ import {
   MAX_PHYSICS_DELTA,
   PHYSICS_STEP,
   PLAYER_VIEW_PRIORITY,
+  PLAYER_PRESENTATION_PRIORITY,
 } from "@/gameplay/frameOrder";
 import { PlayerMovement } from "./playerMovement";
 import { audioManager } from "@/audio/AudioManager";
@@ -143,7 +144,7 @@ export function PlayerController({
       lastGroundPos.current[1] = pos.z;
     }
     body.setLinvel(movement.step(command, grounded, velocity.y), true);
-    stepEquipment(command, pos, eyeHeight());
+    stepEquipment(command, pos, eyeHeight(), movement.sprinting);
   });
 
   useAfterPhysicsStep(() => {
@@ -152,6 +153,17 @@ export function PlayerController({
     eye.copy(ref.current.translation());
     eye.y += eyeHeight();
   });
+  function positionEye(eye: THREE.Vector3) {
+    if (!ref.current || !active) return;
+    const pos = ref.current.translation();
+    const previous = previousPosition.current;
+    if (previous)
+      eye
+        .copy(previous)
+        .lerp(pos, THREE.MathUtils.clamp(phase.current / PHYSICS_STEP, 0, 1));
+    else eye.copy(pos);
+    eye.y += eyeHeight();
+  }
   useFrame((state, delta) => {
     phase.current =
       Math.max(0, phase.current) + Math.min(delta, MAX_PHYSICS_DELTA);
@@ -162,19 +174,12 @@ export function PlayerController({
     _forward.set(0, 0, -1).applyQuaternion(state.camera.quaternion);
     timeline.setViewYaw(Math.atan2(-_forward.x, -_forward.z));
 
-    // Targeting and held presentation need the eye position before Rapier.
-    // On frames between ticks, blend the last two completed body poses.
-    const pos = ref.current.translation();
-    const previous = previousPosition.current;
-    const eye = state.camera.position;
-    if (previous)
-      eye.copy(previous).lerp(pos, Math.min(phase.current / PHYSICS_STEP, 1));
-    else eye.copy(pos);
     const crouchTarget = movement.crouching ? 1 : 0;
     crouchRef.current +=
       (crouchTarget - crouchRef.current) *
       (1 - (1 - 10 * PHYSICS_STEP) ** (delta / PHYSICS_STEP));
-    eye.y += eyeHeight();
+    // Targeting samples the latest available pose before consuming input.
+    positionEye(state.camera.position);
 
     const heldId = heldEntityRef.current;
     const item = EQUIPMENT[heldId];
@@ -207,6 +212,14 @@ export function PlayerController({
       audioManager.setRoom(inRange(p) ? "range" : "gym");
     }
   }, PLAYER_VIEW_PRIORITY);
+
+  // A frame can complete zero, one or several steps. Render the camera
+  // against the same final pair of poses and remainder as the dynamic world.
+  useFrame((state) => {
+    if (!active) return;
+    positionEye(state.camera.position);
+    state.camera.updateMatrixWorld();
+  }, PLAYER_PRESENTATION_PRIORITY);
 
   return (
     <>

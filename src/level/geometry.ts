@@ -44,14 +44,42 @@ function easedBox({ center, size }: Box, radius: number, detailed: boolean) {
 }
 
 function shape(piece: Piece) {
+  if ("geometry" in piece)
+    return piece.finish === "concrete"
+      ? projectUVs(piece.geometry)
+      : piece.geometry;
   if ("center" in piece) {
     const [x, y, z] = piece.size;
     if ("bays" in piece) {
       const window = new BoxGeometry(x, y, z);
-      const { uv } = window.attributes;
-      // A whole number in U marks a bonded seam, even on partial facades.
-      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * piece.bays);
+      const { uv, normal } = window.attributes;
+      // U counts bonded panes. V is the physical depth in pane widths, or
+      // zero on the exposed cut ends of the slab.
+      const depth = (Math.min(x, z) * piece.bays) / Math.max(x, z);
+      for (let i = 0; i < uv.count; i++) {
+        const face = x < z ? normal.getX(i) : normal.getZ(i);
+        uv.setXY(i, uv.getX(i) * piece.bays, face ? depth : 0);
+      }
       return window.translate(...piece.center);
+    }
+    if ("clip" in piece) {
+      // Chamfer the two outer perimeters. With hundreds of jaws, subdivide
+      // only through the thickness (28 triangles per jaw).
+      const depth = Math.min(x, z);
+      const plate = new BoxGeometry(Math.max(x, z), y, depth, 1, 1, 3);
+      const { position } = plate.attributes;
+      const bevel = 0.001;
+      for (let i = 0; i < position.count; i++) {
+        const u = position.getX(i),
+          v = position.getY(i),
+          w = position.getZ(i);
+        if (Math.abs(w) > depth / 3)
+          position.setXY(i, u - Math.sign(u) * bevel, v - Math.sign(v) * bevel);
+        else position.setZ(i, Math.sign(w) * (depth / 2 - bevel));
+      }
+      plate.computeVertexNormals();
+      if (x < z) plate.rotateY(Math.PI / 2);
+      return projectUVs(plate.translate(...piece.center));
     }
     if ("flutes" in piece) {
       // One continuous folded face. The smooth backing closes the panel.
@@ -76,11 +104,15 @@ function shape(piece: Piece) {
     const detailed = !["warm", "cool", "glass"].includes(piece.finish);
     const thickness = Math.min(x, y, z);
     if (
-      (thickness >= 0.05 || "clip" in piece) &&
-      !["court", "tile", "deck", "glass", "cool", "warm"].includes(piece.finish)
+      thickness >= 0.05 &&
+      !["court", "tile", "deck", "lab", "glass", "cool", "warm"].includes(
+        piece.finish,
+      )
     ) {
-      const radius =
-        piece.finish === "obsidian" ? 0.032 : Math.min(0.018, thickness * 0.12);
+      const radius = Math.min(
+        piece.finish === "obsidian" ? 0.026 : 0.018,
+        thickness * 0.18,
+      );
       return easedBox(piece, radius, detailed);
     }
     const cuts = (length: number) => (detailed ? Math.ceil(length / 0.9) : 1);
@@ -113,7 +145,7 @@ function shape(piece: Piece) {
 
 // Project once at build time. A tile always covers two metres even when
 // adjacent panels have very different proportions.
-function projectUVs(geometry: BufferGeometry) {
+export function projectUVs(geometry: BufferGeometry) {
   const { position, normal, uv } = geometry.attributes;
   for (let i = 0; i < position.count; i++) {
     const x = Math.abs(normal.getX(i)),
@@ -132,13 +164,14 @@ export function batchRoom(room: Room) {
   for (const piece of room.pieces) {
     let batch = batches.get(piece.finish);
     if (!batch) batches.set(piece.finish, (batch = []));
-    batch.push(shape(piece));
+    const geometry = shape(piece);
+    if (piece.finish === "concrete") shadeConcrete(geometry, piece, room);
+    batch.push(geometry);
   }
   return Array.from(batches, ([finish, parts]) => {
     const geometry = mergeGeometries(parts);
     if (finish !== "glass" && finish !== "warm" && finish !== "cool")
       bakeSpill(geometry, room.zone);
-    if (finish === "concrete") shadeConcrete(geometry, room.zone);
     geometry.computeBoundingSphere();
     return { zone: room.zone, finish, geometry };
   });

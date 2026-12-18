@@ -73,6 +73,31 @@ describe("Game menu", () => {
     vi.unstubAllGlobals();
   });
 
+  it("persists ambient occlusion independently of the retro filters", async () => {
+    await clickTab("Graphics");
+    const { ambientOcclusion, crtEnabled, ditherEnabled } = gameConfig;
+    try {
+      expect(document.body.textContent).toContain("Ambient occlusion (AO)");
+      const toggle = control(
+        '[role="switch"][aria-label="Ambient occlusion (AO)"]',
+      );
+      await act(async () => toggle.click());
+      expect(toggle.getAttribute("aria-checked")).toBe(
+        String(!ambientOcclusion),
+      );
+      expect(localStorage.getItem("friendslop_graphics_ambientOcclusion")).toBe(
+        String(!ambientOcclusion),
+      );
+      expect(gameConfig).toMatchObject({
+        crtEnabled,
+        ditherEnabled,
+        ambientOcclusion: !ambientOcclusion,
+      });
+    } finally {
+      await act(async () => updateConfig("ambientOcclusion", ambientOcclusion));
+    }
+  });
+
   it("saves Native and updates the graphics readout after resize and density changes", async () => {
     const saved = gameConfig.sceneHeight;
     vi.stubGlobal("innerWidth", 1440);
@@ -271,6 +296,26 @@ describe("Game menu", () => {
     await act(async () => navigate(0, onOpenChange));
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
+  it("defaults mouse auto aim off and persists independent input preferences", async () => {
+    await clickTab("Controls");
+    for (const [device, key, initial] of [
+      ["Mouse & keyboard", "autoAimMouse", false],
+      ["Gamepad", "autoAimGamepad", true],
+      ["Touch", "autoAimTouch", true],
+    ] as const) {
+      const toggle = control(
+        `[role="switch"][aria-label="Auto aim for ${device}"]`,
+      );
+      expect(toggle.getAttribute("aria-checked")).toBe(String(initial));
+      await act(async () => toggle.click());
+      expect(gameConfig[key]).toBe(!initial);
+      expect(localStorage.getItem(`friendslop_controls_${key}`)).toBe(
+        String(!initial),
+      );
+      await act(async () => toggle.click());
+    }
+  });
+
   it("persists reduced camera motion from the Controls tab", async () => {
     await clickTab("Controls");
     const toggle = control(

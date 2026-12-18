@@ -1,3 +1,8 @@
+/* Keep modal input handling without dimming the game beside the menu. */
+:global(.tk-backdrop):has(+ :global(.tk-dialog-viewport) .popup) {
+  background: transparent;
+}
+
 .popup {
   --tk-control-text: var(--tk-text-sm);
   position: fixed;

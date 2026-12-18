@@ -1,3 +1,5 @@
+import { CylinderGeometry, TorusGeometry } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   BOARD_THICKNESS,
   BOARD_Y,
@@ -7,9 +9,11 @@ import {
   RACK_CENTERS,
   RACK_HEIGHT,
   RACK_Z,
+  RIM_BOLTS,
+  RIM_Y,
   type Hoop,
 } from "@/constants/basketball";
-import type { Room } from "./layout";
+import type { Finish, Point, Room } from "./layout";
 
 const relief = 0.09;
 export const courtHeight = 12;
@@ -57,7 +61,123 @@ export function entryWall(room: Room, opening: number, top: number) {
   panel(x - entranceHalfSpan, x + entranceHalfSpan, top, courtHeight - top);
 }
 
-export function goalWall(room: Room, { end, faceX }: Hoop) {
+function boardMount(room: Room, { end, faceX, rim }: Hoop) {
+  const at = (d: number, y = BOARD_Y, across = 0): Point => [
+    faceX + end * (BOARD_THICKNESS + d),
+    y,
+    rim.z + across,
+  ];
+  function nut(d: number, y: number, across: number) {
+    room.taper(
+      "steel",
+      at(d, y, across),
+      at(d + 0.002, y, across),
+      0.014,
+      0.014,
+      12,
+    );
+    room.taper(
+      "aluminum",
+      at(d + 0.002, y, across),
+      at(d + 0.011, y, across),
+      0.009,
+      0.008,
+      6,
+    );
+  }
+
+  // Spread the post load across two channels. The bottom of the spine backs
+  // the four through-bolts from the rim, just clear of the perimeter seal.
+  for (const side of [-1, 1]) {
+    const y = BOARD_Y + side * 0.26;
+    room.trim("steel", at(0.014, y), [0.028, 0.072, 1.47]);
+    room.trim("steel", at(0.033, y), [0.01, 0.045, 1.42]);
+    for (const z of [-0.675, 0.675]) nut(0.038, y, z);
+  }
+  room.trim("steel", at(0.024, BOARD_Y - 0.109), [0.048, 0.756, 0.22]);
+  for (const { height, across } of RIM_BOLTS)
+    nut(0.048, RIM_Y + height, across);
+  room.trim("steel", at(0.08), [0.064, 0.366, 0.366]);
+  for (const y of [-0.144, 0.144])
+    for (const z of [-0.144, 0.144]) nut(0.112, BOARD_Y + y, z);
+
+  // Flared socket, machined shoulder and a fine circumferential weld.
+  room.taper("steel", at(0.112), at(0.168), 0.157, 0.116, 32);
+  room.taper("steel", at(0.168), at(0.236), 0.116, 0.116, 32);
+  room.taper("aluminum", at(0.236), at(0.244), 0.113, 0.106, 32);
+  room.taper("steel", at(0.992), at(1.008), 0.103, 0.103, 24);
+}
+
+function postBase(room: Room, x: number, z: number) {
+  const collar = (
+    finish: Finish,
+    bottom: number,
+    top: number,
+    base: number,
+    tip: number,
+  ) => room.taper(finish, [x, bottom, z], [x, top, z], base, tip, 40);
+  collar("steel", 0, 0.01, 0.188, 0.188);
+  collar("steel", 0.01, 0.034, 0.203, 0.199);
+  collar("steel", 0.034, 0.083, 0.14, 0.114);
+  collar("steel", 0.083, 0.195, 0.114, 0.114);
+  collar("aluminum", 0.195, 0.201, 0.113, 0.108);
+  collar("steel", 0.201, 0.21, 0.108, 0.1);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const at = (h: number): Point => [
+      x + 0.168 * Math.cos(a),
+      h,
+      z + 0.168 * Math.sin(a),
+    ];
+    room.taper("steel", at(0.034), at(0.037), 0.019, 0.019, 12);
+    room.taper("aluminum", at(0.037), at(0.05), 0.013, 0.012, 6);
+    room.taper("steel", at(0.05), at(0.054), 0.007, 0.006, 10);
+  }
+}
+
+function goalSupport(room: Room, hoop: Hoop) {
+  const { end, faceX, rim } = hoop;
+  const radius = 0.1;
+  const run = 1;
+  const bend = 0.55;
+  const rise = BOARD_Y - bend;
+  const back = faceX + end * BOARD_THICKNESS;
+  const post = back + end * (run + bend);
+  const sides = 24;
+
+  // Build in the +X direction. The open cylinder ends meet the quarter
+  // torus tangentially, with matching rings and no internal collision caps.
+  const pipe = mergeGeometries([
+    new CylinderGeometry(radius, radius, run, sides, 2, true)
+      .rotateZ(-Math.PI / 2)
+      .translate(run / 2, BOARD_Y, 0),
+    new TorusGeometry(bend, radius, sides, 16, Math.PI / 2).translate(
+      run,
+      rise,
+      0,
+    ),
+    new CylinderGeometry(radius, radius, rise, sides, 4, true).translate(
+      run + bend,
+      rise / 2,
+      0,
+    ),
+  ]);
+  if (end === -1) pipe.rotateY(Math.PI);
+  room.solidMesh("steel", pipe.translate(back, 0, rim.z));
+  room.taper(
+    "steel",
+    [post, rise - 0.008, rim.z],
+    [post, rise + 0.008, rim.z],
+    0.103,
+    0.103,
+    sides,
+  );
+  boardMount(room, hoop);
+  postBase(room, post, rim.z);
+}
+
+export function goalWall(room: Room, hoop: Hoop) {
+  const { end } = hoop;
   // Depth runs outwards from the edge of the maple floor at either baseline.
   const wall = COURT.x + end * COURT.halfLength;
   const depth = (d: number) => wall + end * d;
@@ -110,36 +230,5 @@ export function goalWall(room: Room, { end, faceX }: Hoop) {
       end,
     });
   }
-  const back = faceX + end * BOARD_THICKNESS;
-  room.solid(
-    "steel",
-    [(wall + back) / 2, BOARD_Y, COURT.z],
-    [Math.abs(wall - back), 0.24, 0.19],
-  );
-  room.trim("aluminum", [depth(-0.027), BOARD_Y, COURT.z], [0.054, 0.42, 0.34]);
-  room.trim("steel", [back + end * 0.03, BOARD_Y, COURT.z], [0.06, 0.39, 0.49]);
-
-  if (end === -1) {
-    // Service hatch opposite the scoreboard.
-    const z = COURT.z + pitch;
-    room.trim("steel", [depth(-0.032), 2.4, z], [0.06, 4.78, 2.28]);
-    for (const s of [-1, 1]) {
-      room.trim(
-        "enamel",
-        [depth(-0.092), 2.46, z + s * 0.54],
-        [0.06, 4.46, 1.045],
-      );
-      room.trim(
-        "steel",
-        [depth(-0.16), 1.75, z + s * 0.13],
-        [0.12, 0.58, 0.055],
-      );
-      room.trim(
-        "orange",
-        [depth(-0.132), 2.63, z + s * 0.54],
-        [0.04, 0.16, 1.045],
-      );
-    }
-    room.trim("warm", [depth(-0.09), 4.89, z], [0.21, 0.09, 2.23]);
-  }
+  goalSupport(room, hoop);
 }

@@ -55,10 +55,10 @@ const PHYSICS_PARAMS: {
   },
   {
     key: "funnelStrength",
-    label: "Net Funnel Strength",
+    label: "Net Deflection",
     min: 0,
-    max: 0.1,
-    step: 0.001,
+    max: 0.5,
+    step: 0.01,
   },
 ];
 
@@ -99,7 +99,7 @@ const AIM_ASSIST_PARAMS: {
   },
   {
     key: "aimAssistMouseScale",
-    label: "Mouse Assist Scale",
+    label: "Mouse Throw Assist Scale",
     min: 0,
     max: 1.0,
     step: 0.05,

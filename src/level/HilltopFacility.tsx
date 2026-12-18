@@ -1,5 +1,9 @@
 import { memo, useEffect, useState } from "react";
-import { CuboidCollider, RigidBody } from "@react-three/rapier";
+import {
+  CuboidCollider,
+  RigidBody,
+  TrimeshCollider,
+} from "@react-three/rapier";
 import { useFrame } from "@react-three/fiber";
 import { createPanelLights } from "./panelLights";
 import { HOOPS } from "@/constants/basketball";
@@ -12,17 +16,16 @@ import { PlateMount, PracticePlates } from "./PracticePlates";
 import { GateSigns } from "./GateSigns";
 import { batchRoom } from "./geometry";
 import { rooms } from "./layout";
-import { makePalette } from "./materials";
+import type { makePalette } from "./materials";
 
-function Architecture() {
-  const [palette] = useState(makePalette);
+type Palette = ReturnType<typeof makePalette>;
+function Architecture({ palette }: { palette: Palette }) {
   const [meshes] = useState(() => rooms.flatMap(batchRoom));
   useEffect(
     () => () => {
       for (const { geometry } of meshes) geometry.dispose();
-      palette.dispose();
     },
-    [palette, meshes],
+    [meshes],
   );
 
   return (
@@ -42,6 +45,13 @@ function Architecture() {
       ))}
       {rooms.map((room) => (
         <RigidBody key={room.zone} type="fixed" colliders={false}>
+          {room.meshColliders.map(({ vertices, indices, restitution }, i) => (
+            <TrimeshCollider
+              key={i}
+              args={[vertices, indices]}
+              restitution={restitution}
+            />
+          ))}
           {room.colliders.map(
             ({ center, size: [x, y, z], restitution, plate }, i) =>
               plate ? (
@@ -69,18 +79,20 @@ function Architecture() {
 
 function CeilingLights() {
   const [lights] = useState(createPanelLights);
-  useFrame(({ camera }) => lights.update(camera.position.z));
+  useFrame(({ camera }) => lights.update(camera.position.x, camera.position.z));
   return <primitive object={lights.group} />;
 }
 
 export const HilltopFacility = memo(function HilltopFacility({
   liveScores = true,
+  palette,
 }: {
   liveScores?: boolean;
+  palette: Palette;
 }) {
   return (
     <group>
-      <Architecture />
+      <Architecture palette={palette} />
       <PracticePlates />
       <GateSigns />
       <CeilingLights />

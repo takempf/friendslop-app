@@ -10,9 +10,10 @@ const bay = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 2),
   downrange = new Vector3(0, 0, -1);
 function setup(id = 1, doc = new Y.Doc()) {
   const session = new RangeSession();
-  session.attach(new SharedWorld(doc), id, `Player ${id}`);
+  const world = new SharedWorld(doc);
+  session.attach(world, id, `Player ${id}`);
   session.setConnected([1, 2]);
-  return { session, doc };
+  return { session, doc, world };
 }
 describe("shared firing trial lifecycle", () => {
   it("breaks practice faces for every peer and resets them for the next run", () => {
@@ -37,6 +38,35 @@ describe("shared firing trial lifecycle", () => {
     expect(peer.target(0, 27).visible).toBe(true);
     expect(peer.target(5, 27).visible).toBe(true);
     expect(s.mine?.status).toBe("aborted");
+  });
+  it("replicates local impact coordinates and the moving face pose across a clock offset", () => {
+    const owner = setup(),
+      guest = setup(2);
+    const range = owner.session;
+    const time = 3.19;
+    range.start("falcon9", "gold", 0, bay);
+    const face = range.target(0, time);
+    const origin = face.point
+      .clone()
+      .add(
+        new Vector3(0.35, -0.19, 0).applyAxisAngle(
+          new Vector3(0, 1, 0),
+          face.angle,
+        ),
+      );
+    origin.z += 5;
+    range.shoot(origin, downrange, 10, time, "falcon9");
+    guest.world.clock.observe(1, time * 1000, (time + 2) * 1000);
+    Y.applyUpdate(guest.doc, Y.encodeStateAsUpdate(owner.doc));
+    const now = time + 2.15;
+    guest.session.update(now, bay, undefined);
+    const hit = guest.session.impact(0, now);
+    expect(hit.contact?.x).toBeCloseTo(0.35);
+    expect(hit.contact?.y).toBeCloseTo(-0.19);
+    expect(hit.angle).toBeCloseTo(face.angle);
+    expect(hit.point.distanceTo(face.point)).toBeLessThan(1e-6);
+    expect(hit.velocity.length()).toBeGreaterThan(0);
+    expect(hit.spin).toBeGreaterThan(0);
   });
   it("restores a late spectator's targets when the trial owner disconnects", () => {
     const owner = setup(),

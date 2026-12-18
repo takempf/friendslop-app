@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { PerspectiveCamera } from "three";
+import { PerspectiveCamera, Vector3 } from "three";
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
   afterEach,
@@ -22,6 +22,8 @@ import {
 } from "./EquipmentController";
 import { InputTimeline } from "./InputTimeline";
 import { PHYSICS_PRIORITY } from "./frameOrder";
+import { PropSession } from "./props/PropSession";
+import { SummitProps } from "@/level/props";
 import { WorldAction } from "./WorldAction";
 import { EQUIPMENT, GUNS } from "./equipment";
 import type { EquipmentBehaviors } from "./EquipmentBehavior";
@@ -67,6 +69,8 @@ let stepEquipment: ReturnType<typeof useEquipmentController>;
 let elapsedMs: number;
 let steps: number;
 let world: RAPIER.World;
+let props: PropSession | undefined;
+const pullTarget = new Vector3(14.1, 1.6, -32);
 let timeline: InputTimeline<EquipmentIntent>;
 function Fixture() {
   const state = useEquipment();
@@ -107,8 +111,10 @@ function tick(delta = 1 / 60) {
   for (const [priority, run] of callbacks)
     if (priority < PHYSICS_PRIORITY) run(view, delta);
   while (steps < Math.floor((elapsedMs * 60) / 1000 + 1e-7)) {
+    props?.before(pullTarget);
     stepEquipment(timeline.consume(), camera.position, 0);
     world.step();
+    props?.after(1 / 60, true);
     steps++;
   }
   for (const [priority, run] of callbacks)
@@ -118,7 +124,7 @@ function tick(delta = 1 / 60) {
 it("keeps live equipment on stable wire IDs and ignores retired slots", () => {
   expect(Object.values(EQUIPMENT).map((item) => [item.id, item.kind])).toEqual([
     ...Array.from({ length: 8 }, (_, id) => [id, "basketball"]),
-    ...[16, 17, 18, 19, 20, 21].map((id) => [id, "gun"]),
+    ...[16, 17, 18, 19, 20, 21, 23, 24, 25].map((id) => [id, "gun"]),
   ]);
   expect(GUNS.map((gun) => gun.variant)).toEqual([
     "falcon9",
@@ -126,6 +132,9 @@ it("keeps live equipment on stable wire IDs and ignores retired slots", () => {
     "dragon",
     "dragon",
     "cmp150",
+    "cmp150",
+    "falcon9",
+    "dragon",
     "cmp150",
   ]);
 });
@@ -164,6 +173,8 @@ describe("equipment input routing", () => {
     await act(async () => root.unmount());
     frames.clear();
     disconnect();
+    props?.dispose();
+    props = undefined;
     world.free();
     aimState.targetKind = aimState.targetId = null;
     aimState.isManualAiming = false;
@@ -243,6 +254,28 @@ describe("equipment input routing", () => {
     );
   });
 
+  it("throws along the gathered ball's trailing direction while turning", () => {
+    tap("KeyE");
+    key("KeyQ", true);
+    tick();
+    camera.rotation.y = 0.2;
+    camera.updateMatrixWorld();
+    tick();
+    const held = equipment.heldPose.current.direction.clone();
+    expect(held.x).toBeLessThan(0);
+    expect(held.x).toBeGreaterThan(-0.1);
+    key("KeyQ", false);
+    tick();
+    const release = onThrow.mock.calls[0][0].direction;
+    expect(release.x).toBeLessThan(held.x);
+    expect(release.x).toBeGreaterThan(-Math.sin(0.2));
+    expect(release).toEqual(equipment.heldPose.current.direction);
+    expect(equipment.bodyRefs.current[id]?.linvel().x).toBeCloseTo(
+      release.x * (4 + (16 * 2) / 150),
+      5,
+    );
+  });
+
   it("cancels a queued drop when another player takes the item", () => {
     tap("KeyE");
     key("KeyQ", true);
@@ -314,6 +347,120 @@ describe("equipment input routing", () => {
     tick();
     expect(onThrow).toHaveBeenCalledTimes(1);
     expect(equipment.heldEntityRef.current).toBe(-1);
+  });
+
+  function click() {
+    Object.defineProperty(document, "pointerLockElement", {
+      configurable: true,
+      value: document.body,
+    });
+    for (const type of ["mousedown", "mouseup"]) {
+      const event = new MouseEvent(type, { button: 0 });
+      Object.defineProperty(event, "timeStamp", { value: elapsedMs + 0.01 });
+      window.dispatchEvent(event);
+    }
+    Reflect.deleteProperty(document, "pointerLockElement");
+  }
+  function takeCrate() {
+    const scene = new SummitProps(RAPIER, world);
+    const session = (props = new PropSession(
+      scene,
+      null,
+      42,
+      equipment.heldPropRef,
+    ));
+    const index = scene.parts.findIndex((p) => p.model === "crate");
+    aimState.targetKind = "world-action";
+    aimState.targetId = "prop:pull:" + index;
+    equipment.worldActions.current.set(aimState.targetId, () =>
+      session.grab(index),
+    );
+    tap("KeyE");
+    tick();
+    expect(equipment.heldEntityRef.current).toBe(-1);
+    expect(equipment.heldPropRef.current?.id).toBe(index);
+    aimState.targetKind = aimState.targetId = null;
+    return scene.parts[index].body;
+  }
+
+  it("drops a prop during a charge without triggering a nearby terminal or throwing on release", () => {
+    const body = takeCrate();
+    key("KeyQ", true);
+    tick(0.1);
+    expect(body.linvel().z).toBeGreaterThan(1);
+    aimState.targetKind = "world-action";
+    aimState.targetId = "test-control";
+    tap("KeyE");
+    tick();
+    expect(onInteract).not.toHaveBeenCalled();
+    expect(equipment.heldPropRef.current).toBeNull();
+    expect(body.linvel().z).toBeCloseTo(0);
+    expect(body.linvel().y).toBeLessThan(0);
+    key("KeyQ", false);
+    tick();
+    expect(body.linvel().z).toBeCloseTo(0);
+    expect(onThrow).not.toHaveBeenCalled();
+  });
+
+  it("tosses forward from an unfinished pull at the click's heading", () => {
+    const body = takeCrate();
+    tick(0.05);
+    expect(body.linvel().z).toBeGreaterThan(1);
+    click();
+    tick(0.004);
+    camera.rotation.y = Math.PI / 2;
+    camera.updateMatrixWorld();
+    tick();
+    expect(equipment.heldPropRef.current).toBeNull();
+    expect(body.linvel().x).toBeCloseTo(0);
+    expect(body.linvel().z).toBeCloseTo(-9, 1);
+    expect(body.linvel().y).toBeLessThan(0);
+    expect(onThrow).not.toHaveBeenCalled();
+  });
+
+  it("holds a prop until Q release and launches on a charged arc", () => {
+    const body = takeCrate();
+    key("KeyQ", true);
+    tick(0.5);
+    tick(0.5);
+    tick(0.25);
+    expect(equipment.heldPropRef.current).not.toBeNull();
+    key("KeyQ", false);
+    tick();
+    expect(equipment.heldPropRef.current).toBeNull();
+    expect(body.linvel().y).toBeCloseTo(5.5 - 9.81 / 60, 1);
+    expect(body.linvel().z).toBeCloseTo(-11 * Math.cos(Math.PI / 6), 1);
+    expect(onThrow).not.toHaveBeenCalled();
+  });
+
+  it("sends a click through the basketball's normal release and scoring path", () => {
+    tap("KeyE");
+    tick();
+    click();
+    tick();
+    expect(onThrow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id, chargeRatio: 0.5 }),
+    );
+    expect(equipment.bodyRefs.current[id]!.linvel().z).toBeCloseTo(-12);
+  });
+  it("keeps the shared controller trigger available for charging a prop", () => {
+    const body = takeCrate();
+    let pressed = true;
+    input.registerSource({
+      id: "gamepad",
+      connect: () => () => {},
+      reset() {},
+      sample(frame) {
+        frame.buttons.fire = frame.buttons.chargeThrow = pressed;
+      },
+    });
+    tick();
+    tick(0.25);
+    expect(equipment.heldPropRef.current).not.toBeNull();
+    pressed = false;
+    tick();
+    expect(equipment.heldPropRef.current).toBeNull();
+    expect(body.linvel().y).toBeGreaterThan(2);
   });
 
   function targetGun() {

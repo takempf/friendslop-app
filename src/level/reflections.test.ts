@@ -1,7 +1,41 @@
-import { ShaderLib, type Texture, type WebGLRenderer } from "three";
+import {
+  Color,
+  MeshStandardMaterial,
+  ShaderLib,
+  Vector3,
+  type Texture,
+  type WebGLRenderer,
+} from "three";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { rooms } from "./layout";
 import { makePalette } from "./materials";
+import { applyPanelLighting } from "./lighting";
+
+it("updates the packed panel data when a score strip turns on and off", () => {
+  const panel = {
+    color: new Color(1, 1, 1),
+    position: new Vector3(2, 3, 4),
+    halfWidth: new Vector3(5, 0, 0),
+    halfHeight: new Vector3(0, 0, 6),
+  };
+  const strip = { ...panel, color: new Color(0) };
+  const shader = { ...ShaderLib.standard, uniforms: {} } as Parameters<
+    MeshStandardMaterial["onBeforeCompile"]
+  >[0];
+  shader.uniforms.rectAreaLights = { value: [strip, panel] };
+  applyPanelLighting(shader);
+  const data = shader.uniforms.panelData;
+  const buffer = data.value;
+  expect(Array.from(buffer.slice(0, 15))).toEqual([
+    1, 1, 1, 2, 3, 4, 5, 0, 0, 0, 0, 6, 0, 0, 0,
+  ]);
+  strip.color.setRGB(22, 0, 0);
+  expect(data.value).toBe(buffer);
+  expect(buffer[0]).toBe(22);
+  expect(buffer[12]).toBe(1);
+  strip.color.set(0);
+  expect(data.value[12]).toBe(0);
+});
 
 it("shares one correctly sized reflection map per room between the floor and glass", () => {
   // Supply just the canvas drawing API. Three creates the actual materials and textures.
@@ -26,7 +60,12 @@ it("shares one correctly sized reflection map per room between the floor and gla
     expect(roomExtent.value.toArray()).toEqual([w / 2, ceiling / 2, d / 2]);
     expect(glass.transparent).toBe(true);
     expect(glass.depthWrite).toBe(false);
-    const finish = { court: "court", atrium: "tile", range: "deck" } as const;
+    const finish = {
+      court: "court",
+      atrium: "tile",
+      range: "deck",
+      lab: "lab",
+    } as const;
     const material = palette.materials[finish[zone]];
     const shader = { ...ShaderLib.standard, uniforms: {} } as Parameters<
       typeof material.onBeforeCompile
@@ -42,6 +81,19 @@ it("shares one correctly sized reflection map per room between the floor and gla
     roomAtlas.value.addEventListener("dispose", disposed);
     glass.addEventListener("dispose", disposed);
   }
+  const wall = palette.materials.concrete as MeshStandardMaterial;
+  expect(wall.normalMap).toBeTruthy();
+  for (const name of ["lab", "tile", "deck"] as const) {
+    const slab = palette.materials[name] as MeshStandardMaterial;
+    expect(slab.map).toBe(wall.map);
+    expect(slab.normalMap).toBe(wall.normalMap);
+    expect(slab.roughness).toBeLessThan(wall.roughness);
+    expect(slab.normalScale.x).toBeLessThan(wall.normalScale.x);
+  }
+  expect(palette.materials.court).not.toHaveProperty("map", wall.map);
+  const cleanup = vi.fn();
+  wall.map!.addEventListener("dispose", cleanup);
+  wall.normalMap!.addEventListener("dispose", cleanup);
   const metal = palette.materials.aluminum;
   const shader = { ...ShaderLib.standard, uniforms: {} } as Parameters<
     typeof metal.onBeforeCompile
@@ -52,5 +104,6 @@ it("shares one correctly sized reflection map per room between the floor and gla
   expect(shader.fragmentShader).toContain("#undef RE_Direct_RectArea");
   expect(maps.size).toBe(rooms.length);
   palette.dispose();
+  expect(cleanup).toHaveBeenCalledTimes(2);
   expect(disposed).toHaveBeenCalledTimes(2 * rooms.length);
 });

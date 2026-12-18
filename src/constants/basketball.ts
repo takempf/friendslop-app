@@ -23,6 +23,7 @@ export const RACK_CENTERS = [COURT.x - 5.75, COURT.x + 5.75];
 export const RACK_Z = entryZ - 0.19;
 export const RACK_HEIGHT = 1.05;
 export const BALL_RADIUS = 0.12;
+export const BALL_MASS = 0.62;
 
 // Ball center x-offsets from rack center (4 balls, 0.29m spacing)
 const SLOT_OFFSETS = [-0.435, -0.145, 0.145, 0.435] as const;
@@ -49,6 +50,13 @@ export const RIM_BRACKET_LENGTH = 0.1524; // 6 in from the board to the ring
 export const RIM_Y = 3.048;
 // Interior radius of standard NBA rim: 9 inches = 0.2286m
 export const RIM_RADIUS = 0.2286;
+export const RIM_ROD_RADIUS = 0.018;
+export const RIM_CENTERLINE = RIM_RADIUS + RIM_ROD_RADIUS;
+export const RIM_BOLTS = [-1, 1].flatMap((side) =>
+  [-1, 1].map((row) => ({ across: side * 0.067, height: row * 0.045 - 0.015 })),
+);
+export const NET_LOOPS = 12;
+export const NET_ANCHOR_DROP = 2 * RIM_ROD_RADIUS + 0.016;
 
 /** Maximum gather rotation applied while holding throw button (just over 1/2 turn = 198°). */
 export const BALL_GATHER_ROTATION = (11 * Math.PI) / 10;

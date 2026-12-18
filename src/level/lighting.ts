@@ -1,19 +1,22 @@
 import {
   Float32BufferAttribute,
   type BufferGeometry,
+  type Color,
   type MeshStandardMaterial,
+  type Vector3,
 } from "three";
+import { LAB } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
-import { COURT } from "@/constants/basketball";
+import { COURT, RACK_CENTERS } from "@/constants/basketball";
 import { gates, panelBanks, panelPitch } from "./fixtures";
-import type { Zone } from "./layout";
+import type { Room, Piece, Zone } from "./layout";
 
 const falloff = (value: number, reach: number) =>
   Math.max(0, 1 - Math.abs(value) / reach) ** 2;
 const gap = (value: number, halfSpan: number) =>
   Math.max(0, Math.abs(value) - halfSpan);
 
-function panelDistance(zone: "court" | "atrium", x: number, z: number) {
+function panelDistance(zone: keyof typeof panelBanks, x: number, z: number) {
   const { centers, columns, rows } = panelBanks[zone];
   let nearest = Infinity;
   for (const [u, v] of centers) {
@@ -28,27 +31,73 @@ function panelDistance(zone: "court" | "atrium", x: number, z: number) {
   return nearest;
 }
 
-// Keep the ridges legible even without realtime shadow maps.
-export function shadeConcrete(geometry: BufferGeometry, zone: Zone) {
+// Tag broad shuttered faces before batching. Narrow piers, ribbed panels,
+// the ceiling and furniture use the same cement without extra seams or ties.
+export function shadeConcrete(
+  geometry: BufferGeometry,
+  piece: Piece,
+  room: Room,
+) {
   const { position, normal } = geometry.attributes;
-  const tint = new Float32BufferAttribute(
+  const form = new Float32BufferAttribute(
+    new Float32Array(position.count * 4),
+    4,
+  );
+  const color = new Float32BufferAttribute(
     new Float32Array(position.count * 3),
     3,
   );
+  const box = "center" in piece ? piece : null;
+  const [w, h, d] = box?.size ?? [0, 0, 0];
+  const [cx, cy, cz] = box?.center ?? [0, 0, 0];
+  const fluted = "flutes" in piece;
+  const width = Math.max(w, d);
+  const cast = !fluted && width >= 2.7 && h >= 2 && Math.min(w, d) < 1;
+  const pitch = width / Math.max(1, Math.round(width / 3));
+  const rise = h / Math.max(1, Math.round(h / 2.45));
+  const { center, size } = room.floor;
   for (let i = 0; i < position.count; i++) {
-    const depth =
-      zone === "range"
-        ? Math.abs(position.getX(i) - RANGE.x) - RANGE.halfWidth + 0.305
-        : Math.abs(position.getX(i) - COURT.x) - COURT.halfLength;
+    const x = position.getX(i),
+      y = position.getY(i),
+      z = position.getZ(i);
+    const along = w > d ? x - cx : z - cz;
+    const face = Math.abs(w > d ? normal.getZ(i) : normal.getX(i));
+    if (cast && face > 0.99)
+      form.setXYZW(i, along + width / 2, y - cy + h / 2, pitch, rise);
     let light = 1;
-    if (depth > -0.001) {
-      // The deepest recesses of the wall see less of the sky.
-      light -= Math.min(0.46, Math.max(0, depth * 5));
-      light -= 0.1 * Math.abs(normal.getZ(i));
+    if (fluted) {
+      const depth = 0.5 + (piece.end * (x - cx)) / w;
+      light -= 0.45 * Math.max(0, depth) + 0.09 * Math.abs(normal.getZ(i));
+    } else if (h > 1.9 && face > 0.99) {
+      // Diffuse contact at floor returns, corners and recessed wall bays.
+      const edge = width / 2 - Math.abs(along);
+      light -=
+        0.31 * falloff(y, 1.6) +
+        0.25 * falloff(room.ceiling - y, 1.5) +
+        0.16 * falloff(edge, 0.94);
+      if (
+        (room.zone === "range" && d > 20) ||
+        (room.zone === "lab" && w > 20)
+      ) {
+        const bay = room.zone === "lab" ? 6 : 12;
+        const pier = room.zone === "lab" ? 0.215 : 0.475;
+        const offset = along + width / 2;
+        const nearest = Math.abs(offset - bay * Math.round(offset / bay));
+        light -= 0.31 * falloff(gap(nearest, pier), 1.2);
+        light *= 0.88 + 0.12 * falloff(y - 5, 3.5);
+      }
     }
-    tint.setXYZ(i, light, light, light);
+    if (normal.getY(i) < -0.98 && y > room.ceiling - 0.5) {
+      const inset = Math.min(
+        size[0] / 2 - Math.abs(x - center[0]),
+        size[2] / 2 - Math.abs(z - center[2]),
+      );
+      light *= 0.84 - 0.28 * falloff(inset, 1.8);
+    }
+    color.setXYZ(i, light, light, light);
   }
-  geometry.setAttribute("color", tint);
+  geometry.setAttribute("form", form);
+  geometry.setAttribute("color", color);
 }
 
 // Low-frequency indirect irradiance, sampled once on the architectural mesh.
@@ -59,7 +108,7 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
     new Float32Array(position.count * 3),
     3,
   );
-  const { court, range } = gates;
+  const { court, range, lab } = gates;
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
       y = position.getY(i),
@@ -73,6 +122,10 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
       falloff(z - range.center[2], 6) *
       falloff(gap(x - range.center[0], range.width / 2), 4) *
       falloff(gap(y - 3.7, 3.7), 3);
+    const jade =
+      falloff(x - lab.center[0], 5) *
+      falloff(gap(z - lab.center[2], lab.width / 2), 4) *
+      falloff(gap(y - 3.7, 3.7), 3);
     let white = 0,
       warm = gold * 0.62,
       cool = cobalt * 0.84;
@@ -80,38 +133,66 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
       const distance = panelDistance(zone, x, z);
       const wash =
         falloff(distance, 3.2) * falloff(y - panelBanks[zone].height, 5);
-      white = 0.25 + 0.13 * falloff(distance, 5) + wash * 0.74;
-      cool += wash * 0.05;
+      white = 0.12 + 0.11 * falloff(distance, 5) + wash * 0.74;
+      if (zone === "lab") {
+        const cove =
+          falloff(Math.abs(z - LAB.z) - LAB.halfWidth + 0.42, 2.4) *
+          falloff(y - 6.12, 2.55);
+        white += 1.5 * cove;
+        warm += 0.32 * cove;
+      }
+      // Cool skylight falls off across the reveals. The glazing runs
+      // along Z in the atrium and along X in the gym.
+      const windowDistance =
+        zone === "court"
+          ? COURT.halfWidth - Math.abs(z - COURT.z)
+          : zone === "lab"
+            ? Infinity
+            : 14 - x;
+      const daylight = falloff(windowDistance, 5) * (1 - falloff(y, 2));
+      cool += wash * 0.05 + daylight * 0.1;
+      white += daylight * 0.16;
       if (zone === "court") {
-        warm +=
-          0.11 *
-          falloff(y, 3.5) *
-          falloff(Math.abs(x - COURT.x) - COURT.halfLength, 1.8);
-      } else {
-        white += falloff(x + 0.88, 1.7) * falloff(y, 1.6) * 0.54;
+        // Maple bounce on vertical faces, and warm strips in the ball niches.
+        const bounce = (1 - Math.abs(up)) * falloff(y, 4.2);
+        warm += 0.16 * bounce;
+        white += 0.12 * bounce;
+        for (const rack of RACK_CENTERS) {
+          const strip =
+            falloff(gap(x - rack, 0.62), 0.78) *
+            falloff(z - COURT.entryZ + 0.2, 1.15) *
+            falloff(y - 2.1, 1.95);
+          white += 0.85 * strip;
+          warm += 0.34 * strip;
+        }
       }
     } else {
       const side = Math.abs(x - RANGE.x);
       const cove =
-        falloff(side - RANGE.halfWidth + 0.48, 3.5) * falloff(y - 5.16, 3.2);
+        falloff(side - RANGE.halfWidth + 0.48, 3.5) * falloff(y - 4.91, 2.45);
       const panel = gap(
         ((z - RANGE.back) % 12) - 6,
         z > RANGE.firingLine ? 4.5 : 2.25,
       );
       const wash = falloff(panel, 6) * falloff(gap(side - 5.5, 4.5), 5);
       white =
-        0.22 +
-        0.6 * cove +
+        0.13 +
+        1.65 * cove +
         wash * (0.25 + 0.58 * falloff(y - RANGE.ceiling, 7));
-      cool += cove * 0.11;
+      warm += cove * 0.28;
+      const counter =
+        falloff(z - RANGE.firingLine - 0.27, 0.95) * falloff(y - 0.96, 1.16);
+      white += 0.7 * counter;
+      warm += 0.18 * counter;
       warm += 0.12 * falloff(z - RANGE.firingLine, 1.6) * falloff(y, 1.4);
     }
-    const gain = 0.85 + 0.15 * up;
+    const gain =
+      (0.8 + 0.2 * up) * (1 - 0.38 * falloff(y, 0.85) * (1 - Math.abs(up)));
     spill.setXYZ(
       i,
       gain * (white + warm + 0.028 * cool),
-      gain * (white + 0.18 * warm + 0.22 * cool),
-      gain * (1.05 * white + 0.025 * warm + cool),
+      gain * (white + 0.18 * warm + 0.22 * cool + 0.54 * jade),
+      gain * (1.05 * white + 0.025 * warm + cool + 0.28 * jade),
     );
   }
   geometry.setAttribute("spill", spill);
@@ -125,6 +206,38 @@ const panelVaryings = /* glsl */ `
   varying vec3 vPanelSpecular;
   varying vec3 vPanelMetal;
 `;
+type Panel = {
+  color: Color;
+  position: Vector3;
+  halfWidth: Vector3;
+  halfHeight: Vector3;
+};
+
+// Three updates the view-space light records after onBeforeCompile. Pack them
+// at upload time so each finish needs one uniform call instead of four per
+// emitter. A black sentinel ends the loop before the idle score strips.
+function panelUniform(uniforms: Record<string, { value: unknown }>) {
+  let packed = new Float32Array(0);
+  return {
+    get value() {
+      const lights = uniforms.rectAreaLights.value as Panel[];
+      const size = 12 * lights.length;
+      if (packed.length !== size) packed = new Float32Array(size);
+      let offset = 0;
+      for (const { color, position, halfWidth, halfHeight } of lights) {
+        if (color.r === 0 && color.g === 0 && color.b === 0) continue;
+        color.toArray(packed, offset);
+        position.toArray(packed, offset + 3);
+        halfWidth.toArray(packed, offset + 6);
+        halfHeight.toArray(packed, offset + 9);
+        offset += 12;
+      }
+      if (offset < size) packed.fill(0, offset, offset + 3);
+      return packed;
+    },
+  };
+}
+
 const panelLighting = /* glsl */ `
   ReflectedLight panels = ReflectedLight(vec3(0.),vec3(0.),vec3(0.),vec3(0.));
   #if NUM_RECT_AREA_LIGHTS > 0
@@ -138,7 +251,10 @@ const panelLighting = /* glsl */ `
     vec3 eyeDir = normalize(-mvPosition.xyz);
     vec3 panelNormal = normalize(transformedNormal);
     for(int i=0; i<NUM_RECT_AREA_LIGHTS; i++){
-      RE_Direct_RectArea(rectAreaLights[i], mvPosition.xyz, panelNormal,
+      int j=4*i;
+      if (all(equal(panelData[j], vec3(0.)))) break;
+      RectAreaLight lamp = RectAreaLight(panelData[j], panelData[j+1], panelData[j+2], panelData[j+3]);
+      RE_Direct_RectArea(lamp, mvPosition.xyz, panelNormal,
                           eyeDir, panelNormal, surface, panels);
     }
     vec2 lut = texture2D(ltc_2, LTC_Uv(panelNormal, eyeDir, roughness)).xy;
@@ -171,7 +287,7 @@ export function applySpill(material: MeshStandardMaterial) {
       .replace("#include <common>", "#include <common>\nvarying vec3 vSpill;")
       .replace(
         "#include <lights_fragment_end>",
-        "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * vSpill;",
+        "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * (1.-metalnessFactor) * vSpill;",
       );
     applyPanelLighting(shader);
   };
@@ -180,6 +296,7 @@ export function applySpill(material: MeshStandardMaterial) {
 export function applyPanelLighting(
   shader: Parameters<MeshStandardMaterial["onBeforeCompile"]>[0],
 ) {
+  shader.uniforms.panelData = panelUniform(shader.uniforms);
   shader.vertexShader = shader.vertexShader
     .replace(
       "#include <common>",
@@ -187,6 +304,9 @@ export function applyPanelLighting(
         #include <lights_pars_begin>
         #include <lights_physical_pars_fragment>
         uniform float roughness, metalness;
+        #if NUM_RECT_AREA_LIGHTS > 0
+          uniform vec3 panelData[NUM_RECT_AREA_LIGHTS * 4];
+        #endif
         ${panelVaryings}`,
     )
     .replace(

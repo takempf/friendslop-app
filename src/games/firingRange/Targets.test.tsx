@@ -1,14 +1,18 @@
 // @vitest-environment happy-dom
 import { RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
+import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
 import { extend } from "@react-three/fiber";
 import { useEffect } from "react";
 import {
+  BatchedMesh,
   BoxGeometry,
+  CanvasTexture,
   Color,
   Matrix4,
   InstancedMesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Points,
   Vector3,
 } from "three";
 import { it, expect, vi, onTestFinished } from "vitest";
@@ -24,6 +28,9 @@ const sound = vi.hoisted(() => vi.fn());
 vi.mock("@/audio/AudioManager", () => ({
   audioManager: { playCeramicSound: sound },
 }));
+vi.mock("@/level/markings", () => ({
+  targetInk: () => new CanvasTexture(document.createElement("canvas")),
+}));
 extend({
   BoxGeometry,
   InstancedMesh,
@@ -31,13 +38,15 @@ extend({
   MeshStandardMaterial,
 });
 
-it("renders debris once per break, keeps the carrier, and restores the face after practice and a trial", async () => {
+async function setup() {
+  let physics!: ReturnType<typeof useRapier>;
   const doc = new Y.Doc();
   const shared = new SharedWorld(doc);
   const eye = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 1.4),
     downrange = new Vector3(0, 0, -1);
   let range!: RangeSession;
   function Fixture() {
+    physics = useRapier();
     const session = useRangeSession();
     useEffect(() => {
       range = session;
@@ -45,7 +54,18 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
       session.setConnected([1]);
       return () => session.attach(null, 1, "Tester");
     }, [session]);
-    return <Targets />;
+    return (
+      <>
+        <RigidBody type="fixed" colliders={false}>
+          <CuboidCollider
+            args={[14, 0.25, 36]}
+            position={[RANGE.x, -0.25, -66]}
+            restitution={0.5}
+          />
+        </RigidBody>
+        <Targets />
+      </>
+    );
   }
   const mount = await createPhysicsScene();
   const { scene, advance } = await mount(
@@ -53,10 +73,21 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
       <Fixture />
     </FiringRangeProvider>,
   );
+  onTestFinished(() => {
+    range.attach(null, 1, "Tester");
+    doc.destroy();
+    sound.mockClear();
+  });
+  return { range, scene, advance, physics, eye, downrange };
+}
+
+it("renders debris once per break, keeps the carrier, and restores the face after practice and a trial", async () => {
+  const { range, scene, advance, eye, downrange } = await setup();
   const face = scene.getObjectByName("range:targets") as InstancedMesh;
   const meter = scene.getObjectByName("range:meters") as InstancedMesh;
   const clamps = scene.getObjectByName("range:clamps") as InstancedMesh;
-  const chips = scene.getObjectByName("range:chips") as InstancedMesh;
+  const debris = scene.getObjectByName("range:chips")!;
+  const dust = debris.children.find((o) => o instanceof Points)!;
   const matrix = new Matrix4();
   const color = new Color();
   function meterWidth() {
@@ -71,7 +102,6 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
   onTestFinished(() => {
     clock.mockRestore();
-    doc.destroy();
   });
   advance(0);
   expect(face.count).toBe(TARGETS.length);
@@ -87,7 +117,9 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   expect(clamps.count).toBe(TARGETS.length);
   meter.getColorAt(0, color);
   expect(color.getHex()).toBe(0xff4320);
-  expect(chips.count).toBeGreaterThan(0);
+  const chips = debris.children.find((o) => o instanceof BatchedMesh)!;
+  expect(chips.instanceCount).toBeGreaterThan(0);
+  expect(dust.visible).toBe(true);
   expect(sound).toHaveBeenCalledOnce();
   now += REPAIR_SECONDS;
   advance(0.06);
@@ -137,4 +169,98 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   expect(
     new Vector3().setFromMatrixPosition(matrix).distanceTo(offset),
   ).toBeLessThan(1e-5);
+});
+
+it("sprays ceramic dust at a non-breaking bullet strike without losing the target", async () => {
+  const { range, scene, advance, eye, downrange } = await setup();
+  let now = 104;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  onTestFinished(() => clock.mockRestore());
+  range.start("falcon9", "bronze", 100, eye);
+  range.update(now, eye, "falcon9");
+  advance(0);
+  const muzzle = eye.clone().add(new Vector3(0.43, -0.12, -0.5));
+  const clear = () => undefined;
+  range.launch("falcon9", "test", eye, muzzle, downrange, clear);
+  now += 0.1;
+  range.advanceBullets(now, clear);
+  advance(0.02);
+  const group = scene.getObjectByName("range:chips")!;
+  const dust = group.children.find((o) => o instanceof Points)!;
+  const start = new Vector3().fromBufferAttribute(
+    dust.geometry.attributes.position,
+    0,
+  );
+  expect(start.distanceTo(muzzle.setZ(TARGETS[0].z))).toBeLessThan(0.08);
+  expect(dust.visible).toBe(true);
+  expect(range.target(0, now)).toMatchObject({ visible: true, damage: 1 });
+  expect(group.children.some((o) => o instanceof BatchedMesh)).toBe(false);
+});
+
+it("keeps six rapid breaks full-size for five seconds each, with little rebound on the range deck", async () => {
+  const { range, scene, advance, eye, downrange, physics } = await setup();
+  let now = 200;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  onTestFinished(() => clock.mockRestore());
+  const group = scene.getObjectByName("range:chips")!;
+  const bursts = () => group.children.filter((o) => o instanceof BatchedMesh);
+  const dust = group.children.find((o) => o instanceof Points)!;
+  const matrix = new Matrix4();
+  const scale = new Vector3();
+  const minimumHeight = new Map<number, number>();
+  let rise = 0,
+    lowest = 5;
+  advance(0);
+  const first: BatchedMesh[] = [];
+  // Fire every eight fixed steps, then sample the deck until all bursts expire.
+  for (let i = 1; i <= 341; i++) {
+    now = 200 + i / 60;
+    const index = (i - 1) / 8;
+    if (Number.isInteger(index) && index < TARGETS.length) {
+      const target = TARGETS[index];
+      const start = new Vector3(
+        target.x + (index % 2 ? -0.54 : 0.13),
+        target.y + 0.12,
+        eye.z,
+      );
+      expect(range.shoot(start, downrange, 100, now, "falcon9")?.index).toBe(
+        index,
+      );
+    }
+    advance(i / 60);
+    if (Number.isInteger(index) && index < TARGETS.length) {
+      const burst = bursts()[index];
+      expect(burst.instanceCount).toBeGreaterThan(5);
+      first.push(burst);
+    }
+    if (i === 60 || i === 298) expect(bursts()).toEqual(first);
+    if (i === 120) expect(dust.visible).toBe(false);
+    physics.world.forEachRigidBody((body) => {
+      if (!body.isDynamic()) return;
+      const y = body.translation().y;
+      lowest = Math.min(lowest, y);
+      const min = Math.min(y, minimumHeight.get(body.handle) ?? Infinity);
+      minimumHeight.set(body.handle, min);
+      if (min < 0.35) rise = Math.max(rise, y - min);
+    });
+    if (i === 298) {
+      let tallest = 0;
+      for (const b of first) {
+        expect(b.visible).toBe(true);
+        for (let n = 0; n < b.instanceCount; n++) {
+          b.getMatrixAt(n, matrix);
+          tallest = Math.max(tallest, matrix.elements[13]);
+          expect(scale.setFromMatrixScale(matrix).x).toBeCloseTo(1, 5);
+        }
+      }
+      expect(tallest).toBeLessThan(0.1);
+      // Sleeping piles remain on screen after their physics bodies retire.
+      expect(physics.world.bodies.len()).toBe(1);
+    }
+    if (i === 302) expect(bursts()).toEqual(first.slice(1));
+  }
+  expect(rise).toBeLessThan(0.08);
+  expect(lowest).toBeGreaterThan(0);
+  expect(bursts()).toHaveLength(0);
+  expect(physics.world.bodies.len()).toBe(1);
 });

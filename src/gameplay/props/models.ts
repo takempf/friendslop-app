@@ -1,0 +1,164 @@
+import {
+  BoxGeometry,
+  BufferGeometry,
+  CapsuleGeometry,
+  Color,
+  CylinderGeometry,
+  Float32BufferAttribute,
+  SphereGeometry,
+  TorusGeometry,
+} from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import {
+  mergeGeometries,
+  mergeVertices,
+} from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { projectUVs } from "@/level/geometry";
+import {
+  crateFaces,
+  crateHalf,
+  sheetHealth,
+  thickness,
+  type PanelState,
+} from "./crate";
+import { plywood, puncture } from "./plywood";
+import { props, type Model } from "./PropWorld";
+
+const black = 0x22303a,
+  steel = 0x99acb4,
+  amber = 0xffad32,
+  white = 0xeae7d5;
+export function propGeometry(model: Model, panels?: PanelState[]) {
+  const parts: BufferGeometry[] = [];
+  const [w, h, d] = props[model].size;
+  function add(g: BufferGeometry, hex: number, x = 0, y = 0, z = 0) {
+    // Keep shared vertices on repeated hardware and the rounded edges.
+    const mesh = g.index ? g : mergeVertices(g);
+    const color = new Color(hex),
+      n = mesh.attributes.position.count;
+    const rgb = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) color.toArray(rgb, i * 3);
+    mesh.setAttribute("color", new Float32BufferAttribute(rgb, 3));
+    parts.push(mesh.translate(x, y, z));
+  }
+  function box(a: number, b: number, c: number, r = 0.012) {
+    return r ? new RoundedBoxGeometry(a, b, c, 1, r) : new BoxGeometry(a, b, c);
+  }
+  const tube = (r: number, length: number) =>
+    new CylinderGeometry(r, r, length, r < 0.02 ? 8 : r < 0.04 ? 14 : 24);
+  switch (model) {
+    case "crate":
+      for (const [i, face] of crateFaces.entries()) {
+        const panel = panels?.[i];
+        if (panel && panel.damage >= sheetHealth) continue;
+        panel?.hits.forEach(({ point }, layer) =>
+          parts.push(puncture(face, point, panel.damage, layer)),
+        );
+        const sheet = plywood(face).translate(0, 0, crateHalf - thickness / 2);
+        parts.push(mergeVertices(sheet.applyQuaternion(face.rotation)));
+        // Small countersunk heads follow the butt joints on each sheet.
+        for (const { x, y } of face.fasteners) {
+          add(
+            tube(0.0056, 0.0008)
+              .rotateX(Math.PI / 2)
+              .translate(x, y, crateHalf)
+              .applyQuaternion(face.rotation),
+            0x47332a,
+          );
+          add(
+            tube(0.0045, 0.0014)
+              .rotateX(Math.PI / 2)
+              .translate(x, y, crateHalf)
+              .applyQuaternion(face.rotation),
+            steel,
+          );
+        }
+      }
+      break;
+    case "drum":
+      add(tube(0.292, 0.88), 0x146471);
+      add(tube(0.295, 0.203), white);
+      for (const s of [-1, 1]) {
+        add(tube(0.302, 0.026), steel, 0, s * 0.442);
+        add(tube(0.281, 0.008), 0x395460, 0, s * 0.452);
+        add(tube(0.295, 0.022), amber, 0, s * 0.135);
+        add(
+          new TorusGeometry(0.291, 0.014, 6, 32).rotateX(Math.PI / 2),
+          0x397985,
+          0,
+          s * 0.205,
+        );
+        add(tube(0.035, 0.017), black, 0.162, s * 0.456);
+        add(tube(0.024, 0.019), steel, 0.162, s * 0.456);
+      }
+      break;
+    case "timber":
+      add(box(w - 0.008, h, d - 0.008), 0xca8445);
+      for (const s of [-1, 1]) {
+        add(box(w, 0.053, d, 0.004), amber, 0, s * 0.323);
+        add(box(w, 0.015, d, 0.002), black, 0, s * 0.27);
+        for (const i of [-1, 0, 1])
+          add(box(0.004, 0.48, 0.006, 0), 0xaf713c, s * 0.116, 0, i * 0.059);
+      }
+      break;
+    case "shelf":
+      for (let j = 0; j < 5; j++)
+        add(
+          box(w / 5 - 0.005, h, d),
+          j % 2 ? 0xb77d46 : 0xdfa065,
+          ((j - 2) * w) / 5,
+        );
+      for (const s of [-1, 1])
+        add(box(w + 0.005, h + 0.004, 0.077), steel, 0, 0, s * 1.47);
+      break;
+    case "brick":
+      // Two lifting sockets sit flush with the top of the precast block.
+      add(box(w, h, d, 0.015), 0xfaf9f6);
+      for (const s of [-1, 1]) {
+        add(tube(0.032, 0.002), 0xaaa8a5, 0, h / 2, s * 0.216);
+        add(tube(0.023, 0.004), 0x545453, 0, h / 2, s * 0.216);
+      }
+      break;
+    case "pendulum":
+      add(new SphereGeometry(0.638, 40, 24), 0xe49c37);
+      for (const s of [-1, 1]) {
+        add(
+          new TorusGeometry(0.621, 0.019, 8, 40).rotateX(Math.PI / 2),
+          black,
+          0,
+          s * 0.121,
+        );
+        add(tube(0.091, 0.042).rotateZ(Math.PI / 2), black, s * 0.629);
+        add(tube(0.048, 0.047).rotateZ(Math.PI / 2), white, s * 0.63);
+      }
+      add(new TorusGeometry(0.64, 0.014, 6, 40).rotateX(Math.PI / 2), white);
+      break;
+    case "head":
+      add(new SphereGeometry(0.155, 24, 16), white);
+      add(box(0.091, 0.086, 0.264, 0.04), black, 0.097, 0.012);
+      add(box(0.01, 0.014, 0.17, 0.005), amber, 0.141, 0.012);
+      break;
+    case "torso":
+    case "hip":
+      add(box(w, h, d, 0.079), model === "hip" ? black : amber);
+      if (model === "torso") {
+        for (const s of [-1, 1]) {
+          add(box(0.012, 0.042, 0.382), black, s * 0.154, -0.141);
+          add(tube(0.081, 0.012).rotateZ(Math.PI / 2), black, s * 0.155, 0.06);
+          add(tube(0.044, 0.015).rotateZ(Math.PI / 2), white, s * 0.156, 0.06);
+        }
+        add(tube(0.095, 0.13), black, 0, 0.277);
+        add(tube(0.125, 0.1), steel, 0, -0.259);
+      }
+      break;
+    case "arm":
+    case "leg":
+      add(new CapsuleGeometry(w * 0.46, h - w * 0.92, 5, 16), black);
+      add(tube(w * 0.495, h * 0.58), white);
+      add(tube(w * 0.505, h * 0.12), amber, 0, h * 0.17);
+      add(tube(w * 0.27, w * 1.1).rotateX(Math.PI / 2), steel, 0, h * 0.33);
+      break;
+  }
+  const geometry = mergeGeometries(parts);
+  return model === "brick" ? projectUVs(geometry) : geometry;
+}

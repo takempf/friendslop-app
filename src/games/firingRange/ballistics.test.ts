@@ -3,8 +3,9 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { RANGE, TARGETS } from "@/constants/range";
 import { SharedWorld } from "@/sync/SharedWorld";
-import { screenToWorldDirection } from "@/targeting/screenRay";
-import { GunPose } from "./gunPose";
+import { HeldAim } from "@/gameplay/HeldAim";
+import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { GunPose, leadTarget } from "./gunPose";
 import { IMPACT_SCOPE, RangeSession, SHOT_SCOPE } from "./RangeSession";
 import { WEAPONS } from "./weapons";
 import type { Cast } from "./ballistics";
@@ -89,17 +90,23 @@ it.each(["bronze", "gold"] as const)(
     view.rotation.set(-0.04, 0.2, 0);
     view.updateMatrixWorld();
     range.start("falcon9", tier, 0, view.position);
-    range.update(5, view.position, "falcon9");
-    const ndc = range.target(5, 5).point.project(view);
-    const ray = screenToWorldDirection(
-      view,
-      (ndc.x * view.aspect) / 2,
-      ndc.y / 2,
-      view.aspect,
-      new Vector3(),
-    );
+    const aim = new HeldAim();
+    aim.reset(WEAPONS.falcon9, view.quaternion);
+    const goal = new Vector3();
+    for (let tick = 1; tick <= 60; tick++) {
+      range.update(4 + tick * PHYSICS_STEP, view.position, "falcon9");
+      leadTarget(
+        WEAPONS.falcon9,
+        range,
+        5,
+        view.position,
+        aim.trackingDelay,
+        goal,
+      );
+      aim.advance(goal, PHYSICS_STEP);
+    }
     const pose = new GunPose();
-    pose.solve(WEAPONS.falcon9, null, view, ray, false, false, range, clear);
+    pose.solve(WEAPONS.falcon9, null, view, aim.direction, false, range, clear);
     range.launch(
       "falcon9",
       "test",
@@ -108,7 +115,7 @@ it.each(["bronze", "gold"] as const)(
       pose.forward,
       clear,
     );
-    pose.solve(WEAPONS.falcon9, null, view, forward, true, true, range, clear);
+    pose.solve(WEAPONS.falcon9, null, view, forward, true, range, clear);
     range.advanceBullets(5.2, clear);
     expect(range.mine?.score).toBe(0);
     range.advanceBullets(5.4, clear);

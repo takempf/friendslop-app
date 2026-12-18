@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { TARGET_KINDS } from "./types";
 import type {
   TargetCandidate,
   TargetProvider,
@@ -15,12 +16,6 @@ interface LockedTarget {
   id: string;
   kind: string;
 }
-
-/**
- * Manual aim chases the cursor faster than assist chases a target: the cursor is
- * already the player's direct intent, so extra damping just feels like lag.
- */
-const MANUAL_AIM_SMOOTHING_MULT = 3;
 
 export class TargetingSystem {
   private providers: Set<TargetProvider> = new Set();
@@ -91,18 +86,9 @@ export class TargetingSystem {
       this.clearLock();
       this.scoredScratch.length = 0;
 
-      aimState.screenX = THREE.MathUtils.damp(
-        aimState.screenX,
-        ctx.manualAimX ?? 0,
-        smoothing * MANUAL_AIM_SMOOTHING_MULT,
-        dt,
-      );
-      aimState.screenY = THREE.MathUtils.damp(
-        aimState.screenY,
-        ctx.manualAimY ?? 0,
-        smoothing * MANUAL_AIM_SMOOTHING_MULT,
-        dt,
-      );
+      // Hand motion is simulated downstream. Keep the player's pointer immediate.
+      aimState.screenX = ctx.manualAimX ?? 0;
+      aimState.screenY = ctx.manualAimY ?? 0;
       aimState.lock = THREE.MathUtils.damp(aimState.lock, 1, smoothing, dt);
       return aimState;
     }
@@ -110,6 +96,12 @@ export class TargetingSystem {
     // 1. Gather candidates from active providers, stamping each with its provider's circle size.
     let itemCount = 0;
     for (const provider of this.providers) {
+      if (
+        ctx.autoAim === false &&
+        (provider.kind === TARGET_KINDS.hoop ||
+          provider.kind === TARGET_KINDS.shootingTarget)
+      )
+        continue;
       if (!provider.isActive(ctx)) continue;
 
       const startIndex = this.candidatesScratch.length;
@@ -153,7 +145,7 @@ export class TargetingSystem {
       aimState.targetIndex = index ?? -1;
       aimState.targetPoint = this.targetPointScratch.copy(point);
 
-      if (this.isTransitioningTarget) {
+      if (this.isTransitioningTarget && !ctx.isHoldingEquipment) {
         // Damp toward the new screen position for a few frames during candidate switch
         aimState.screenX = THREE.MathUtils.damp(
           aimState.screenX,
@@ -177,7 +169,8 @@ export class TargetingSystem {
           this.isTransitioningTarget = false;
         }
       } else {
-        // Lock position directly onto the held target so it sticks without lagging behind camera motion
+        // Held items approach this goal with their own inertia.
+        this.isTransitioningTarget = false;
         aimState.screenX = winner.screenX;
         aimState.screenY = winner.screenY;
       }

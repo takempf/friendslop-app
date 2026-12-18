@@ -1,0 +1,187 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  Float32BufferAttribute,
+  Vector2,
+  type Vector3,
+} from "three";
+import { randomStream } from "@/level/geometry";
+import { type Sheet, thickness, crateHalf } from "./crate";
+
+const stain = new Color(0x784937);
+const inside = new Color(0x84513e);
+const fibres = new Color(0xf0c98f);
+const bevel = new Color(0x965f40);
+const edge = [0x754832, 0xc18a57, 0x875335, 0xc18a57, 0x754832].map(
+  (hex) => new Color(hex),
+);
+const core = [new Color(0xce9e67)];
+const half = thickness / 2;
+
+// A convex footprint carries the load. Within each triangle from the
+// centre to a crack, tear the silhouette and peel the stained skin back
+// independently. Even narrow wedges keep their torn edges inside the fan.
+export function plywood(
+  face: Sheet,
+  polygon = face.outline,
+  center = new Vector2(),
+  random?: () => number,
+) {
+  const corner = face.outline[2];
+  const sides = polygon.map((a, i) => {
+    const b = polygon[(i + 1) % polygon.length];
+    const sawn =
+      Math.abs(a.x + b.x) > 2 * corner.x - 1e-6 ||
+      Math.abs(a.y + b.y) > 2 * corner.y - 1e-6;
+    const crossGrain = Math.abs(b.x - a.x);
+    const alongGrain = Math.abs(b.y - a.y);
+    const cuts = sawn
+      ? 1
+      : Math.min(40, 3 + Math.floor(crossGrain * 96 + alongGrain * 7));
+    const tear = crossGrain / (crossGrain + alongGrain);
+    return {
+      a,
+      b,
+      cuts,
+      tear,
+      layers: sawn ? edge : core,
+      strip: sawn ? bevel : fibres,
+    };
+  });
+  // Each interval has two faces, two bevel strips and a quad per ply.
+  // Write directly into the final buffers during a shot.
+  const count = sides.reduce(
+    (sum, side) => sum + side.cuts * (18 + side.layers.length * 6),
+    0,
+  );
+  const xyz = new Float32Array(count * 3);
+  const rgb = new Float32Array(count * 3);
+  const uv = new Float32Array(count * 2);
+  let cursor = 0;
+  function vertex(p: Vector2, z: number, color: Color) {
+    xyz[cursor * 3] = p.x - center.x;
+    xyz[cursor * 3 + 1] = p.y - center.y;
+    xyz[cursor * 3 + 2] = z;
+    color.toArray(rgb, cursor * 3);
+    // Preserve sheet coordinates right across each split.
+    uv[cursor * 2] = p.x + face.shift.x;
+    uv[cursor * 2 + 1] = p.y + face.shift.y;
+    cursor++;
+  }
+
+  // Bevel the factory perimeter only. Both edges at a corner must meet
+  // at the same depth, even where a new crack crosses the bevel.
+  const depth = (p: Vector2) =>
+    Math.abs(p.x) > corner.x - 1e-6 || Math.abs(p.y) > corner.y - 1e-6
+      ? half - 0.0014
+      : half;
+  for (const { a, b, cuts, layers, tear, strip } of sides) {
+    let last = a,
+      lip = a.clone().lerp(center, 0.005);
+    for (let k = 1; k <= cuts; k++) {
+      const t = k < cuts && random ? (k + 0.6 * (random() - 0.5)) / cuts : 1;
+      const p = a.clone().lerp(b, t);
+      let peel = 0;
+      if (t < 1 && random) {
+        p.lerp(center, random() ** 3 * (0.026 + 0.31 * tear));
+        peel = (0.08 + 0.53 * tear) * random() ** 5;
+      }
+      const inner = p.clone().lerp(center, 0.005 + peel);
+
+      for (const sign of [1, -1]) {
+        const [u, v, x, y] =
+          sign > 0 ? [last, p, lip, inner] : [p, last, inner, lip];
+        const tint = sign > 0 ? stain : inside;
+        vertex(center, sign * half, tint);
+        vertex(x, sign * half, tint);
+        vertex(y, sign * half, tint);
+        vertex(u, sign * depth(u), strip);
+        vertex(v, sign * depth(v), strip);
+        vertex(y, sign * half, strip);
+        vertex(u, sign * depth(u), strip);
+        vertex(y, sign * half, strip);
+        vertex(x, sign * half, strip);
+      }
+
+      for (let j = 0; j < layers.length; j++) {
+        const lo = (2 * j) / layers.length - 1;
+        const hi = (2 * (j + 1)) / layers.length - 1;
+        const tint = layers[j];
+        vertex(last, lo * depth(last), tint);
+        vertex(p, lo * depth(p), tint);
+        vertex(p, hi * depth(p), tint);
+        vertex(last, lo * depth(last), tint);
+        vertex(p, hi * depth(p), tint);
+        vertex(last, hi * depth(last), tint);
+      }
+      last = p;
+      lip = inner;
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new BufferAttribute(xyz, 3));
+  g.setAttribute("color", new BufferAttribute(rgb, 3));
+  g.setAttribute("uv", new BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+// Chipped veneer around a dark puncture, with the longest splits following
+// the grain. Clamp at the seam so damage never bleeds onto the next sheet.
+export function puncture(
+  face: Sheet,
+  hit: Vector3,
+  damage: number,
+  layer: number,
+) {
+  const at = hit.clone().applyQuaternion(face.rotation.clone().invert());
+  const side = at.z >= crateHalf - half ? 1 : -1;
+  const z = crateHalf - half + side * (half + 0.0005 + layer * 0.00025);
+  const random = randomStream(
+    Math.round(at.x * 1000) ^ Math.round(at.y * 500000),
+  );
+  const radius = 0.006 + damage * 0.003;
+  const xyz: number[] = [],
+    rgb: number[] = [],
+    indices: number[] = [];
+  const hole = new Color(0x26150e);
+  const { x: w, y: h } = face.outline[2];
+  function vertex(x: number, y: number, color: Color) {
+    xyz.push(
+      Math.max(-w, Math.min(w, at.x + x)),
+      Math.max(-h, Math.min(h, at.y + y)),
+      z,
+    );
+    rgb.push(color.r, color.g, color.b);
+  }
+  vertex(0, 0, hole);
+  const n = 32;
+  for (let i = 0; i < n; i++) {
+    const angle = side * ((i * Math.PI * 2) / n);
+    const x = Math.cos(angle),
+      y = Math.sin(angle);
+    const r = radius * (0.72 + random() * 0.42);
+    const peel = r * (1.18 + random() * 0.8);
+    const split = i % (n / 2) === 0;
+    vertex(x * r, y * r, hole);
+    vertex(
+      x * peel,
+      y * peel * (split ? 4 + damage : 1 + random()),
+      split ? hole : fibres,
+    );
+    const a = 1 + i * 2,
+      b = 1 + ((i + 1) % n) * 2;
+    indices.push(0, a, b, a, a + 1, b + 1, a, b + 1, b);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(xyz, 3));
+  g.setAttribute("color", new Float32BufferAttribute(rgb, 3));
+  g.setAttribute(
+    "uv",
+    new BufferAttribute(new Float32Array((xyz.length / 3) * 2), 2),
+  );
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g.applyQuaternion(face.rotation);
+}

@@ -49,8 +49,8 @@ function InputTicker({
   onHeld: (held: string | undefined) => void;
 }): null {
   const [pad] = useState(() => new NavigationPad());
-  const { heldEntityRef } = useEquipment();
-  const previous = useRef(-1);
+  const { heldEntityRef, heldPropRef } = useEquipment();
+  const previous = useRef<string | undefined>(undefined);
   useFrame((_, delta) => {
     inputManager.update(delta);
     const button = gameConfig.gamepadEnabled ? pad.poll() : undefined;
@@ -58,9 +58,12 @@ function InputTicker({
       inputManager.setActiveDevice("gamepad");
       onButton(button);
     } else if (inputManager.justPressed("menu")) onMenu();
-    if (previous.current !== heldEntityRef.current) {
-      previous.current = heldEntityRef.current;
-      onHeld(EQUIPMENT[previous.current]?.kind);
+    const held = heldPropRef.current
+      ? "prop"
+      : EQUIPMENT[heldEntityRef.current]?.kind;
+    if (previous.current !== held) {
+      previous.current = held;
+      onHeld(held);
     }
   }, INPUT_PRIORITY);
   return null;
@@ -333,7 +336,12 @@ export function Game(): JSX.Element {
             <Kbd>{moveHint(activeDevice)}</Kbd>Move
             <Kbd>{hint("sprint", activeDevice)}</Kbd>Sprint
             <Kbd>{hint("interact", activeDevice)}</Kbd>
-            {held ? "Use / drop" : "Pick up"}
+            {held === "prop" ? "Drop" : held ? "Use / drop" : "Pick up"}
+            {held && held !== "gun" && activeDevice === "keyboard" && (
+              <>
+                <Kbd>{hint("fire", activeDevice)}</Kbd>Toss forward
+              </>
+            )}
             {held && (
               <>
                 <Kbd>
@@ -341,7 +349,7 @@ export function Game(): JSX.Element {
                     ? hint("fire", activeDevice)
                     : "Hold " + hint("chargeThrow", activeDevice)}
                 </Kbd>
-                {held === "gun" ? "Fire" : "Charge throw"}
+                {held === "gun" ? "Fire" : "Charge arc throw"}
               </>
             )}
             <Kbd>{activeDevice === "keyboard" ? "Enter" : "View"}</Kbd>Chat

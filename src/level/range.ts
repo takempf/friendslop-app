@@ -32,13 +32,14 @@ function shell(room: Room) {
   for (const s of [-1, 1] as const) {
     const at = (d: number) => center + s * (halfWidth - d);
     room.solid("concrete", [at(0), ceiling / 2, mid], [0.4, ceiling, length]);
-    room.trim("obsidian", [at(0.225), 0.14, mid], [0.1, 0.28, length]);
+    room.trim("steel", [at(0.217), 0.055, mid], [0.045, 0.11, length]);
     room.trim("concrete", [at(0.42), 10.92, mid], [0.56, 2.16, length]);
     room.trim("concrete", [at(0.34), 5.3, mid], [0.46, 0.42, length]);
-    room.trim("cool", [at(0.58), 5.16, mid], [0.05, 0.075, length]);
+    room.trim("steel", [at(0.37), 5.055, mid], [0.32, 0.078, length]);
+    room.trim("warm", [at(0.47), 5.01, mid], [0.1, 0.02, length]);
     for (let z = back + 12; z < entrance; z += 12) {
       room.solid("concrete", [at(0.57), ceiling / 2, z], [0.86, ceiling, 0.95]);
-      room.trim("obsidian", [at(1), 0.14, z], [0.06, 0.28, 0.95]);
+      room.trim("steel", [at(1), 0.055, z], [0.04, 0.11, 0.95]);
     }
     for (let z = back + 6; z < entrance; z += 12) {
       room.pieces.push({
@@ -116,15 +117,17 @@ function firingLineFixtures(room: Room) {
     const x = center + offset * laneWidth;
     room.solid("concrete", [x, 0.78, firingLine + 0.85], [0.32, 1.56, 2.32]);
     room.trim("obsidian", [x, 1.56, firingLine + 0.85], [0.34, 0.08, 2.36]);
-    room.trim("orange", [x, 0.84, firingLine + 2.015], [0.12, 1.33, 0.02]);
+    room.trim("steel", [x, 0.115, firingLine + 2.016], [0.324, 0.23, 0.024]);
+    room.trim("orange", [x, 1.367, firingLine + 2.015], [0.32, 0.07, 0.018]);
   }
   for (const x of LANES) {
     const w = laneWidth - 0.32;
     room.solid("concrete", [x, 0.52, firingLine], [w, 1.04, 0.48]);
     room.solid("obsidian", [x, 1.04, firingLine], [w, 0.12, 0.84]);
     room.trim("rubber", [x, 1.103, firingLine], [w - 0.12, 0.016, 0.68]);
-    room.trim("cool", [x, 0.96, firingLine + 0.27], [w - 0.24, 0.04, 0.05]);
-    room.trim("obsidian", [x, 0.11, firingLine + 0.22], [w, 0.22, 0.09]);
+    room.trim("steel", [x, 0.944, firingLine + 0.248], [w, 0.084, 0.034]);
+    room.trim("warm", [x, 0.927, firingLine + 0.269], [w - 0.4, 0.019, 0.015]);
+    room.trim("steel", [x, 0.055, firingLine + 0.22], [w, 0.11, 0.09]);
     for (const s of [-1, 1])
       room.trim(
         "steel",
@@ -138,10 +141,10 @@ function firingLineFixtures(room: Room) {
 
 function equipmentStand(room: Room, x: number) {
   const z = RANGE.rackZ;
-  room.solid("obsidian", [x, 0.09, z], [1.52, 0.18, 0.83]);
-  room.solid("concrete", [x, 0.49, z], [1.78, 0.68, 1.05]);
+  room.solid("steel", [x, 0.055, z], [1.66, 0.11, 0.95]);
+  room.solid("concrete", [x, 0.46, z], [1.78, 0.7, 1.05]);
   room.solid("obsidian", [x, 0.86, z], [1.86, 0.1, 1.16]);
-  room.trim("cool", [x, 0.79, z + 0.53], [1.66, 0.025, 0.036]);
+  room.trim("warm", [x, 0.797, z + 0.53], [1.66, 0.019, 0.018]);
   for (const s of [-1, 1]) {
     const seat = x + s * 0.425;
     room.trim("rubber", [seat, 0.91, z], [0.76, 0.018, 1.04]);

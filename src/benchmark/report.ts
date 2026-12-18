@@ -1,5 +1,5 @@
 import { gameConfig } from "@/config";
-import { budgetMs, scenes, type Segment } from "./route";
+import { budgetMs, longFrameMs, scenes, type Segment } from "./route";
 export interface Sample {
   shot: Segment;
   frameMs: number;
@@ -9,7 +9,7 @@ export interface Sample {
   triangles: number;
 }
 
-function distribution(values: number[]) {
+export function distribution(values: number[]) {
   if (!values.length) return null;
   const ordered = values.sort((a, b) => a - b);
   const percentile = (p: number) => ordered[Math.ceil(p * ordered.length) - 1];
@@ -32,7 +32,7 @@ export function summarize(samples: Sample[]) {
     fps: (1000 * ms.length) / total,
     overBudget: ms.filter((v) => v > budgetMs).length,
     // Distinguish a missed refresh from normal sub-ms timing jitter at 120 Hz.
-    longFrames: ms.filter((v) => v > 1.5 * budgetMs).length,
+    longFrames: ms.filter((v) => v > longFrameMs).length,
     overDoubleBudget: ms.filter((v) => v > 2 * budgetMs).length,
     frameMs: distribution(ms)!,
     submitMs: distribution(samples.map((s) => s.submitMs))!,
@@ -54,6 +54,7 @@ export function report(samples: Sample[]) {
     crtRgbShift,
     crtFlicker,
     shadowSize,
+    ambientOcclusion,
     showClouds,
     cloudResolution,
     cloudSteps,
@@ -72,6 +73,7 @@ export function report(samples: Sample[]) {
       crtRgbShift,
       crtFlicker,
       shadowSize,
+      ambientOcclusion,
       showClouds,
       cloudResolution,
       cloudSteps,

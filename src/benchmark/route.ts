@@ -5,6 +5,7 @@ import { RANGE } from "@/constants/range";
 
 const targetFps = 120;
 export const budgetMs = 1000 / targetFps;
+export const longFrameMs = 1.5 * budgetMs;
 export const scenes = ["atrium", "court", "windows", "range"] as const;
 export type Segment = (typeof scenes)[number];
 const startTime = DAY_MS * 0.18;
@@ -23,6 +24,7 @@ export function* route(count = defaultFrames) {
         yield {
           shot,
           warmup,
+          last: i === frames - 1,
           progress: i / frames,
           seconds: ++tick / targetFps,
           skyTime: startTime + i * budgetMs,

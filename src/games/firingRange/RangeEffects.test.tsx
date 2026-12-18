@@ -17,7 +17,7 @@ import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
 import { GUNS } from "@/gameplay/equipment";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
-import { aimState } from "@/targeting/aimState";
+import { HeldAim } from "@/gameplay/HeldAim";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import { useGunBehavior } from "./useGunBehavior";
 import { RangeEffects } from "./RangeEffects";
@@ -72,15 +72,15 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   camera.updateMatrixWorld();
   const bull = range.target(0, 4).point;
   const direction = bull.clone().sub(camera.position).normalize();
-  const ndc = bull.clone().project(camera);
-  const oldAim = { ...aimState };
-  aimState.screenX = (ndc.x * camera.aspect) / 2;
-  aimState.screenY = ndc.y / 2;
+  const handling = new HeldAim();
+  handling.reset(
+    def,
+    new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1), direction),
+  );
   let now = 4;
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
   onTestFinished(() => {
     clock.mockRestore();
-    Object.assign(aimState, oldAim);
     doc.destroy();
   });
   const shots = vi.fn();
@@ -101,9 +101,13 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
       id,
       tick: 240 + i,
       direction,
+      handling,
+      autoAim: true,
+      targetIndex: 0,
       deadlineMs: 0,
       manualAim: false,
       moving: true,
+      sprinting: false,
       delta: PHYSICS_STEP,
       firing: true,
       firePressed: i === 0,
@@ -114,6 +118,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     gun.hold(
       {
         camera,
+        direction: handling.direction,
         delta: 0,
         moving: true,
         moveX: 1,

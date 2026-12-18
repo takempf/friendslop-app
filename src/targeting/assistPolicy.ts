@@ -2,6 +2,20 @@ import * as THREE from "three";
 import type { ActiveDevice } from "@/input/actions";
 import { TARGET_KINDS, type AimState, type TargetingConfig } from "./types";
 
+export interface AutoAimSettings {
+  autoAimMouse: boolean;
+  autoAimGamepad: boolean;
+  autoAimTouch: boolean;
+}
+
+export function autoAimEnabled(
+  device: ActiveDevice,
+  settings: AutoAimSettings,
+) {
+  if (device === "keyboard") return settings.autoAimMouse;
+  return device === "touch" ? settings.autoAimTouch : settings.autoAimGamepad;
+}
+
 export interface AssistStrengths {
   yaw: number;
   pitch: number;

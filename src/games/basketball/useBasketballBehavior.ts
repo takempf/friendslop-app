@@ -9,7 +9,7 @@ import { BALL_RADIUS, BALL_GATHER_ROTATION } from "@/constants/basketball";
 import { gameConfig } from "@/config";
 import { TARGET_KINDS } from "@/targeting/types";
 const GATHER_DURATION = 0.1;
-const _forward = new THREE.Vector3(),
+const _viewForward = new THREE.Vector3(),
   _right = new THREE.Vector3(),
   _holdPos = new THREE.Vector3();
 const _LOCAL_X_AXIS = new THREE.Vector3(1, 0, 0);
@@ -42,6 +42,7 @@ export function useBasketballBehavior(): EquipmentBehavior {
     hold(
       {
         camera,
+        direction,
         delta,
         moving,
         moveX,
@@ -58,13 +59,16 @@ export function useBasketballBehavior(): EquipmentBehavior {
       dribbleBlend.current +=
         (targetBlend - dribbleBlend.current) * Math.min(delta * 8, 1);
 
-      _forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
-      _right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+      _viewForward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      _heldBallRot
+        .setFromUnitVectors(_viewForward, direction)
+        .multiply(camera.quaternion);
+      _right.set(1, 0, 0).applyQuaternion(_heldBallRot);
 
       // Hold position: slightly in front of camera
       _holdPos
         .copy(camera.position)
-        .addScaledVector(_forward, BALL_RADIUS * 2 + 0.55);
+        .addScaledVector(direction, BALL_RADIUS * 2 + 0.55);
       const holdX = _holdPos.x;
       const targetLift = isCharging ? 1 : 0;
       holdLift.current +=
@@ -88,10 +92,10 @@ export function useBasketballBehavior(): EquipmentBehavior {
       const hipY = holdY;
       const side = dribbleSide.current;
       const dribbleX =
-        camera.position.x + _right.x * 0.5 * side + _forward.x * 0.6;
+        camera.position.x + _right.x * 0.5 * side + direction.x * 0.6;
       const dribbleY = floorY + (hipY - floorY) * bounceT;
       const dribbleZ =
-        camera.position.z + _right.z * 0.5 * side + _forward.z * 0.6;
+        camera.position.z + _right.z * 0.5 * side + direction.z * 0.6;
 
       // Floor-contact sound: detect when sin(dribbleTime) changes sign
       const sinT = Math.sin(dribbleTime.current);
@@ -124,11 +128,10 @@ export function useBasketballBehavior(): EquipmentBehavior {
         : 0;
       const gatherAngle = gatherProgress * BALL_GATHER_ROTATION;
       _gatherQuat.setFromAxisAngle(_LOCAL_X_AXIS, gatherAngle);
-      _heldBallRot
-        .copy(camera.quaternion)
+      rotation
+        .copy(_heldBallRot)
         .multiply(_gatherQuat)
         .multiply(relativeRotation);
-      rotation.copy(_heldBallRot);
     },
   };
 }

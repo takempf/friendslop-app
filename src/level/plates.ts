@@ -6,7 +6,9 @@ import type { Point, Room } from "./layout";
 export const PLATE_SCOPE = "summit-ceramic:v1";
 export const PLATE_SIZE = 0.68;
 export const REPAIR_SECONDS = 12;
-export type Fracture = { owner: number; time: number };
+/** Metres from the centre, in the plane of the ceramic face. */
+export type Contact = { x: number; y: number };
+export type Fracture = { owner: number; time: number; contact?: Contact };
 export type Plate = { id: number; face: Point };
 
 // Positions mark the front of the permanent backplate. The ceramic skin
@@ -87,10 +89,15 @@ export function breakPlate(
   id: number,
   owner: number,
   now: number,
+  contact?: Contact,
 ) {
   const hit = world.records<Fracture>(PLATE_SCOPE).get(id);
   if (fractureAge(world, hit, now) < REPAIR_SECONDS) return;
-  world.setRecord(PLATE_SCOPE, id, { owner, time: now });
+  world.setRecord(PLATE_SCOPE, id, {
+    owner,
+    time: now,
+    ...(contact && { contact }),
+  });
 }
 
 /** Called only by the owner of a collision or shot. Distance is measured
@@ -114,6 +121,17 @@ export function strikePlates(
       Math.hypot(point.x - x, point.y - y) - PLATE_SIZE / 2,
     );
     if (!(Math.hypot(outside, depth) <= radius + 0.015)) continue;
-    breakPlate(world, id, owner, now);
+    breakPlate(
+      world,
+      id,
+      owner,
+      now,
+      radius
+        ? undefined
+        : {
+            x: point.x - x,
+            y: point.y - y,
+          },
+    );
   }
 }

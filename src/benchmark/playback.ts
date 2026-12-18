@@ -13,10 +13,29 @@ export function playback(
     gl: { info: Pick<RootState["gl"]["info"], "render" | "reset"> };
   },
   setTime: (ms: number) => void,
-  frames?: number,
+  {
+    frames,
+    context,
+    signal,
+  }: {
+    frames?: number;
+    context?: WebGLRenderingContext | WebGL2RenderingContext;
+    signal?: AbortSignal;
+  } = {},
 ) {
   const steps = route(frames);
   const samples: Sample[] = [];
+  // Sample paced frames, where a deep uncapped queue can't distort the
+  // timer. Defer all result checks until after the final delivery timestamp.
+  const ctx = context && "createQuery" in context ? context : undefined;
+  const timer = ctx?.getExtension("EXT_disjoint_timer_query_webgl2");
+  const queries = new Map<WebGLQuery, number>();
+  function releaseQueries() {
+    for (const query of queries.keys()) ctx!.deleteQuery(query);
+    queries.clear();
+  }
+  signal?.addEventListener("abort", releaseQueries, { once: true });
+  if (timer) ctx!.getParameter(timer.GPU_DISJOINT_EXT);
   let pending: Sample | undefined;
   let last = 0;
   return (now: number) => {
@@ -28,13 +47,34 @@ export function playback(
       pending = undefined;
     }
     const next = steps.next();
-    if (next.done) return report(samples);
+    if (next.done) {
+      if (ctx && timer && !ctx.getParameter(timer.GPU_DISJOINT_EXT)) {
+        for (const [query, index] of queries) {
+          if (!ctx.getQueryParameter(query, ctx.QUERY_RESULT_AVAILABLE))
+            continue;
+          const ns = ctx.getQueryParameter(query, ctx.QUERY_RESULT);
+          if (Number.isFinite(ns) && ns > 0) samples[index].gpuMs = ns / 1e6;
+        }
+      }
+      releaseQueries();
+      return report(samples);
+    }
     const { shot, progress, seconds, skyTime, warmup } = next.value;
     setShot(camera, shot, progress);
     setTime(skyTime);
     gl.info.reset();
+    const query =
+      timer && !warmup && samples.length % 8 === 0 ? ctx?.createQuery() : null;
+    if (ctx && query) {
+      queries.set(query, samples.length);
+      ctx.beginQuery(timer.TIME_ELAPSED_EXT, query);
+    }
     const start = performance.now();
-    advance(seconds, false);
+    try {
+      advance(seconds, false);
+    } finally {
+      if (ctx && query) ctx.endQuery(timer.TIME_ELAPSED_EXT);
+    }
     const submitMs = performance.now() - start;
     if (!warmup) {
       const { calls: draws, triangles } = gl.info.render;

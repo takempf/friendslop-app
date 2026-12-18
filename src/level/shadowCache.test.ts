@@ -8,11 +8,10 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from "three";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { cacheDaylightShadows } from "./shadowCache";
 
-function setup() {
-  const scene = new Scene();
+function setup(scene = new Scene()) {
   const light = new DirectionalLight();
   const camera = new PerspectiveCamera();
   const parent = new Group();
@@ -47,6 +46,53 @@ function setup() {
   }
   return { frame, scene, camera, parent, caster, light, previous, cleanup };
 }
+
+it.each(["before", "after"])(
+  "keeps profiling and shadow reuse independent when the overlay loads %s the cache",
+  (order) => {
+    // r3f-perf installs this accessor on Scene.prototype. Every read returns
+    // a new dispatcher that looks up the current callback when invoked.
+    class ProfiledScene extends Scene {}
+    const scene = new ProfiledScene();
+    const begin = vi.fn();
+    type Hook = Scene["onBeforeRender"];
+    let callback: Hook | undefined;
+    function enableOverlay() {
+      Object.defineProperty(ProfiledScene.prototype, "onBeforeRender", {
+        get:
+          () =>
+          (...args: Parameters<Hook>) => {
+            begin();
+            callback?.(...args);
+          },
+        set: (hook: Hook) => {
+          callback = hook;
+        },
+      });
+    }
+
+    if (order === "before") enableOverlay();
+    const originalUpdate = scene.updateMatrixWorld;
+    const { frame, light, caster, cleanup } = setup(scene);
+    if (order === "after") enableOverlay();
+    expect(frame()).toBe(true);
+    expect(frame()).toBe(false);
+    expect(begin).toHaveBeenCalledTimes(2);
+    cleanup();
+    expect(scene.updateMatrixWorld).toBe(originalUpdate);
+
+    // Changing shadow quality reinstalls the cache while profiling is active.
+    const detach = cacheDaylightShadows(scene, light);
+    expect(frame()).toBe(true);
+    expect(frame()).toBe(false);
+    caster.position.y += 1;
+    expect(frame()).toBe(true);
+    detach();
+    frame();
+    expect(begin).toHaveBeenCalledTimes(6);
+    expect(light.shadow.autoUpdate).toBe(true);
+  },
+);
 
 it("reuses the sun map until the light moves half a texel from its last draw", () => {
   const { frame, scene, camera, light, previous, cleanup } = setup();

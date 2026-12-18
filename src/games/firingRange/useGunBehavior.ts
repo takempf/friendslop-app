@@ -1,7 +1,7 @@
+import { inRange } from "@/constants/range";
 import { useRef, useState } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { screenToWorldDirection } from "@/targeting/screenRay";
 import type { EquipmentBehavior } from "@/gameplay/EquipmentBehavior";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import {
@@ -10,16 +10,25 @@ import {
 } from "@/gameplay/frameOrder";
 import { EQUIPMENT } from "@/gameplay/equipment";
 import { useRangeCast } from "./useRangeRules";
-import { GunPose, type EquippedGun } from "./gunPose";
-import { aimState } from "@/targeting/aimState";
+import {
+  GunPose,
+  leadTarget,
+  sprintProgress,
+  type EquippedGun,
+} from "./gunPose";
 import { useRangeSession } from "./FiringRangeProvider";
-import { advanceWeapon, freshWeapon, reloadWeapon, WEAPONS } from "./weapons";
+import {
+  advanceWeapon,
+  applyRecoil,
+  freshWeapon,
+  reloadWeapon,
+  WEAPONS,
+} from "./weapons";
 import { TARGETS } from "@/constants/range";
 
 export function useGunBehavior(): EquipmentBehavior {
   const { heldEntityRef, entityGameData, ownerVersions } = useEquipment();
   const range = useRangeSession();
-  const camera = useThree((state) => state.camera);
   const cast = useRangeCast();
   const [pose] = useState(() => new GunPose());
   const [ray] = useState(() => new Vector3());
@@ -34,8 +43,15 @@ export function useGunBehavior(): EquipmentBehavior {
     const { state } = gun;
     const hud = document.getElementById("weapon-readout");
     if (!hud) return;
-    const def = WEAPONS[EQUIPMENT[id].variant!];
-    const text = `${def.name}   ${state.reloadUntil ? "RELOADING" : `${state.ammo} / ${state.reserve}`}   ${state.secondary ? def.secondary : "PRIMARY"}${gun.lock >= 0 ? " [LOCKED]" : ""}`;
+    const variant = EQUIPMENT[id].variant!;
+    const def = WEAPONS[variant];
+    const status =
+      variant === "cmp150" && state.secondary && !gun.autoAim
+        ? " [AUTO AIM OFF]"
+        : gun.lock >= 0
+          ? " [LOCKED]"
+          : "";
+    const text = `${def.name}   ${state.reloadUntil ? "RELOADING" : `${state.ammo} / ${state.reserve}`}   ${state.secondary ? def.secondary : "PRIMARY"}${status}`;
     if (hud.textContent !== text) hud.textContent = text;
   }, HELD_PRESENTATION_PRIORITY);
   return {
@@ -48,23 +64,15 @@ export function useGunBehavior(): EquipmentBehavior {
           ? equipped.current
           : null;
       const def = WEAPONS[EQUIPMENT[heldEntityRef.current].variant!];
-      const matrix = camera.projectionMatrix.elements;
-      screenToWorldDirection(
-        camera,
-        aimState.screenX,
-        aimState.screenY,
-        matrix[5] / matrix[0],
-        ray,
-      );
       pose.solve(
         def,
         gun,
         ctx.camera,
-        ray,
-        aimState.isManualAiming,
+        ctx.direction,
         ctx.moving,
         range,
         cast,
+        ctx.secondsAhead,
       );
       position.copy(pose.position);
       rotation.copy(pose.rotation);
@@ -101,18 +109,24 @@ export function useGunBehavior(): EquipmentBehavior {
           reset: range.resetWeapon,
           state: fresh,
           lock: -1,
+          autoAim: ctx.autoAim,
           whipUntil: 0,
+          sprint: 0,
+          sprinting: false,
           time: now,
         };
       }
       const gun = equipped.current!;
       gun.time = now;
+      gun.autoAim = ctx.autoAim;
       const { state } = gun;
       if (ctx.secondaryPressed) {
         state.secondary = !state.secondary;
         gun.lock = -1;
       }
       if (ctx.reloadPressed) reloadWeapon(state, weapon, now);
+      const inBay = inRange(ctx.camera.position);
+      if (!ctx.autoAim || !inBay) gun.lock = -1;
       if (gun.lock >= 0) {
         const target = range.target(gun.lock, rangeTime);
         if (
@@ -125,7 +139,13 @@ export function useGunBehavior(): EquipmentBehavior {
           gun.lock = -1;
       }
       // Capture CMP follow-lock by pointing the manual reticle at a target.
-      if (weapon === "cmp150" && state.secondary && ctx.manualAim) {
+      if (
+        inBay &&
+        weapon === "cmp150" &&
+        state.secondary &&
+        ctx.manualAim &&
+        ctx.autoAim
+      ) {
         // Several distant faces can fit in the same cone. Prefer the one under the reticle.
         let best = 0.999;
         for (const i of TARGETS.keys()) {
@@ -141,22 +161,45 @@ export function useGunBehavior(): EquipmentBehavior {
           }
         }
       }
+      // Both ordinary assist and the CMP's follow mode steer the spring.
+      // Neither can bypass the inertia or eliminate accumulated recoil.
+      const tracked = gun.lock >= 0 ? gun.lock : ctx.targetIndex;
+      ray.copy(ctx.direction);
+      if (ctx.autoAim && tracked >= 0)
+        leadTarget(
+          def,
+          range,
+          tracked,
+          ctx.camera.position,
+          ctx.handling.trackingDelay,
+          ray,
+        );
+      const direction = ctx.handling.advance(ray, ctx.delta);
       const firing =
         ctx.firing &&
         (!range.winner ||
           range.winner.owner !== range.myId ||
           rangeTime >= range.winner.start);
+      // Ease in and out on the movement clock. Keep the weapon shouldered
+      // between shots, even for short taps while sprint is toggled on.
+      gun.sprint = sprintProgress(gun, ctx.delta);
+      gun.sprinting =
+        ctx.sprinting &&
+        !ctx.manualAim &&
+        !firing &&
+        now - state.lastShot > 0.2 &&
+        now >= gun.whipUntil;
       let fired = false;
       if (state.secondary && weapon !== "cmp150") {
-        advanceWeapon(state, weapon, now, ctx.delta, false, false);
+        advanceWeapon(state, weapon, now, false, false);
         if (
           firing &&
           ctx.firePressed &&
           now + 1e-8 >= state.nextShot &&
           !state.reloadUntil
         ) {
+          gun.sprint = 0;
           state.nextShot = now + 0.6;
-          state.recoil = 0.2;
           if (weapon === "dragon" && state.ammo > 0) {
             const data = {
               ammo: 0,
@@ -171,7 +214,7 @@ export function useGunBehavior(): EquipmentBehavior {
             range.launchMine(data.mineId, rangeTime);
             entityGameData.current.set(ctx.id, data);
             ctx.release(
-              ctx.direction
+              direction
                 .clone()
                 .multiplyScalar(13)
                 .add(new Vector3(0, 2.5, 0)),
@@ -182,35 +225,22 @@ export function useGunBehavior(): EquipmentBehavior {
             gun.whipUntil = now + 0.35;
             range.shoot(
               ctx.camera.position,
-              ctx.direction,
+              direction,
               1.8,
               rangeTime,
               weapon,
               `${ctx.id}:${ctx.tick}`,
+              cast,
             );
           }
         }
       } else {
         fired =
-          advanceWeapon(
-            state,
-            weapon,
-            now,
-            ctx.delta,
-            firing,
-            ctx.firePressed,
-          ) === 1;
+          advanceWeapon(state, weapon, now, firing, ctx.firePressed) === 1;
         if (fired) {
-          pose.solve(
-            def,
-            gun,
-            ctx.camera,
-            ctx.direction,
-            ctx.manualAim,
-            ctx.moving,
-            range,
-            cast,
-          );
+          // The very first round must leave the same aimed barrel we draw.
+          gun.sprint = 0;
+          pose.solve(def, gun, ctx.camera, direction, ctx.moving, range, cast);
           range.launch(
             weapon,
             `${ctx.id}:${ctx.tick}`,
@@ -219,6 +249,7 @@ export function useGunBehavior(): EquipmentBehavior {
             pose.forward,
             cast,
           );
+          applyRecoil(ctx.handling, ctx.camera.quaternion, def, state.shots);
         }
       }
       const data = entityGameData.current.get(ctx.id);

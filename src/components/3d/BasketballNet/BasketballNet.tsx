@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type * as THREE from "three";
+import { gameConfig } from "@/config";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { usePhysicsAnimation } from "@/gameplay/usePhysicsAnimation";
 import { createNet, stepNet, drawNet, cordProfile, CORD_COUNT } from "./net";
@@ -13,7 +14,8 @@ export function BasketballNet({ position }: NetProps) {
   const cords = useRef<THREE.InstancedMesh>(null);
   const [net] = useState(createNet);
   usePhysicsAnimation(
-    (dt) => stepNet(net, dt, position, bodyRefs.current),
+    (dt) =>
+      stepNet(net, dt, position, bodyRefs.current, gameConfig.funnelStrength),
     (alpha) => {
       if (cords.current) drawNet(net, cords.current, alpha);
     },
@@ -26,8 +28,8 @@ export function BasketballNet({ position }: NetProps) {
     >
       <latheGeometry args={[cordProfile, 6]} />
       <meshStandardMaterial
-        color="#fffdf6"
-        emissive="#88877e"
+        color="#e7e4da"
+        emissive="#62615b"
         roughness={0.9}
       />
     </instancedMesh>

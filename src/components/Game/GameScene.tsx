@@ -1,3 +1,4 @@
+import { WorldProps } from "@/gameplay/props/WorldProps";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { FiringRange } from "@/games/firingRange/FiringRange";
 import { Physics } from "@react-three/rapier";
@@ -9,7 +10,8 @@ import { CRTRenderer } from "@/components/3d/CRTRenderer/CRTRenderer";
 import { PartlyCloudySky } from "@/components/3d/PartlyCloudySky/PartlyCloudySky";
 import { TargetingManager } from "@/targeting/TargetingManager";
 import { GRAVITY } from "@/constants/physics";
-import type { ReactNode } from "react";
+import { type ReactNode, useState, useEffect } from "react";
+import { makePalette } from "@/level/materials";
 import { PHYSICS_PRIORITY, PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { EquipmentProvider } from "@/gameplay/EquipmentContext";
 import { gameConfig } from "@/config";
@@ -30,6 +32,8 @@ export function GameScene({
   children?: ReactNode;
   benchmarkTime?: () => number;
 }) {
+  const [palette] = useState(makePalette);
+  useEffect(() => () => palette.dispose(), [palette]);
   return (
     <>
       <PartlyCloudySky time={benchmarkTime} key={`sky-${generation}`} />
@@ -43,17 +47,20 @@ export function GameScene({
             updatePriority={PHYSICS_PRIORITY}
           >
             <TargetingManager />
-            <HilltopFacility liveScores={!benchmarkTime} />
+            <HilltopFacility liveScores={!benchmarkTime} palette={palette} />
+            <WorldProps active={active} probe={palette.probes.lab} />
             <FirstPersonPlayer active={active} />
             <FiringRange active={active} />
-            <RemotePlayers />
+            <RemotePlayers probes={palette.probes} />
             <EquipmentSync />
           </Physics>
         </FiringRangeProvider>
       </EquipmentProvider>
-      {(gameConfig.crtEnabled || gameConfig.ditherEnabled) && (
+      {(gameConfig.crtEnabled ||
+        gameConfig.ditherEnabled ||
+        gameConfig.ambientOcclusion) && (
         <CRTRenderer
-          key={`post-${generation}`}
+          key={`post-${generation}-${gameConfig.ambientOcclusion}-${gameConfig.crtEnabled || gameConfig.ditherEnabled}`}
           sceneHeight={sceneHeight}
           scanlines={outputHeight / 6}
         />

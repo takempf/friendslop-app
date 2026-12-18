@@ -1,0 +1,122 @@
+import { Quaternion, Vector3 } from "three";
+import { describe, expect, it } from "vitest";
+import {
+  advanceWeapon,
+  applyRecoil,
+  freshWeapon,
+  WEAPONS,
+  type WeaponId,
+} from "@/games/firingRange/weapons";
+import { EQUIPMENT } from "./equipment";
+import { PHYSICS_STEP } from "./frameOrder";
+import { HeldAim, type Handling } from "./HeldAim";
+
+const forward = new Vector3(0, 0, -1);
+const level = new Quaternion();
+const right = new Vector3(0.2, 0, -1).normalize();
+
+function aiming(profile: Handling) {
+  const aim = new HeldAim();
+  aim.reset(profile, level);
+  return aim;
+}
+
+describe("held item motion", () => {
+  it("follows a turn progressively more slowly with mass and reach", () => {
+    function remaining(profile: Handling) {
+      const aim = aiming(profile);
+      for (let i = 0; i < 3; i++) aim.advance(right, PHYSICS_STEP);
+      return aim.direction.angleTo(right);
+    }
+    const pistol = remaining(WEAPONS.falcon9);
+    const smg = remaining(WEAPONS.cmp150);
+    const rifle = remaining(WEAPONS.dragon);
+    const ball = remaining(EQUIPMENT[0].handling);
+    expect(ball).toBeGreaterThan(0.025);
+    expect(ball).toBeLessThan(pistol);
+    expect(pistol).toBeLessThan(0.08);
+    expect(smg).toBeGreaterThan(pistol * 1.6);
+    expect(rifle).toBeGreaterThan(smg);
+    expect(remaining({ ...WEAPONS.dragon, lengthM: 0.2 })).toBeLessThan(rifle);
+    expect(remaining({ ...WEAPONS.dragon, massKg: 1 })).toBeLessThan(rifle);
+  });
+
+  it("keeps fast turns in view, even at 180 degrees, and clears motion on pickup", () => {
+    const aim = aiming(WEAPONS.dragon);
+    for (const goal of [
+      forward.clone().negate(),
+      new Vector3(0, 1, 0),
+      forward,
+    ]) {
+      aim.advance(goal, PHYSICS_STEP);
+      expect(aim.direction.length()).toBeCloseTo(1, 8);
+      expect(aim.direction.angleTo(goal)).toBeLessThan(0.36);
+      for (let i = 0; i < 60; i++) aim.advance(goal, PHYSICS_STEP);
+      expect(aim.direction.distanceTo(goal)).toBeLessThan(0.00001);
+    }
+    aim.kick(level, 2, 0.05);
+    aim.reset(EQUIPMENT[0].handling, level);
+    expect(aim.advance(forward, PHYSICS_STEP)).toEqual(forward);
+  });
+
+  it("samples between ticks without feeding presentation back into simulation", () => {
+    const aim = aiming(WEAPONS.dragon);
+    const reference = aiming(WEAPONS.dragon);
+    for (const item of [aim, reference]) {
+      item.advance(right, PHYSICS_STEP);
+      applyRecoil(item, level, WEAPONS.dragon, 1);
+    }
+    const preview = new Vector3();
+    for (let i = 1; i <= 4; i++) aim.sample((i * PHYSICS_STEP) / 4, preview);
+    expect(preview.y).toBeGreaterThan(0);
+    expect(aim.direction).toEqual(reference.direction);
+    expect(aim.advance(right, PHYSICS_STEP)).toEqual(preview);
+    expect(aim.direction).toEqual(reference.advance(right, PHYSICS_STEP));
+  });
+
+  it.each(["falcon9", "cmp150", "dragon"] as const)(
+    "applies the %s impulse after launch, carries it into the next round and recovers",
+    (id) => {
+      const def = WEAPONS[id];
+      const aim = aiming(def);
+      applyRecoil(aim, level, def, 1);
+      expect(aim.direction).toEqual(forward);
+      expect(aim.advance(right, 0)).toEqual(forward);
+      expect(aim.advance(forward, PHYSICS_STEP).y).toBeGreaterThan(0);
+      const residual = aim
+        .advance(forward, def.interval - PHYSICS_STEP)
+        .clone();
+      expect(residual.y).toBeGreaterThan(0);
+      applyRecoil(aim, level, def, 2);
+      expect(aim.direction).toEqual(residual);
+      for (let i = 0; i < 60; i++) aim.advance(forward, PHYSICS_STEP);
+      expect(aim.direction.distanceTo(forward)).toBeLessThan(0.00001);
+    },
+  );
+
+  it("gives the SMG a light individual kick that stacks in bursts and the rifle a much larger kick", () => {
+    function burst(id: WeaponId) {
+      const def = WEAPONS[id];
+      const state = freshWeapon(id);
+      const aim = aiming(def);
+      let first = 0,
+        peak = 0;
+      for (let i = 0; i < 60; i++) {
+        aim.advance(forward, PHYSICS_STEP);
+        if (state.shots === 1) first = Math.max(first, aim.direction.y);
+        peak = Math.max(peak, aim.direction.y);
+        if (advanceWeapon(state, id, i * PHYSICS_STEP, true, i === 0))
+          applyRecoil(aim, level, def, state.shots);
+      }
+      return { first, peak };
+    }
+    const pistol = burst("falcon9");
+    const smg = burst("cmp150");
+    const rifle = burst("dragon");
+    expect(pistol.first).toBeLessThan(0.02);
+    expect(smg.first / pistol.first).toBeCloseTo(1, 0);
+    expect(smg.peak).toBeGreaterThan(smg.first * 1.5);
+    expect(rifle.first).toBeGreaterThan(2.5 * smg.first);
+    expect(rifle.peak).toBeGreaterThan(2.5 * smg.peak);
+  });
+});

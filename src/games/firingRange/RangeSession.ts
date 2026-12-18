@@ -1,4 +1,5 @@
 import type { ISharedWorld } from "@/sync/ISharedWorld";
+import { LAB_SCOPE, inLab } from "@/constants/lab";
 import { TARGETS } from "@/constants/range";
 import {
   breakPlate,
@@ -31,6 +32,7 @@ import {
   MAX_DISTANCE,
   type Bullet,
   type Cast,
+  type Contact,
 } from "./ballistics";
 
 export const SHOT_SCOPE = "firing-range-shots:v2";
@@ -176,9 +178,12 @@ export class RangeSession {
     this.winner = trial;
     this.scored.clear();
     this.lastHitUntil = 0;
-    this.resetWeapon++;
+    this.restock();
     this.recoverUntil = 0;
     this.notice = "Trial begins in 3 seconds. Face downrange.";
+  }
+  restock() {
+    this.resetWeapon++;
   }
   canScore(now: number) {
     return (
@@ -201,6 +206,27 @@ export class RangeSession {
       }
     }
     return target;
+  }
+
+  // A render frame (especially on a peer) can arrive after the carriage
+  // has moved. Reconstruct the pose and inherited motion at impact.
+  impact(index: number, now: number) {
+    const trial = this.winner;
+    const strike = trial?.impacts?.[index];
+    const at = trial && strike ? trial.start + strike.elapsed : now;
+    const target = this.target(index, at);
+    const before = targetAt(index, trial, at - PHYSICS_STEP);
+    return {
+      ...target,
+      contact: trial
+        ? (strike ?? undefined)
+        : this.practice?.get(TARGETS[index].plateId)?.contact,
+      velocity: target.point
+        .clone()
+        .sub(before.point)
+        .divideScalar(PHYSICS_STEP),
+      spin: (target.angle - before.angle) / PHYSICS_STEP,
+    };
   }
   /** Query only. The reticle and each travelled segment use the same faces. */
   trace(
@@ -249,7 +275,13 @@ export class RangeSession {
       !this.winner ||
       (scoring && this.winner.damage[hit.index] === HITS_TO_BREAK - 1);
     if (!this.winner && this.world)
-      breakPlate(this.world, TARGETS[hit.index].plateId, this.myId, now);
+      breakPlate(
+        this.world,
+        TARGETS[hit.index].plateId,
+        this.myId,
+        now,
+        hit.contact,
+      );
     if (scoring && this.winner)
       this.save(recordShot(this.winner, [hit], now, false));
   }
@@ -272,10 +304,25 @@ export class RangeSession {
     now: number,
     weapon: WeaponId,
     shotId: string = `${weapon}:${now}`,
+    cast?: Cast,
   ): TargetHit | null {
     const scoring = this.attempt(weapon, now, shotId);
     if (scoring === null) return null;
-    const hit = this.trace(origin, direction, limit, now);
+    const contact: Contact = {};
+    const wall = cast?.(origin, direction, limit, contact);
+    const hit = this.trace(origin, direction, wall ?? limit, now);
+    if (!hit && wall !== undefined && contact.prop !== undefined) {
+      this.effect(
+        origin,
+        origin.clone().addScaledVector(direction, wall),
+        weapon,
+        now,
+        false,
+        shotId,
+        contact,
+        "melee",
+      );
+    }
     if (hit) this.credit(hit, now, scoring);
     return hit;
   }
@@ -304,15 +351,17 @@ export class RangeSession {
     // The model can protrude through thin cover at point blank range.
     const reach = muzzle.clone().sub(eye);
     const length = reach.length();
-    const blocked = cast(eye, reach.normalize(), length);
+    const contact: Contact = {};
+    const blocked = cast(eye, reach.normalize(), length, contact);
     if (blocked !== undefined) {
       this.effect(
-        muzzle,
+        eye,
         reach.multiplyScalar(blocked).add(eye),
         weapon,
         time,
         false,
         id,
+        contact,
       );
       return;
     }
@@ -345,7 +394,8 @@ export class RangeSession {
         const distance = direction.length();
         if (distance < 1e-8) continue;
         direction.normalize();
-        const wall = cast(start, direction, distance);
+        const contact: Contact = {};
+        const wall = cast(start, direction, distance, contact);
         const secondsPerMetre = (bullet.age - age) / distance;
         const hit =
           trialId === this.winner?.id
@@ -362,7 +412,15 @@ export class RangeSession {
         const at = time + age + travel * secondsPerMetre;
         const point = hit?.point ?? direction.multiplyScalar(travel).add(start);
         if (hit) this.credit(hit, at, bullet.scoring && this.canScore(at));
-        this.effect(origin, point, weapon, at, false, id);
+        this.effect(
+          origin,
+          point,
+          weapon,
+          at,
+          false,
+          id,
+          hit ? undefined : contact,
+        );
         stopped = true;
         break;
       }
@@ -402,6 +460,7 @@ export class RangeSession {
           points: 10,
           distance: t.point.distanceTo(position),
           point: t.point,
+          contact: { x: 0, y: 0 },
         }));
       const trial = {
         ...this.winner,
@@ -427,6 +486,8 @@ export class RangeSession {
     now: number,
     explosion = false,
     id = `${this.myId}:${++this.effectSequence}:${now}`,
+    { prop, face }: Contact = {},
+    kind?: "melee",
   ) {
     strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0);
     this.world?.emit(explosion ? SHOT_SCOPE : IMPACT_SCOPE, {
@@ -437,6 +498,12 @@ export class RangeSession {
       weapon,
       time: now,
       explosion,
+      ...(kind && { kind }),
+      ...(prop === undefined ? {} : { prop }),
+      ...(face === undefined ? {} : { face }),
+      ...(explosion || prop !== undefined || inLab(to)
+        ? { labEpoch: this.world.epoch(LAB_SCOPE) }
+        : {}),
     });
   }
 }

@@ -1,5 +1,8 @@
+import type { Quaternion } from "three";
+import type { Handling, HeldAim } from "@/gameplay/HeldAim";
+
 export type WeaponId = "falcon9" | "dragon" | "cmp150";
-export interface WeaponDefinition {
+export interface WeaponDefinition extends Handling {
   name: string;
   magazine: number;
   reserve: number;
@@ -8,8 +11,8 @@ export interface WeaponDefinition {
   automatic: boolean;
   /** Initial flight speed in game metres per second. */
   speed: number;
-  spread: number;
-  recoil: number;
+  /** Effective angular impulse at the grip, before accounting for inertia. */
+  impulse: number;
   secondary: string;
   /** Local origin of the muzzle and neutral camera-space hold in metres. */
   muzzleZ: number;
@@ -24,8 +27,9 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     reloadSeconds: 1.15,
     automatic: false,
     speed: 180,
-    spread: 0.001,
-    recoil: 0.065,
+    massKg: 0.82,
+    lengthM: 0.21,
+    impulse: 1.82,
     secondary: "PISTOL WHIP",
     muzzleZ: -0.14,
     hold: [0.115, -0.151, -0.292],
@@ -38,8 +42,9 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     reloadSeconds: 1.8,
     automatic: true,
     speed: 260,
-    spread: 0.008,
-    recoil: 0.042,
+    massKg: 3.6,
+    lengthM: 0.86,
+    impulse: 8.1,
     secondary: "PROXIMITY SELF-DESTRUCT",
     muzzleZ: -0.545,
     hold: [0.18, -0.224, -0.485],
@@ -52,8 +57,9 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     reloadSeconds: 1.45,
     automatic: true,
     speed: 205,
-    spread: 0.012,
-    recoil: 0.027,
+    massKg: 2.1,
+    lengthM: 0.51,
+    impulse: 1.84,
     secondary: "FOLLOW LOCK-ON",
     muzzleZ: -0.315,
     hold: [0.155, -0.195, -0.409],
@@ -67,8 +73,7 @@ export interface WeaponState {
   firing: boolean;
   reloadUntil: number;
   secondary: boolean;
-  recoil: number;
-  recoilVelocity: number;
+  lastShot: number;
   shots: number;
 }
 export function freshWeapon(id: WeaponId): WeaponState {
@@ -79,8 +84,7 @@ export function freshWeapon(id: WeaponId): WeaponState {
     firing: false,
     reloadUntil: 0,
     secondary: false,
-    recoil: 0,
-    recoilVelocity: 0,
+    lastShot: -Infinity,
     shots: 0,
   };
 }
@@ -93,25 +97,26 @@ export function reloadWeapon(state: WeaponState, id: WeaponId, now: number) {
     state.reloadUntil = now + WEAPONS[id].reloadSeconds;
 }
 
-// A critically damped spring reaches peak deflection in one 60 Hz tick.
-const springRate = 60;
+export function applyRecoil(
+  aim: HeldAim,
+  view: Quaternion,
+  def: WeaponDefinition,
+  shot: number,
+) {
+  const kick = def.impulse / (1 + def.massKg * def.lengthM);
+  // Small, reproducible side kicks. No invisible spread on the launch ray.
+  aim.kick(view, kick, kick * 0.19 * Math.sin(shot * 2.4));
+}
 
 /** Preserve fractional fire intervals across steps. Times are simulation seconds. */
 export function advanceWeapon(
   state: WeaponState,
   id: WeaponId,
   now: number,
-  delta: number,
   firing: boolean,
   pressed: boolean,
 ): 0 | 1 {
   const weapon = WEAPONS[id];
-  if (delta > 0) {
-    const decay = Math.exp(-springRate * delta);
-    const step = (state.recoilVelocity + springRate * state.recoil) * delta;
-    state.recoil = (state.recoil + step) * decay;
-    state.recoilVelocity = (state.recoilVelocity - springRate * step) * decay;
-  }
   if (state.reloadUntil) {
     if (now + 1e-8 < state.reloadUntil) return 0;
     const transfer = Math.min(weapon.magazine - state.ammo, state.reserve);
@@ -139,8 +144,6 @@ export function advanceWeapon(
   state.nextShot += weapon.interval;
   state.ammo--;
   state.shots++;
-  // Firing changes velocity only. The round leaves at the current barrel
-  // angle, including any residual climb from earlier rounds in a burst.
-  state.recoilVelocity += weapon.recoil * springRate * Math.E;
+  state.lastShot = now;
   return 1;
 }

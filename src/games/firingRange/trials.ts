@@ -1,5 +1,6 @@
 import { inRange, RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
 import { Vector3 } from "three";
+import type { Contact } from "@/level/plates";
 import type { SessionRecord } from "@/sync/ISharedWorld";
 import type { WeaponId } from "./weapons";
 
@@ -29,6 +30,8 @@ export interface Trial extends SessionRecord {
   score: number;
   destroyed: number;
   damage: number[];
+  // Relative times survive the clock offset applied to a spectator's trial.
+  impacts?: ((Contact & { elapsed: number }) | null)[];
   pendingMines: string[];
 }
 export function isTrial(t: Trial) {
@@ -51,6 +54,20 @@ export function isTrial(t: Trial) {
     t.damage.every(
       (n) => Number.isInteger(n) && n >= 0 && n <= HITS_TO_BREAK,
     ) &&
+    (t.impacts === undefined ||
+      (Array.isArray(t.impacts) &&
+        t.impacts.length === TARGETS.length &&
+        t.impacts.every(
+          (p) =>
+            p === null ||
+            (p &&
+              Number.isFinite(p.elapsed) &&
+              p.elapsed >= 0 &&
+              p.elapsed <= t.end - t.start + 0.001 &&
+              Number.isFinite(p.x) &&
+              Number.isFinite(p.y) &&
+              Math.hypot(p.x, p.y) <= TARGET_RADIUS + 0.001),
+        ))) &&
     Array.isArray(t.pendingMines) &&
     t.pendingMines.every((id) => typeof id === "string")
   );
@@ -165,6 +182,7 @@ export interface TargetHit {
   points: number;
   distance: number;
   point: Vector3;
+  contact: Contact;
 }
 /** Intersect the actual rotating target plane, not a generous invisible hit sphere. */
 export function hitTarget(
@@ -190,6 +208,7 @@ export function hitTarget(
     points: radius <= 0.2 ? 10 : radius <= 0.5 ? 5 : radius <= 0.8 ? 2 : 1,
     distance,
     point,
+    contact: { x: horizontal, y: offset.y },
   };
 }
 export function recordShot(
@@ -220,6 +239,9 @@ export function recordShot(
       continue;
     if (!credited.size) next.hits++;
     credited.add(hit.index);
+    if (!next.impacts || next.impacts === trial.impacts)
+      next.impacts = trial.impacts?.slice() ?? TARGETS.map(() => null);
+    next.impacts[hit.index] = { ...hit.contact, elapsed: now - trial.start };
     next.score += hit.points;
     next.damage[hit.index]++;
     if (next.damage[hit.index] === HITS_TO_BREAK) next.destroyed++;

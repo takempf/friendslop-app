@@ -32,6 +32,8 @@ export interface TargetingContext {
   aspect: number;
   isHoldingEquipment: boolean;
   heldEquipmentKind?: string;
+  /** Only affects shots and throws. Interaction providers stay available. */
+  autoAim?: boolean;
   /** Camera/eye world position, resolved once per frame and shared by every stage. */
   cameraPosition: THREE.Vector3;
   /** Whether the user is holding the manual aim trigger/button (L2 / aim). */

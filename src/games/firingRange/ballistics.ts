@@ -3,10 +3,12 @@ import { GRAVITY } from "@/constants/physics";
 import type { WeaponId } from "./weapons";
 
 export const MAX_DISTANCE = 100;
+export type Contact = { prop?: number; face?: number };
 export type Cast = (
   from: Vector3,
   direction: Vector3,
   limit: number,
+  contact?: Contact,
 ) => number | undefined;
 
 export interface Bullet {

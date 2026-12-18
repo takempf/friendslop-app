@@ -60,6 +60,30 @@ export function ControlsTab() {
       </div>
       <Separator />
       <div className={styles.section}>
+        <Eyebrow as="h3">Auto aim</Eyebrow>
+        <span className={styles.hint}>
+          Guide shots and throws toward nearby targets. The dot shows your aim
+          and the ring follows the held item.
+        </span>
+        {(
+          [
+            ["autoAimMouse", "Mouse & keyboard"],
+            ["autoAimGamepad", "Gamepad"],
+            ["autoAimTouch", "Touch"],
+          ] as const
+        ).map(([key, device]) => (
+          <SettingSwitch
+            key={key}
+            checked={gameConfig[key]}
+            onCheckedChange={(next) => updateConfig(key, next)}
+            aria-label={`Auto aim for ${device}`}
+          >
+            <span className={styles.toggleLabel}>{device}</span>
+          </SettingSwitch>
+        ))}
+      </div>
+      <Separator />
+      <div className={styles.section}>
         <div className={styles.toggleRow}>
           <Eyebrow as="h3">Gamepad</Eyebrow>
           <span className={gamepadName ? styles.connected : styles.hint}>

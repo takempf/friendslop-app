@@ -27,19 +27,26 @@ function Lettering({
   );
 }
 
-export function GateSigns() {
-  const [directions] = useState(directionsInk);
+function Directory({ returning = false }: { returning?: boolean }) {
+  const [directions] = useState(() => directionsInk(returning));
   useEffect(() => () => directions.dispose(), [directions]);
+  const side = returning ? -1 : 1;
+  return (
+    <mesh
+      position={[2 + side * 0.065, 6.68, -20]}
+      rotation-y={(side * Math.PI) / 2}
+    >
+      <planeGeometry args={[9.8, 0.88]} />
+      <meshBasicMaterial map={directions} alphaTest={0.42} toneMapped={false} />
+    </mesh>
+  );
+}
+
+export function GateSigns() {
   return (
     <>
-      <mesh position={[-1.823, 2.75, -20]} rotation-y={Math.PI / 2}>
-        <planeGeometry args={[6.4, 0.8]} />
-        <meshBasicMaterial
-          map={directions}
-          alphaTest={0.42}
-          toneMapped={false}
-        />
-      </mesh>
+      <Directory />
+      <Directory returning />
       {Object.values(gates).map((gate) => (
         <group
           key={gate.number}

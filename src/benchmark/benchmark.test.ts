@@ -1,6 +1,8 @@
 import { PerspectiveCamera } from "three";
 import { expect, it, vi } from "vitest";
 import { playback } from "./playback";
+import { runUncapped } from "./uncapped";
+import type { RootState } from "@react-three/fiber";
 import { summarize, type Sample } from "./report";
 import { budgetMs, route, scenes } from "./route";
 
@@ -36,6 +38,53 @@ it("rejects empty routes and invalid intervals", () => {
     expect(() => summarize([sample(ms)])).toThrow();
 });
 
+it("counts GPU completion, warmup exclusion and different view costs in uncapped FPS", async () => {
+  let time = 0;
+  const clock = { elapsedTime: 9 };
+  const advance = vi.fn((seconds: number) => {
+    expect(seconds).toBeCloseTo(clock.elapsedTime + 1 / 120);
+    clock.elapsedTime = seconds;
+    time += 2;
+  });
+  const readPixels = vi.fn(() => {
+    // The second measured view stalls on the GPU.
+    time += readPixels.mock.calls.length === 6 ? 24 : 4;
+  });
+  const state = {
+    camera: new PerspectiveCamera(),
+    clock,
+    gl: {
+      getContext: () => ({
+        flush: vi.fn(),
+        readPixels,
+        isContextLost: () => false,
+        getError: () => 0,
+        NO_ERROR: 0,
+      }),
+      info: { reset: vi.fn(), render: { calls: 1, triangles: 100 } },
+    },
+    advance,
+  } as unknown as RootState;
+  const now = vi.spyOn(performance, "now").mockImplementation(() => time);
+  try {
+    const { total, segments } = await runUncapped(state, vi.fn(), {
+      frames: 2,
+    });
+    expect(advance).toHaveBeenCalledTimes(104);
+    expect(readPixels).toHaveBeenCalledTimes(8);
+    expect(segments.map((s) => s.elapsedMs)).toEqual([8, 28, 8, 8]);
+    expect(segments[1].headroomPercent).toBeCloseTo(-68);
+    expect(total.frames).toBe(8);
+    expect(total.elapsedMs).toBe(52);
+    expect(total.fps).toBeCloseTo(8000 / 52);
+    expect(total.meanMs).toBe(6.5);
+    expect(total.headroomMs).toBeCloseTo(budgetMs - 6.5);
+    expect(total.submitMs.p95).toBe(2);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it("warms all views, associates each refresh with the previous draw and closes the final sample", () => {
   const camera = new PerspectiveCamera();
   const render = { calls: 0, frame: 0, lines: 0, points: 0, triangles: 10000 };
@@ -46,7 +95,7 @@ it("warms all views, associates each refresh with the previous draw and closes t
     render.calls += ++render.frame;
   });
   const state = { camera, gl: { info: { render, reset } }, advance };
-  const step = playback(state, vi.fn(), 1);
+  const step = playback(state, vi.fn(), { frames: 1 });
   const warmup = scenes.length * 24;
   for (let i = 0; i < warmup; ++i) expect(step(i * 100)).toBeUndefined();
   let now = warmup * 100;

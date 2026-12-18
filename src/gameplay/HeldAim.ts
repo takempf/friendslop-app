@@ -1,0 +1,87 @@
+import { Quaternion, Vector3 } from "three";
+
+export interface Handling {
+  massKg: number;
+  lengthM: number;
+}
+
+// Keep a slung item in front of the player even on an instantaneous about-face.
+const MAX_TRAIL = 0.35;
+const minAlignment = Math.cos(MAX_TRAIL);
+const identity = new Quaternion();
+
+/** The sight line lives in world space so turning the camera leaves the item
+ * behind. Both a change of aim and a shot act on the same damped spring. */
+export class HeldAim {
+  readonly direction = new Vector3(0, 0, -1);
+  private readonly goal = new Vector3();
+  private readonly velocity = new Vector3();
+  private readonly offset = new Vector3();
+  private readonly step = new Vector3();
+  private readonly turn = new Quaternion();
+  private rate = 0;
+
+  get trackingDelay() {
+    return 2 / this.rate;
+  }
+
+  reset({ massKg, lengthM }: Handling, orientation: Quaternion) {
+    // Seconds to peak response. Extra reach makes a long barrel slower to turn.
+    this.rate = 1 / (0.009 + 0.009 * massKg + 0.024 * lengthM);
+    this.direction.set(0, 0, -1).applyQuaternion(orientation);
+    this.goal.copy(this.direction);
+    this.velocity.set(0, 0, 0);
+  }
+
+  /** An angular impulse changes velocity only. The shot that caused it has
+   * already left the muzzle. Resolve kick in the shooter's right/up axes. */
+  kick(orientation: Quaternion, up: number, right: number) {
+    this.step.set(right, up, 0).applyQuaternion(orientation);
+    this.velocity.add(this.step);
+    this.velocity.addScaledVector(
+      this.direction,
+      -this.velocity.dot(this.direction),
+    );
+  }
+
+  advance(goal: Vector3, delta: number) {
+    if (delta <= 0) return this.direction;
+    this.goal.copy(goal);
+    if (this.direction.dot(goal) < minAlignment) {
+      this.turn.setFromUnitVectors(this.direction, goal);
+      this.turn.rotateTowards(identity, MAX_TRAIL);
+      this.direction.applyQuaternion(this.turn);
+      this.velocity.applyQuaternion(this.turn);
+    }
+    return this.solve(delta, this.direction, true);
+  }
+
+  /** Extrapolate only the fractional render tick, without feeding the result
+   * back into the next shot or changing the simulation at high refresh rates. */
+  sample(seconds: number, out: Vector3) {
+    return this.solve(seconds, out, false);
+  }
+
+  private solve(dt: number, out: Vector3, commit: boolean) {
+    // Closed-form critically damped step on the short chord between unit rays.
+    const decay = Math.exp(-this.rate * dt);
+    this.offset.subVectors(this.direction, this.goal);
+    this.step
+      .copy(this.velocity)
+      .addScaledVector(this.offset, this.rate)
+      .multiplyScalar(dt);
+    out
+      .copy(this.offset)
+      .add(this.step)
+      .multiplyScalar(decay)
+      .add(this.goal)
+      .normalize();
+    if (commit) {
+      this.velocity
+        .addScaledVector(this.step, -this.rate)
+        .multiplyScalar(decay);
+      this.velocity.addScaledVector(out, -this.velocity.dot(out));
+    }
+    return out;
+  }
+}

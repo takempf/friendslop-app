@@ -3,10 +3,15 @@ import { useEffect } from "react";
 import { extend } from "@react-three/fiber";
 import { FrontSide, Group, Mesh, Vector3 } from "three";
 import { expect, it } from "vitest";
-import { BALL_RADIUS, RACK_SLOT_POSITIONS } from "@/constants/basketball";
+import {
+  BALL_RADIUS,
+  COURT,
+  RACK_SLOT_POSITIONS,
+} from "@/constants/basketball";
 import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { Basketballs } from "./Basketballs";
+import { createBallShadows } from "./shadows";
 
 extend({ Group, Mesh });
 
@@ -72,4 +77,29 @@ it("shows the two outline passes only on the current pickup and lets moved balls
   expect([meshCount(0), meshCount(1)]).toEqual([3, 1]);
   expect(equipment.atSpawn.current[1]).toBe(false);
   expect(equipment.atSpawn.current[0]).toBe(true);
+});
+
+it("projects the final displayed ball poses and omits the rack and off-court balls", async () => {
+  const { equipment } = await setup();
+  const visuals = equipment.visualRefs.current;
+  const shadows = createBallShadows();
+  const draw = () => {
+    for (const mesh of visuals) mesh?.updateWorldMatrix(true, false);
+    shadows.update(visuals);
+    return shadows.geometry.instanceCount;
+  };
+  expect(draw()).toBe(0);
+  const resting = visuals[2]!.parent!;
+  const airborne = visuals[6]!.parent!;
+  resting.position.set(COURT.x, BALL_RADIUS, COURT.z);
+  airborne.position.set(COURT.x + 1, 2.5, COURT.z - 2);
+  expect(draw()).toBe(2);
+  const centers = shadows.material.uniforms.centers.value;
+  expect(centers[0]).toEqual(resting.position);
+  expect(centers[1]).toEqual(airborne.position);
+  resting.position.z = COURT.entryZ - 1;
+  expect(draw()).toBe(1);
+  expect(centers[0]).toEqual(airborne.position);
+  shadows.geometry.dispose();
+  shadows.material.dispose();
 });

@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 import { targetingSystem } from "@/targeting/TargetingSystem";
 import { gameConfig, subscribeToConfig } from "@/config";
-import { reticleCircleElement } from "./reticleCircleElement";
+import {
+  interactionElement,
+  reticleCircleElement,
+  reticleDotElement,
+} from "./reticleCircleElement";
 import styles from "./Reticle.module.css";
 
 /** Dashed overlay showing a provider's assist circle, in debug mode only. */
@@ -119,9 +123,28 @@ export function Reticle(): JSX.Element {
         </svg>
       </div>
 
-      {/* Center dot — where the player is actually looking. Never moves. */}
-      <svg className={styles.centerDot} width="8" height="8" viewBox="0 0 8 8">
+      {/* The input dot stays responsive as the held item catches up. */}
+      <svg
+        ref={reticleDotElement}
+        className={styles.centerDot}
+        width="8"
+        height="8"
+        viewBox="0 0 8 8"
+      >
         <circle cx="4" cy="4" r="2.5" fill="white" />
+      </svg>
+
+      {/* A terminal can be selected independently of the barrel. */}
+      <svg
+        ref={interactionElement}
+        className={styles.assistCircleContainer}
+        style={{ visibility: "hidden" }}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="white"
+        strokeWidth="2"
+      >
+        <path d="M2 8V2H8 M16 2H22V8 M22 16V22H16 M8 22H2V16" />
       </svg>
 
       <div ref={debugLabelsRef} className={styles.debugLabelsContainer} />

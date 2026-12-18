@@ -1,0 +1,63 @@
+import { useSyncExternalStore } from "react";
+import type { report } from "./report";
+
+const key = "friendslop.benchmark.v1";
+
+// Only the summary crosses tabs. Keep the individual frames in the JSON export.
+export function saveLastRun(
+  { recordedAt, total }: ReturnType<typeof report>,
+  uncappedFps: number,
+) {
+  const { fps, frameMs, frames, longFrames } = total;
+  const { p95, p99 } = frameMs;
+  try {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        recordedAt,
+        fps,
+        p95,
+        p99,
+        frames,
+        longFrames,
+        uncappedFps,
+      }),
+    );
+  } catch {
+    // The full report and download still work if storage is full.
+  }
+}
+
+function subscribe(refresh: () => void) {
+  window.addEventListener("storage", refresh);
+  return () => window.removeEventListener("storage", refresh);
+}
+
+export function useLastRun() {
+  const raw = useSyncExternalStore(subscribe, () => localStorage.getItem(key));
+  if (!raw) return null;
+  try {
+    const run: {
+      recordedAt: string;
+      fps: number;
+      p95: number;
+      p99: number;
+      frames: number;
+      longFrames: number;
+      uncappedFps?: number;
+    } = JSON.parse(raw);
+    const { recordedAt, fps, p95, p99, frames, longFrames, uncappedFps } = run;
+    if (
+      uncappedFps !== undefined &&
+      (!Number.isFinite(uncappedFps) || uncappedFps <= 0)
+    )
+      return null;
+    return [Date.parse(recordedAt), fps, p95, p99, frames, longFrames].every(
+      Number.isFinite,
+    )
+      ? run
+      : null;
+  } catch {
+    return null;
+  }
+}

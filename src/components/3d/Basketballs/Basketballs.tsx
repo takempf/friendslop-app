@@ -7,6 +7,7 @@ import { useEquipment } from "@/gameplay/EquipmentContext";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import {
   BALL_RADIUS,
+  BALL_MASS,
   RIM_Y,
   RIM_RADIUS,
   COURT,
@@ -23,6 +24,7 @@ import {
 } from "@/utils/outlineMaterial";
 import { audioManager } from "@/audio/AudioManager";
 import { createBasketball } from "./basketball";
+import { createBallShadows } from "./shadows";
 
 type BounceSurface = "floor" | "wall" | "backboard" | "rim" | "window";
 
@@ -67,6 +69,7 @@ export function Basketballs() {
     bodyRefs,
     ownedEntityIds,
     registerVisual,
+    visualRefs,
     grabCandidateRef,
     atSpawn,
     releaseFromSpawn,
@@ -74,7 +77,15 @@ export function Basketballs() {
   const { broadcastSoundEvent } = useGameSync();
   const outlines = useRef<(THREE.Group | null)[]>([]);
   const [ball] = useState(createBasketball);
-  useEffect(() => () => ball.dispose(), [ball]);
+  const [shadows] = useState(createBallShadows);
+  useEffect(
+    () => () => {
+      ball.dispose();
+      shadows.geometry.dispose();
+      shadows.material.dispose();
+    },
+    [ball, shadows],
+  );
 
   // Velocity sampled at end of each frame — used as pre-collision speed estimate
   const prevVelocities = useRef(
@@ -131,6 +142,12 @@ export function Basketballs() {
 
   return (
     <>
+      <mesh
+        name="Court ball shadows"
+        geometry={shadows.geometry}
+        material={shadows.material}
+        onBeforeRender={() => shadows.update(visualRefs.current)}
+      />
       {RACK_SLOT_POSITIONS.map((pos, i) => (
         <RigidBody
           key={i}
@@ -140,7 +157,7 @@ export function Basketballs() {
           type="kinematicPosition"
           position={pos}
           colliders={false}
-          mass={0.62} // NBA spec: 567–623g
+          mass={BALL_MASS}
           restitution={0.84} // drops 72" → bounces 49–54" (≈0.84)
           friction={0.8} // rubber on hardwood — friction transmits spin forces on contact
           linearDamping={0.07} // translational air drag

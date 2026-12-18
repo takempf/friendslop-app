@@ -16,7 +16,9 @@ import { gameConfig } from "@/config";
 // GamepadSource queries the aim assist layer's slowdown via this injected accessor,
 // which resolves the targeting layer's policy into the input layer's value type.
 const getAimModulation = (): typeof aimModulation => {
-  aimModulation.slowdown = resolveSlowdown(aimState, gameConfig);
+  aimModulation.slowdown = gameConfig.autoAimGamepad
+    ? resolveSlowdown(aimState, gameConfig)
+    : 0;
   return aimModulation;
 };
 

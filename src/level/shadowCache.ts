@@ -9,7 +9,8 @@ import {
 // target. The player's view can move freely without changing that projection.
 export function cacheDaylightShadows(scene: Scene, light: DirectionalLight) {
   const { shadow } = light;
-  const previous = scene.onBeforeRender;
+  const updateWorld = scene.updateMatrixWorld;
+  const inherited = !Object.hasOwn(scene, "updateMatrixWorld");
   const auto = shadow.autoUpdate;
   const casters: { id: number; matrix: Matrix4 }[] = [];
   let count = 0;
@@ -30,11 +31,11 @@ export function cacheDaylightShadows(scene: Scene, light: DirectionalLight) {
     }
   }
 
-  shadow.autoUpdate = false;
-  // Three has updated every world matrix here, including interpolated Rapier
-  // bodies, and hasn't submitted the shadow pass yet.
-  scene.onBeforeRender = function (...args) {
-    previous.apply(this, args);
+  // Check the completed scene graph before Three submits the shadow pass.
+  // Leave onBeforeRender to r3f-perf. Its getter dispatches to the latest
+  // assigned callback, so chaining a saved getter result would call itself.
+  function updateAndCheckShadows(force?: boolean) {
+    updateWorld.call(scene, force);
     const camera = shadow.camera;
     const halfTexel = (camera.right - camera.left) / (2 * shadow.mapSize.x);
     if (
@@ -48,9 +49,14 @@ export function cacheDaylightShadows(scene: Scene, light: DirectionalLight) {
       shadow.needsUpdate = true;
       casters.length = count;
     }
-  };
+  }
+  shadow.autoUpdate = false;
+  scene.updateMatrixWorld = updateAndCheckShadows;
   return () => {
-    scene.onBeforeRender = previous;
+    if (scene.updateMatrixWorld === updateAndCheckShadows) {
+      if (inherited) Reflect.deleteProperty(scene, "updateMatrixWorld");
+      else scene.updateMatrixWorld = updateWorld;
+    }
     shadow.autoUpdate = auto;
   };
 }

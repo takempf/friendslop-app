@@ -84,7 +84,7 @@ export function navigate(button: number, resume: () => void) {
   }
   const items = Array.from(
     root.querySelectorAll<HTMLElement>(
-      'button,input[type="range"],[role="switch"],[role="combobox"]',
+      'button,a[href],input[type="range"],[role="switch"],[role="combobox"]',
     ),
   ).filter(
     (el) =>

@@ -3,15 +3,18 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { TargetingSystem } from "@/targeting/TargetingSystem";
 import { aimState } from "@/targeting/aimState";
 import { worldToScreen } from "@/targeting/projection";
-import type { AimState, TargetingConfig } from "@/targeting/types";
+import type { AimState } from "@/targeting/types";
 import { hitTarget, targetAt } from "@/games/firingRange/trials";
 import { resolveEquipmentAim } from "./equipmentAim";
 
-const config: TargetingConfig = {
+const config = {
+  autoAimMouse: false,
+  autoAimGamepad: true,
+  autoAimTouch: true,
   aimAssistDiameter: 0.3,
   aimAssistSmoothing: 12,
   aimAssistSlowdown: 0.45,
-  aimAssistMouseScale: 0,
+  aimAssistMouseScale: 1,
   aimAssistStrength: 0.5,
   aimAssistPitchStrength: 0.2,
   showAimAssistCircle: true,
@@ -32,7 +35,7 @@ beforeEach(() => Object.assign(aimState, emptyAim));
 
 describe("equipment aim used by the firing ray", () => {
   it.each(["keyboard", "gamepad"] as const)(
-    "hits an off-center locked bullseye on %s",
+    "requests an off-center locked bullseye with auto aim enabled on %s",
     (device) => {
       const camera = new PerspectiveCamera(75, 16 / 9, 0.1, 100);
       const target = targetAt(0, undefined, 0);
@@ -77,7 +80,7 @@ describe("equipment aim used by the firing ray", () => {
         aimState,
         gun,
         device,
-        config,
+        { ...config, autoAimMouse: true },
         new Vector3(),
       );
       expect(hitTarget(camera.position, direction, target)?.points).toBe(10);
@@ -87,40 +90,50 @@ describe("equipment aim used by the firing ray", () => {
     [75, 16 / 9],
     [40, 16 / 9],
     [75, 9 / 16],
-  ])(
-    "follows the visible reticle at FOV %s and aspect %s, even between locks",
-    (fov, aspect) => {
-      const camera = new PerspectiveCamera(fov, aspect, 0.1, 100);
-      camera.position.set(-7, 1.8, -25);
-      camera.lookAt(-20, 2, -23);
-      camera.updateMatrixWorld();
-      const aim = {
-        ...emptyAim,
-        screenX: 0.08,
-        screenY: -0.06,
-        targetKind: "shooting-target",
-        targetPoint: new Vector3(-20, 2, -22),
-      };
-      const direction = resolveEquipmentAim(
-        camera,
-        aspect,
-        aim,
-        gun,
-        "keyboard",
-        config,
-        new Vector3(),
-      );
-      const projected = { x: 0, y: 0, behind: false };
-      worldToScreen(
-        direction.multiplyScalar(10).add(camera.position),
-        camera,
-        aspect,
-        projected,
-      );
-      expect(projected.x).toBeCloseTo(aim.screenX, 6);
-      expect(projected.y).toBeCloseTo(aim.screenY, 6);
-    },
-  );
+  ])("follows the requested reticle at FOV %s and aspect %s", (fov, aspect) => {
+    const camera = new PerspectiveCamera(fov, aspect, 0.1, 100);
+    camera.position.set(-7, 1.8, -25);
+    camera.lookAt(-20, 2, -23);
+    camera.updateMatrixWorld();
+    const aim = {
+      ...emptyAim,
+      screenX: 0.08,
+      screenY: -0.06,
+      targetKind: "shooting-target",
+      targetPoint: new Vector3(-20, 2, -22),
+    };
+    const direction = resolveEquipmentAim(
+      camera,
+      aspect,
+      aim,
+      gun,
+      "keyboard",
+      { ...config, autoAimMouse: true },
+      new Vector3(),
+    );
+    const projected = { x: 0, y: 0, behind: false };
+    worldToScreen(
+      direction.multiplyScalar(10).add(camera.position),
+      camera,
+      aspect,
+      projected,
+    );
+    expect(projected.x).toBeCloseTo(aim.screenX, 6);
+    expect(projected.y).toBeCloseTo(aim.screenY, 6);
+  });
+  it("ignores stale locks when switching to unassisted mouse aim or aiming at a terminal", () => {
+    const camera = new PerspectiveCamera();
+    camera.updateMatrixWorld();
+    for (const [targetKind, device] of [
+      ["shooting-target", "keyboard"],
+      ["world-action", "gamepad"],
+    ] as const) {
+      const aim = { ...emptyAim, screenX: 0.2, targetKind };
+      expect(
+        resolveEquipmentAim(camera, 1, aim, gun, device, config, new Vector3()),
+      ).toEqual(new Vector3(0, 0, -1));
+    }
+  });
   it("preserves mouse throw correction and manual aim override", () => {
     const camera = new PerspectiveCamera(75, 16 / 9, 0.1, 100);
     camera.updateMatrixWorld();
@@ -165,6 +178,28 @@ describe("equipment aim used by the firing ray", () => {
     );
     expect(assisted.x).toBeGreaterThan(0);
     expect(assisted.y).toBeGreaterThan(0);
+    expect(
+      resolveEquipmentAim(
+        camera,
+        camera.aspect,
+        aim,
+        ball,
+        "keyboard",
+        { ...config, autoAimMouse: true },
+        new Vector3(),
+      ),
+    ).toEqual(assisted);
+    expect(
+      resolveEquipmentAim(
+        camera,
+        camera.aspect,
+        aim,
+        ball,
+        "touch",
+        { ...config, autoAimTouch: false },
+        new Vector3(),
+      ),
+    ).toEqual(new Vector3(0, 0, -1));
   });
   it("fires straight ahead once the reticle is centered and no target is selected", () => {
     const camera = new PerspectiveCamera(75, 16 / 9, 0.1, 100);

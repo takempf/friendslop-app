@@ -8,6 +8,7 @@ import {
   Float32BufferAttribute,
   MathUtils,
 } from "three";
+import { POOL } from "@/constants/lab";
 import { rooms } from "./layout";
 import { randomStream } from "./geometry";
 import { plantPines, type Pine } from "./pines";
@@ -42,7 +43,7 @@ function distanceToSlab(x: number, z: number, windowsOnly = false) {
     floor: { center, size },
     zone,
   } of rooms) {
-    if (windowsOnly && zone === "range") continue;
+    if (windowsOnly && (zone === "range" || zone === "lab")) continue;
     closest = Math.min(
       closest,
       Math.hypot(
@@ -54,6 +55,13 @@ function distanceToSlab(x: number, z: number, windowsOnly = false) {
   return closest;
 }
 
+function distanceToTank(x: number, z: number) {
+  return Math.max(
+    0,
+    Math.abs(x - POOL.x) - POOL.halfX - 4,
+    Math.abs(z - POOL.z) - POOL.halfZ - 4,
+  );
+}
 // The summit and the opposite shore are separate meshes in one index
 // buffer. Everything between them is open water, with no underwater grid.
 function terrainHeight(x: number, z: number) {
@@ -65,7 +73,7 @@ function terrainHeight(x: number, z: number) {
   const bank =
     -0.55 + smoothstep(d, 0, 11) * ground + cliff * (WATER_Y - 17 + relief);
   return lerp(
-    bank,
+    bank - 1.3 * (1 - smoothstep(distanceToTank(x, z), 0, 5)),
     WATER_Y - 8,
     smoothstep(Math.hypot(x - 6, z + 16), 192, 230),
   );

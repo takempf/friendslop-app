@@ -8,10 +8,16 @@ const GROUP_BALL = 2;
 const GROUP_REMOTE_PLAYER = 3;
 const GROUP_DEBRIS = 4;
 
-// Cosmetic debris bounces off architecture without altering gameplay.
+// Ceramic and plywood fragments contact the scenery and one another.
 export const DEBRIS_COLLISION_GROUPS = interactionGroups(
   [GROUP_DEBRIS],
+  [GROUP_ENVIRONMENT, GROUP_DEBRIS],
+);
+
+// Client-local splinters must not support or push replicated crate shells.
+export const CRATE_COLLISION_GROUPS = interactionGroups(
   [GROUP_ENVIRONMENT],
+  [GROUP_ENVIRONMENT, GROUP_PLAYER, GROUP_BALL, GROUP_REMOTE_PLAYER],
 );
 
 /** Local dynamic player collides with environment, balls, and remote players */

@@ -1,0 +1,24 @@
+diff --git a/node_modules/r3f-perf/dist/internal.mjs b/node_modules/r3f-perf/dist/internal.mjs
+index 257ca9f..ad935b2 100644
+--- a/node_modules/r3f-perf/dist/internal.mjs
++++ b/node_modules/r3f-perf/dist/internal.mjs
+@@ -67,7 +67,6 @@ class GLPerf {
+     this.memChart = new Array(this.chartLen).fill(0);
+     this.now = () => window.performance && window.performance.now ? window.performance.now() : Date.now();
+     this.initGpu();
+-    this.is120hz();
+   }
+   initGpu() {
+     this.uuid = MathUtils.generateUUID();
+diff --git a/node_modules/r3f-perf/dist/components/PerfHeadless.mjs b/node_modules/r3f-perf/dist/components/PerfHeadless.mjs
+index d6fce82..1c4bfd1 100644
+--- a/node_modules/r3f-perf/dist/components/PerfHeadless.mjs
++++ b/node_modules/r3f-perf/dist/components/PerfHeadless.mjs
+@@ -171,6 +171,7 @@ const PerfHeadless = ({ overClock, logsPerSecond, chart, deepAnalyze, matrixUpda
+     }
+   }, [overClock, PerfLib, chart == null ? void 0 : chart.length, chart == null ? void 0 : chart.hz]);
+   useEffect(() => {
++    if (!PerfLib.detected) PerfLib.is120hz();
+     if (matrixUpdate) {
+       THREE.Object3D.prototype.updateMatrixWorld = function() {
+         if (this.matrixWorldNeedsUpdate || arguments[0]) {

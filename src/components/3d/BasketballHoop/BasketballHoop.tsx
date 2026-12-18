@@ -1,21 +1,19 @@
 import { useEffect, useRef } from "react";
-import { extend, useFrame } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import {
   RigidBody,
   CuboidCollider,
+  TrimeshCollider,
   type RapierRigidBody,
-  useAfterPhysicsStep,
 } from "@react-three/rapier";
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { rimEnamel, rimHardware, ringCollider } from "./rim";
 import { BASKET_CUE } from "@/games/basketball/scoring";
-import { useEquipment } from "@/gameplay/EquipmentContext";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { getPlayerLightColor } from "@/utils/colors";
 import { gameConfig } from "@/config";
 import { BasketballNet } from "@/components/3d/BasketballNet/BasketballNet";
 import {
-  BALL_COUNT,
   type Hoop,
   BOARD_Y,
   BOARD_WIDTH,
@@ -29,8 +27,6 @@ import {
 } from "@/constants/basketball";
 
 const orange = "#ff560b";
-const unlit = new THREE.Color("#444a50");
-const RoundedBox = extend(RoundedBoxGeometry);
 
 // One closed contour for the bevel and both edges of each painted strip.
 function roundedRect(w: number, h: number, radius: number, stroke = 0) {
@@ -63,7 +59,25 @@ const extrusion = {
   bevelSegments: 4,
   curveSegments: 6,
 };
-const strip = roundedRect(BOARD_WIDTH - 0.05, BOARD_HEIGHT - 0.05, 0.06, 0.023);
+const stripWidth = BOARD_WIDTH - 0.05;
+const stripHeight = BOARD_HEIGHT - 0.05;
+const corner = 0.06;
+const stroke = 0.023;
+const strip = roundedRect(stripWidth, stripHeight, corner, stroke);
+const edges = [-1, 1].flatMap((side) => [
+  {
+    x: 0,
+    y: (side * (stripHeight - stroke)) / 2,
+    width: stripWidth - 2 * corner,
+    height: stroke,
+  },
+  {
+    x: (side * (stripWidth - stroke)) / 2,
+    y: 0,
+    width: stroke,
+    height: stripHeight - 2 * corner,
+  },
+]);
 const box = roundedRect(
   BACKBOARD_SQUARE_WIDTH,
   BACKBOARD_SQUARE_HEIGHT,
@@ -71,12 +85,60 @@ const box = roundedRect(
   0.04,
 );
 
-function ScoreLight({ hoop }: { hoop: Hoop }) {
+// The strip emits into the court. Model the short falloff from its diffuser
+// onto the adjacent matte face using the same rounded contour as the lens.
+function boardGlow(
+  shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0],
+) {
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying vec3 vBoard;")
+    .replace(
+      "#include <begin_vertex>",
+      "#include <begin_vertex>\nvBoard = position;",
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", "#include <common>\nvarying vec3 vBoard;")
+    .replace(
+      "#include <color_fragment>",
+      `#include <color_fragment>
+      vec2 q = abs(vBoard.xy) - vec2(${stripWidth / 2 - corner}, ${stripHeight / 2 - corner});
+      float outer = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - ${corner};
+      float gap = max(0., abs(outer + ${stroke / 2}) - ${stroke / 2});
+      // Matte composite inset in a satin metal edge, with a narrow gasket
+      // around the diffuser. Filter the reveal as the board recedes.
+      float aa = max(.0001, .5*fwidth(outer));
+      float rail = smoothstep(.014-aa,.016+aa,outer);
+      float seal = 1.-smoothstep(.002-aa,.005+aa,gap);
+      float front = step(vBoard.z,0.);
+      diffuseColor.rgb *= 1.-.74*seal*front;
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.086,.104,.132),rail);
+      float joint = abs(vBoard.z - ${extrusion.depth * 0.58});
+      diffuseColor.rgb *= 1.-.78*rail*(1.-smoothstep(.001,.003+fwidth(joint),joint));`,
+    )
+    .replace(
+      "#include <roughnessmap_fragment>",
+      `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor,.36,rail);`,
+    )
+    .replace(
+      "#include <metalnessmap_fragment>",
+      `#include <metalnessmap_fragment>
+      metalnessFactor = mix(metalnessFactor,.45,rail);`,
+    )
+    .replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+      totalEmissiveRadiance *= step(vBoard.z, 0.) * (0.8 * exp(-gap * 85.) + 0.2 * exp(-gap * 24.));`,
+    );
+}
+
+function useScoreLight(hoop: Hoop) {
+  const boardMaterial = useRef<THREE.MeshStandardMaterial>(null);
   const { myId, myColorIndex, getPlayers, sync } = useGameSync();
   const remaining = useRef(0);
   const round = useRef("");
-  const lens = useRef<THREE.MeshBasicMaterial>(null);
-  const light = useRef<THREE.PointLight>(null);
+  const lens = useRef<THREE.MeshStandardMaterial>(null);
+  const lights = useRef<(THREE.RectAreaLight | null)[]>([]);
 
   // Point totals are shared. The perimeter flash belongs to the scoring end.
   useEffect(() => {
@@ -86,51 +148,43 @@ function ScoreLight({ hoop }: { hoop: Hoop }) {
         cue.end !== hoop.end ||
         typeof cue.shooter !== "number" ||
         cue.round !== sync.world.epoch("scores") ||
-        !light.current
+        !lens.current
       )
         return;
       const index =
         cue.shooter === myId
           ? myColorIndex
           : (getPlayers().get(cue.shooter)?.colorIndex ?? 0);
-      light.current.color.set(getPlayerLightColor(index));
+      lens.current.emissive.set(getPlayerLightColor(index));
       round.current = cue.round;
       remaining.current = 3;
     });
   }, [sync, hoop, getPlayers, myId, myColorIndex]);
 
   useFrame((_, dt) => {
-    if (!lens.current || !light.current || remaining.current <= 0) return;
+    if (!lens.current || remaining.current <= 0) return;
     if (round.current !== sync?.world.epoch("scores")) remaining.current = 0;
     remaining.current = Math.max(0, remaining.current - dt);
     const power = THREE.MathUtils.smoothstep(remaining.current, 0, 0.55);
-    lens.current.color.lerpColors(unlit, light.current.color, power);
-    light.current.intensity = 2.4 * power;
+    lens.current.emissiveIntensity = 1.4 * power;
+    if (boardMaterial.current) {
+      boardMaterial.current.emissive.copy(lens.current.emissive);
+      boardMaterial.current.emissiveIntensity = 0.5 * power;
+    }
+    for (const light of lights.current) {
+      if (!light) continue;
+      light.color.copy(lens.current.emissive);
+      light.intensity = 22 * power;
+    }
   });
 
-  return (
-    <>
-      <mesh
-        name="Score strip"
-        position={[hoop.faceX - hoop.end * 0.002, BOARD_Y, hoop.rim.z]}
-        rotation-y={-hoop.yaw}
-      >
-        <shapeGeometry args={[strip, 6]} />
-        <meshBasicMaterial ref={lens} color={unlit} toneMapped={false} />
-      </mesh>
-      <pointLight
-        ref={light}
-        position={[hoop.faceX - hoop.end * 0.48, BOARD_Y, hoop.rim.z]}
-        intensity={0}
-        distance={3.5}
-      />
-    </>
-  );
+  return { boardMaterial, lens, lights };
 }
 
 export function BasketballHoop({ hoop }: { hoop: Hoop }) {
   const { end, yaw, faceX, rim } = hoop;
-  const { bodyRefs, ownedEntityIds } = useEquipment();
+
+  const { boardMaterial, lens, lights } = useScoreLight(hoop);
 
   // Refs for live restitution updates via Rapier API
   const backboardRbRef = useRef<RapierRigidBody>(null);
@@ -159,37 +213,6 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
     }
   });
 
-  // Apply each funnel impulse once per physics tick.
-  useAfterPhysicsStep(() => {
-    bodyRefs.current.forEach((ballRef, i) => {
-      if (!ballRef || i >= BALL_COUNT || !ownedEntityIds.current.has(i)) return;
-      const pos = ballRef.translation();
-      const vel = ballRef.linvel();
-
-      // Net funnel: strictly below rim, width matches the net cylinder
-      if (
-        ballRef.isDynamic() &&
-        vel.y < 0 &&
-        pos.y < RIM_Y &&
-        pos.y >= RIM_Y - 0.45
-      ) {
-        const dx = pos.x - rim.x;
-        const dz = pos.z - rim.z;
-        const dist = Math.sqrt(dx * dx + dz * dz);
-        if (dist < RIM_RADIUS * 1.15 && dist > 0.01) {
-          ballRef.applyImpulse(
-            {
-              x: -dx * gameConfig.funnelStrength,
-              y: 0,
-              z: -dz * gameConfig.funnelStrength,
-            },
-            true,
-          );
-        }
-      }
-    });
-  });
-
   return (
     <>
       {/* Backboard - 72" × 42" × 3" (1.83 × 1.07 × 0.075m) */}
@@ -211,12 +234,45 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
           receiveShadow
         >
           <extrudeGeometry args={[board, extrusion]} />
-          <meshStandardMaterial color="#20232a" roughness={0.86} />
+          <meshStandardMaterial
+            ref={boardMaterial}
+            color="#262930"
+            roughness={0.86}
+            emissiveIntensity={0}
+            onBeforeCompile={boardGlow}
+          />
         </mesh>
       </RigidBody>
 
-      <ScoreLight hoop={hoop} />
       {/* Keep the painted box and the lens outside the collision body. */}
+      <mesh
+        name="Score strip"
+        position={[hoop.faceX - hoop.end * 0.002, BOARD_Y, hoop.rim.z]}
+        rotation-y={-hoop.yaw}
+      >
+        <shapeGeometry args={[strip, 6]} />
+        <meshStandardMaterial
+          ref={lens}
+          color="#32383e"
+          roughness={0.8}
+          emissiveIntensity={0}
+          toneMapped={false}
+        />
+        {/* Area lights emit down local -Z. Turn them out along the lens normal. */}
+        {edges.map(({ x, y, width, height }, i) => (
+          <rectAreaLight
+            key={i}
+            ref={(light) => {
+              lights.current[i] = light;
+            }}
+            position={[x, y, 0]}
+            rotation-y={Math.PI}
+            width={width}
+            height={height}
+            intensity={0}
+          />
+        ))}
+      </mesh>
       <mesh
         position={[
           faceX - end * 0.002,
@@ -234,36 +290,40 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
         type="fixed"
         position={rim}
         rotation={[0, yaw, 0]}
-        colliders="trimesh"
+        colliders={false}
         restitution={gameConfig.rimRestitution}
       >
-        {/* Keep the bracket on the same body and restitution as the rim. */}
+        {/* A smooth play surface keeps small fasteners out of the ball physics. */}
+        <TrimeshCollider args={ringCollider} />
+        <CuboidCollider
+          args={[0.048, 0.026, (RIM_BRACKET_LENGTH - 0.01) / 2]}
+          position={[0, -0.03, RIM_RADIUS + (RIM_BRACKET_LENGTH + 0.01) / 2]}
+        />
+        <mesh name="Rim" geometry={rimEnamel} castShadow receiveShadow>
+          <meshStandardMaterial
+            vertexColors
+            color={orange}
+            emissive={orange}
+            emissiveIntensity={0.045}
+            roughness={0.34}
+            metalness={0.09}
+            toneMapped={false}
+          />
+        </mesh>
         <mesh
-          position={[0, -0.025, RIM_RADIUS + RIM_BRACKET_LENGTH / 2]}
+          name="Rim hardware"
+          geometry={rimHardware}
           castShadow
           receiveShadow
         >
-          <RoundedBox args={[0.14, 0.065, RIM_BRACKET_LENGTH, 2, 0.012]} />
           <meshStandardMaterial
-            color={orange}
-            emissive={orange}
-            emissiveIntensity={0.36}
-            roughness={0.42}
-          />
-        </mesh>
-        <mesh name="Rim" rotation={[-Math.PI / 2, 0, 0]} castShadow>
-          <torusGeometry args={[RIM_RADIUS, 0.02, 12, 64]} />
-          <meshStandardMaterial
-            color={orange}
-            emissive={orange}
-            emissiveIntensity={0.56}
-            roughness={0.36}
-            toneMapped={false}
+            vertexColors
+            metalness={0.54}
+            roughness={0.34}
           />
         </mesh>
       </RigidBody>
 
-      {/* Net — visually simulated spring net with ball drag physics */}
       <BasketballNet position={rim.toArray()} />
     </>
   );

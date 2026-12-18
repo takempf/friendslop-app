@@ -190,11 +190,14 @@ it("interpolates the eye between ticks and cancels unsimulated actions on menu e
   key(1002, "ShiftLeft", true);
   advance(1.017);
   const steps = positions.length;
-  const z = camera.position.z;
+  const z = positions.at(-2)![2];
+  // 17 ms completes a step with 2% of the next interval left over.
+  const distance = positions.at(-1)![2] - z;
+  expect(camera.position.z).toBeCloseTo(z + distance * 0.02, 5);
   advance(1.025);
   expect(positions).toHaveLength(steps);
   // The ground contact changes the body's speed slightly during each step.
-  expect(positions.at(-1)![2] - z).toBeCloseTo(-7.5 / 60, 2);
+  expect(distance).toBeCloseTo(-7.5 / 60, 2);
   expect(camera.position.z).toBeCloseTo((z + positions.at(-1)![2]) / 2, 5);
   key(1026, "Space", true);
   key(1027, "KeyD", true);

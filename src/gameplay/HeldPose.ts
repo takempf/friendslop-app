@@ -9,6 +9,8 @@ export class HeldPose {
   private id = -1;
   readonly position = new Vector3();
   readonly rotation = new Quaternion();
+  /** Eye ray of the held item before muzzle parallax or throw arc. */
+  readonly direction = new Vector3(0, 0, -1);
 
   set(id: number, position: Vector3, rotation: Quaternion): void {
     this.id = id;

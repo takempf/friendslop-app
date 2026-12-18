@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { createWoodFloorTexture } from "@/components/3d/textures/WoodFloorTexture/WoodFloorTexture";
+import { concreteMaps, castConcrete } from "./concrete";
 import { floorFinish } from "./floors";
 import { glazing } from "./glass";
 import { roomProbe } from "./reflections";
@@ -8,52 +9,55 @@ import { applySpill } from "./lighting";
 import { rooms, type Finish, type Room, type Zone } from "./layout";
 import { randomStream } from "./geometry";
 
-function surface(kind: "tile" | "stone" | "rubber") {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext("2d")!;
-  const random = randomStream(71);
-  const rubber = kind === "rubber",
-    panel = kind === "stone";
-  ctx.fillStyle = rubber ? "#414e61" : panel ? "#c7cdd1" : "#e1e6ed";
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 5000; i++) {
-    ctx.fillStyle = random() < 0.45 ? "#ffffff24" : "#0b141512";
-    const w = 1 + random() * 1.2;
-    ctx.fillRect(random() * 256, random() * 256, w, panel ? w * 3 : w);
-  }
-  const step = rubber ? 64 : 128;
-  if (rubber) {
-    ctx.fillStyle = "#111a294a";
-    for (let x = 4; x < 256; x += 8)
-      for (let y = 4; y < 256; y += 8) ctx.fillRect(x, y, 2, 2);
-  }
-  const joint = rubber ? "#222b36" : "#8896a5";
-  for (let i = 0; i < 256; i += step) {
-    ctx.fillStyle = "#ffffff66";
-    ctx.fillRect(0, i + 1, 256, 1.5);
-    if (!panel || i === 0) ctx.fillRect(i + 1, 0, 1.5, 256);
-    ctx.fillStyle = joint;
-    ctx.fillRect(0, i, 256, 1.3);
-    if (!panel || i === 0) ctx.fillRect(i, 0, 1.3, 256);
-  }
-  if (panel)
-    for (const x of [14, 242])
-      for (const y of [15, 113, 143, 241]) {
-        ctx.beginPath();
-        ctx.arc(x, y, 2.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+// Two alternating yarns in a twill weave. The mip chain integrates them
+// into the base colour at distance so there is no sparkling on the seats.
+function upholstery() {
+  const n = 192;
+  const data = new Uint8Array(n * n * 4);
+  const random = randomStream(73);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const warp = ((x >> 1) + (y >> 1)) % 4 < 2;
+      const ridge = (warp ? x : y) % 2;
+      const thread = 182 + (warp ? 24 : 0) + 22 * ridge + 24 * random();
+      const offset = 4 * (y * n + x);
+      data[offset] = thread - (warp ? 12 : 0);
+      data[offset + 1] = thread;
+      data[offset + 2] = thread + (warp ? 0 : 9);
+      data[offset + 3] = 255;
+    }
+  const texture = new THREE.DataTexture(data, n, n);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
   return texture;
 }
 
-// Seamless cast concrete. Broad variations in the cement paste sit beneath
-// a fine aggregate grain. No photographed seams across the piers or soffits.
-function stoneTexture(obsidian: boolean) {
+// Fine recycled rubber, used for firing rests, impact mats and the bridge.
+function rubberTexture() {
+  const n = 256;
+  const data = new Uint8Array(n * n * 4);
+  const random = randomStream(71);
+  for (let i = 0; i < n * n; i++) {
+    const level = 49 + random() * 13 + (random() < 0.032 ? 18 : 0);
+    data.set([level, level + 4, level + 6, 255], 4 * i);
+  }
+  const map = new THREE.DataTexture(data, n, n);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.repeat.set(3, 3);
+  map.needsUpdate = true;
+  return map;
+}
+
+function obsidianTexture() {
   const size = 256;
   const random = randomStream(97);
   const values = new Float32Array(size * size);
@@ -85,9 +89,7 @@ function stoneTexture(obsidian: boolean) {
     const u = (i % size) / size,
       v = Math.floor(i / size) / size;
     const band = Math.cos(2 * Math.PI * (u + 2 * v) + values[i] * 0.035);
-    const level = obsidian
-      ? 207 + values[i] * 0.4 + 12 * band + 24 * band ** 18
-      : 189 + values[i] - (random() < 0.009 ? 38 : 0);
+    const level = 207 + values[i] * 0.4 + 12 * band + 24 * band ** 18;
     rgba[i * 4] = level;
     rgba[i * 4 + 1] = level + 1;
     rgba[i * 4 + 2] = level - 2;
@@ -169,6 +171,13 @@ function floorOcclusion(room: Room) {
     if (y < 0 || y - sy / 2 > 0.4) continue;
     ctx.fillRect(x - sx / 2, z - sz / 2, sx, sz);
   }
+  // Round post flanges sit on the floor outside the box collider list.
+  for (const piece of room.pieces) {
+    if (!("base" in piece) || piece.from[1] !== 0) continue;
+    ctx.beginPath();
+    ctx.arc(piece.from[0], piece.from[2], piece.base, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const map = new THREE.CanvasTexture(canvas);
   // The same world-space UVs as the repeating albedo, remapped to one slab.
   map.repeat.set(2 / w, 2 / d);
@@ -178,13 +187,12 @@ function floorOcclusion(room: Room) {
 
 export function makePalette() {
   const wood = createWoodFloorTexture(),
+    weave = upholstery(),
     enamel = sheetMetal(false),
     aluminum = sheetMetal(true);
-  const obsidian = stoneTexture(true),
-    concrete = stoneTexture(false),
-    stone = surface("stone"),
-    tile = surface("tile"),
-    rubber = surface("rubber");
+  const obsidian = obsidianTexture(),
+    concrete = concreteMaps(),
+    rubber = rubberTexture();
   const pbr = (
     color: string,
     roughness: number,
@@ -194,42 +202,60 @@ export function makePalette() {
   const find = (zone: Zone) => rooms.find((room) => room.zone === zone)!;
   const atrium = find("atrium"),
     court = find("court"),
-    range = find("range");
+    range = find("range"),
+    lab = find("lab");
   const probes = {
     court: roomProbe(court, wood),
-    atrium: roomProbe(atrium, tile),
-    range: roomProbe(range, concrete),
+    atrium: roomProbe(atrium, concrete.map),
+    range: roomProbe(range, concrete.map),
+    lab: roomProbe(lab, concrete.map),
   };
   const glass = {
     court: glazing(probes.court),
     atrium: glazing(probes.atrium),
     range: glazing(probes.range),
+    lab: glazing(probes.lab),
   };
   const materials: Record<Exclude<Finish, "glass">, THREE.Material> = {
     court: floorFinish(probes.court, 0.27, floorOcclusion(court)),
-    tile: floorFinish(probes.atrium, 0.24, floorOcclusion(atrium)),
-    deck: floorFinish(probes.range, 0.34, floorOcclusion(range)),
+    tile: floorFinish(
+      probes.atrium,
+      0.29,
+      floorOcclusion(atrium),
+      concrete.normalMap,
+    ),
+    lab: floorFinish(probes.lab, 0.46, floorOcclusion(lab), concrete.normalMap),
+    green: pbr(signal.green, 0.34, 0.09),
+    deck: floorFinish(
+      probes.range,
+      0.44,
+      floorOcclusion(range),
+      concrete.normalMap,
+    ),
     enamel: pbr("#ffffff", 0.26, 0.12, enamel),
-    concrete: new THREE.MeshStandardMaterial({
-      map: concrete,
-      vertexColors: true,
-      roughness: 0.84,
-    }),
-    stone: pbr("#ffffff", 0.77, 0, stone),
+    concrete: castConcrete(concrete),
+    stone: pbr("#c7d0d0", 0.68, 0, concrete.map),
     rubber: pbr("#ffffff", 0.86, 0, rubber),
-    steel: pbr("#29374d", 0.4, 0.28),
+    weave: new THREE.MeshStandardMaterial({
+      color: "#34567a",
+      map: weave,
+      roughness: 0.93,
+      vertexColors: true,
+    }),
+    steel: pbr("#3d4348", 0.36, 0.35),
     aluminum: pbr("#ffffff", 0.31, 0.42, aluminum),
     blue: pbr(signal.blue, 0.32, 0.09),
     orange: pbr(signal.orange, 0.31, 0.08),
     warm: new THREE.MeshBasicMaterial({ color: "#fff8e8", toneMapped: false }),
     cool: new THREE.MeshBasicMaterial({ color: "#f8fbff", toneMapped: false }),
-    obsidian: pbr("#222432", 0.25, 0.16, obsidian),
+    obsidian: pbr("#292c30", 0.31, 0.13, obsidian),
   };
   for (const material of Object.values(materials)) {
     if (material instanceof THREE.MeshStandardMaterial) applySpill(material);
   }
   return {
     materials,
+    probes,
     glass,
     dispose() {
       for (const probe of Object.values(probes)) {
@@ -239,12 +265,12 @@ export function makePalette() {
       for (const material of Object.values(materials)) material.dispose();
       for (const texture of [
         wood,
-        stone,
-        tile,
+        weave,
         rubber,
         enamel,
         aluminum,
-        concrete,
+        concrete.map,
+        concrete.normalMap,
         obsidian,
       ])
         texture.dispose();
