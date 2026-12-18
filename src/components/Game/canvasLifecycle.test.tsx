@@ -25,6 +25,7 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
 
   // Exercise the actual Fiber renderer lifecycle without a GPU or a browser.
   const forceContextLoss = vi.fn();
+  let skylineDepth = Infinity;
   const createRenderer = vi.fn(
     ({ canvas }: { canvas: unknown }) =>
       ({
@@ -68,6 +69,14 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
         <GameCanvas
           frameloop="never"
           gl={createRenderer}
+          onCreated={({ camera }) => {
+            // Check the actual Fiber projection. Its default far plane differs
+            // from a standalone Three camera and clips the distant peaks.
+            skylineDepth = camera.position
+              .clone()
+              .set(0, 0, -2000)
+              .applyMatrix4(camera.projectionMatrix).z;
+          }}
           onSceneReady={onReady}
         >
           <Scene playing={!open} />
@@ -104,6 +113,7 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
       window.dispatchEvent(new Event("resize"));
     });
     expect(createRenderer).toHaveBeenCalledTimes(1);
+    expect(skylineDepth).toBeLessThan(1);
     expect(container.textContent).not.toContain("Lobby");
     const play = Array.from(document.querySelectorAll("button")).find(
       (button) => button.textContent === "Loading…",

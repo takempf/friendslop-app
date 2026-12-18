@@ -12,19 +12,24 @@ const surface = /* glsl */ `
    }
    vec2 uv=p.xz/374.;
    float cut=texture2D(map,uv).g;
-   vec2 face=vec2(uv.x+uv.y, p.y/185.);
-   face+=vec2(.047,.09)*cut;
-   vec3 grain=texture2D(map,face).rgb;
-   float scree=texture2D(map,face*vec2(2.8,1.6)+.14*grain.g).g;
-   float ledge=(grain.g-.5)*.62+(scree-.5)*.35+(cut-.5)*.56;
+   // Blend two cliff projections so the snow follows ledges even on
+   // vertical rock. Use the ground plane for finer deposits in gullies.
+   vec2 across=uv*1.8+cut*.16;
+   float height=p.y/156.+cut*.11;
+   float side=smoothstep(.33,.82,abs(normalize(p.xz).x));
+   vec3 grain=mix(texture2D(map,vec2(across.x,height)).rgb,
+                  texture2D(map,vec2(across.y,height)).rgb,side);
+   float scree=texture2D(map,uv*4.8+.19*grain.g).g;
+   float ledge=(grain.g-.5)*.66+(scree-.5)*.53+(cut-.5)*.55;
    float snow=smoothstep(-.045,.07,band.x+ledge);
    vec3 stone=base*clamp(grain.r+ledge*1.57,.26,1.5);
-   return mix(stone,vec3(.81,.9,1.)*(.47+.74*grain.b),snow);
+   return mix(stone,vec3(.81,.9,1.)*(.42+.85*grain.b),snow);
  }
 `;
 
 // The lake, slopes and tree crowns share a radial fog curve. View-space
 // depth would change the colour of the distant ridges as the camera turns.
+// A low layer collects in the valley, leaving the upper slopes clearer.
 export function landscapeHaze(
   shader: Parameters<MeshLambertMaterial["onBeforeCompile"]>[0],
 ) {
@@ -46,12 +51,14 @@ export function landscapeHaze(
     shader.fragmentShader.replace(
       "#include <fog_fragment>",
       `
- #ifdef USE_FOG
-   float range=distance(cameraPosition,terrainPoint);
-   float haze=smoothstep(fogNear,fogFar,range);
-   float valley=1.-smoothstep(-65.,185.,terrainPoint.y);
-   vec3 air=fogColor*mix(vec3(.45,.63,.84),vec3(.91,.96,1.),haze);
-   gl_FragColor.rgb=mix(gl_FragColor.rgb,air,haze*(.63+.33*valley));
+ #ifdef FOG_EXP2
+   float path=max(distance(cameraPosition,terrainPoint)-24.,0.)*fogDensity;
+   float valley=1.-smoothstep(-45.,140.,terrainPoint.y);
+   float extinction=path*(.51+.35*path+.34*valley);
+   float haze=1.-exp(-extinction);
+   vec3 air=fogColor*mix(vec3(.29,.42,.61),vec3(.82,.9,1.),smoothstep(.27,1.45,path));
+   float mist=(1.-smoothstep(-68.,30.,terrainPoint.y))*smoothstep(.08,.74,path);
+   gl_FragColor.rgb=mix(mix(gl_FragColor.rgb,air,haze),fogColor,.27*mist);
  #endif`,
     );
 }

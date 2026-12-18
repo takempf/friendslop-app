@@ -16,10 +16,12 @@ export function GameCanvas({
   onSceneReady,
   ...props
 }: GameCanvasProps) {
+  // The outer range is 1.8 km from Summit. Allow for the player's
+  // position and keep the skyline clear of the sky's far-depth pass.
   return (
     <Canvas
       shadows
-      camera={{ position: [0, 2, 0], fov: BASE_FOV }}
+      camera={{ position: [0, 2, 0], fov: BASE_FOV, far: 2600 }}
       id="game-container"
       {...props}
     >

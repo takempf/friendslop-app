@@ -428,7 +428,7 @@ it("places the valley below the summit and the forest outside the shell", () => 
     if (y < WATER_Y) below++;
     const distance = Math.hypot(x - 6, z + 16);
     if (y > 8) nearestPeak = Math.min(nearestPeak, distance);
-    farthest = Math.max(farthest, distance);
+    farthest = Math.max(farthest, Math.hypot(distance, y));
     if (
       y >= 0 &&
       rooms.some(
@@ -443,7 +443,18 @@ it("places the valley below the summit and the forest outside the shell", () => 
   expect(nearestPeak).toBeGreaterThan(800);
   expect(nearestPeak).toBeLessThan(1100);
   expect(farthest).toBeGreaterThan(1500);
-  expect(farthest).toBeLessThan(new Daylight().fog.far);
+  // Include the view from the opposite end of any room, even when
+  // looking directly across the summit. GameCanvas projects this distance.
+  const offset = Math.max(
+    ...rooms.map(({ floor: { center, size }, ceiling }) =>
+      Math.hypot(
+        Math.abs(center[0] - 6) + size[0] / 2,
+        Math.abs(center[2] + 16) + size[2] / 2,
+        ceiling,
+      ),
+    ),
+  );
+  expect(farthest + offset).toBeLessThan(2000);
   // Smooth shared normals and a triangle budget that includes all instances.
   const normals = view.terrain.attributes.normal;
   let minUp = 1;
@@ -487,6 +498,8 @@ it("repeats the same solar orbit and fog for late joins while preserving indoor 
   sky.update(DAY_MS / 4);
   const noon = sky.ambient;
   const haze = sky.fog.color.clone();
+  const density = sky.fog.density;
+  expect(density).toBeGreaterThan(0);
   expect(sky.sun.y).toBeGreaterThan(0);
   sky.update((3 * DAY_MS) / 4);
   expect(sky.sun.y).toBeLessThan(0);
@@ -494,6 +507,7 @@ it("repeats the same solar orbit and fog for late joins while preserving indoor 
   expect(sky.ambient).toBeGreaterThan(0);
   expect(sky.ambient).toBeLessThan(noon);
   expect(sky.fog.color.equals(haze)).toBe(false);
+  expect(sky.fog.density).toBe(density);
   late.update((3 * DAY_MS) / 4 + 53 * DAY_MS);
   expect(late.sun.equals(sky.sun)).toBe(true);
   expect(late.uniforms.horizon.value.equals(sky.fog.color)).toBe(true);

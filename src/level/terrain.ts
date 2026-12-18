@@ -71,54 +71,59 @@ function terrainHeight(x: number, z: number) {
   );
 }
 
-// Concentrate vertices across the skyline. The shore, wooded spurs,
-// alpine divide and far watershed each meander independently. Undercut
-// passes through the divide reveal the more distant peaks.
+// Broad, irregular spurs run from the divides into the valley. Stretch
+// the rock folds downhill so each outcrop continues across radial rows.
+function relief(x: number, z: number, r: number) {
+  const along = 0.29 + 900 / r;
+  const bend = noise(x, z, 280) * 66 + noise(x, z, 104) * 16;
+  const u = x * along + bend,
+    v = z * along - 0.63 * bend;
+  const ridge = (span: number, offset: number) => {
+    const n = noise(u + offset, v - offset, span);
+    return 0.31 - Math.sqrt(0.0025 + n * n);
+  };
+  return (
+    79 * ridge(117, 515) +
+    33 * ridge(58, 84) +
+    15 * ridge(26, 909) +
+    6 * noise(x, z, 14)
+  );
+}
+
+// Spend the angular resolution on long, overlapping ridgelines. The
+// shoreline, foothills and two divides have independent heights and
+// setbacks, with a low saddle between each pair of crests.
 function mountains(positions: number[], indices: number[], sites: Pine[]) {
-  const sectors = 512;
+  const sectors = 640;
   const start = positions.length / 3;
-  const steps = [5, 4, 9, 5, 6, 2];
+  const steps = [5, 3, 8, 3, 7, 1];
   const stride = 1 + steps.reduce((a, b) => a + b);
   for (let i = 0; i < sectors; i++) {
     const a = (2 * Math.PI * i) / sectors;
     const u = Math.cos(a),
       v = Math.sin(a);
-    // Sample along a circle so all wavelengths wrap at the seam.
     const ridge = (span: number, seed: number) =>
-      noise(u * 1180 + seed * 841, v * 1180 - seed * 391, span);
-    const pass = smoothstep(ridge(310, 4), -0.72, 0.64);
-    const foot =
-      51 + 63 * ridge(265, 6) + 28 * ridge(90, 2) + 10 * ridge(30, 5);
+      noise(u * 1280 + seed * 841, v * 1280 - seed * 391, span);
+    const foot = 19 + 48 * ridge(395, 6) + 24 * ridge(156, 2);
     const summit =
-      94 +
-      138 * pass +
-      65 * (1 - Math.abs(ridge(134, 3))) ** 3 +
-      69 * ridge(195, 8) +
-      34 * ridge(74, 7) +
-      18 * ridge(33, 9) +
-      8 * ridge(16, 4);
+      142 + 97 * ridge(521, 4) + 73 * ridge(328, 8) + 33 * ridge(131, 7);
     const far =
-      165 +
-      69 * (1 - Math.abs(ridge(90, 5))) ** 2 +
-      103 * ridge(310, 7) +
-      72 * ridge(143, 2) +
-      33 * ridge(65, 5) +
-      15 * ridge(23, 3);
+      288 + 121 * ridge(511, 7) + 107 * ridge(285, 2) + 52 * ridge(139, 5);
     const radii = [
-      720 + 72 * ridge(205, 1),
+      710 + 66 * ridge(307, 1),
       970 + 54 * ridge(271, 2),
-      1070 + 40 * ridge(85, 3),
-      1270 + 108 * ridge(237, 5),
-      1490 + 66 * ridge(180, 2),
-      1680 + 80 * ridge(317, 4),
+      1080 + 32 * ridge(155, 3),
+      1280 + 102 * ridge(356, 5),
+      1460 + 51 * ridge(195, 2),
+      1680 + 88 * ridge(417, 4),
       1810,
     ];
     const heights = [
-      WATER_Y - 57,
+      WATER_Y - 33,
       foot,
-      foot * 0.55 - 28,
+      foot * 0.46 - 14,
       summit,
-      58 + 36 * ridge(97, 2),
+      64 + 38 * ridge(187, 2),
       far,
       25,
     ];
@@ -128,15 +133,11 @@ function mountains(positions: number[], indices: number[], sites: Pine[]) {
           r = lerp(radii[band], radii[band + 1], t);
         const x = r * u,
           z = r * v;
-        const fold = noise(x, z, 126);
-        // Gullies run down the faces, with secondary scree fans near the base.
-        const flute = noise(x - 34 * fold, z + 22 * fold, 47);
-        const ravines = 1 - Math.abs(flute);
+        const grade = lerp(t, smoothstep(t, 0, 1), band < 2 ? 0.71 : 0.23);
+        const base = lerp(heights[band], heights[band + 1], grade);
+        const rock = smoothstep(r, 1010, 1300);
         const height =
-          lerp(heights[band], heights[band + 1], t) +
-          Math.sin(Math.PI * t) *
-            ((band < 2 ? 17 : 40) * (fold - 2 * ravines ** 4) +
-              14 * noise(x, z, 26));
+          base + lerp(0.27, 1, rock) * relief(x, z, r) + 11 * noise(x, z, 117);
         const k = positions.length / 3;
         positions.push(x + 6, height, z - 16);
         if (k === start + i * stride) continue;
@@ -264,13 +265,13 @@ export function createLandscape() {
       const crag = noise(x, z, 41);
       const drift = noise(x + 190, z, 65);
       const snowLine =
-        (y + 34 * drift + 19 * crag - 186) / 175 - (1 - up) * 0.53;
+        (y + 52 * drift + 31 * crag - 171) / 285 - (1 - up) * 1.03;
       uvs.setXY(k, snowLine, 1);
       rock.copy(granite).lerp(shale, 0.38 + 0.32 * crag);
       const timber = smoothstep(y + 42 * drift, 62, 147);
       c.copy(fir).lerp(fern, 0.41 + 0.37 * crag);
       c.lerp(rock, Math.max(timber, 1 - smoothstep(up, 0.57, 0.81)));
-      c.multiplyScalar(0.93 + 0.29 * noise(x, z, 21) + 0.18 * drift);
+      c.multiplyScalar(0.95 + 0.34 * noise(x, z, 21) + 0.28 * drift);
     }
     colors.setXYZ(k, c.r, c.g, c.b);
   }

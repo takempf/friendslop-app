@@ -1,4 +1,4 @@
-import { Color, Fog, MathUtils, Vector2, Vector3 } from "three";
+import { Color, FogExp2, MathUtils, Vector2, Vector3 } from "three";
 
 export const DAY_MS = 16 * 60 * 1000;
 const cycle = 12 * DAY_MS;
@@ -26,7 +26,8 @@ export class Daylight {
   readonly cloudLight = new Color();
   readonly cloudAmbient = new Color();
   readonly ambientColor = new Color();
-  readonly fog = new Fog(0, 26, 2240);
+  // The shared atmosphere stays present at night and with clouds disabled.
+  readonly fog = new FogExp2(0, 0.00066);
   readonly uniforms = {
     sun: { value: this.sun },
     moon: { value: this.moon },
