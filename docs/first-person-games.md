@@ -58,9 +58,11 @@ Reference: [Perfect Dark firing range](https://perfectdark.retropixel.net/pd/ci/
 The lab has its own rack of the three range weapons on the left as you enter.
 
 - Shoot a striped timber upright to spill the drums. An off-centre hit spins the object.
+- Each wooden wall beside the tank has two bolts per plank. Shoot one bolt to leave a plank swinging or both to free it for pickup. Break a rail to release a whole row of bolts. Four pistol or SMG hits or two rifle hits splinter a plank, rail or post.
 - Throw a crate, sealed drum or concrete block into the tank. The block sinks. The bridge crosses the tank and the ramps on either side lead back to the deck.
 - Shoot the brass pendulum to swing it through the block wall. Pull a limb or shoot the articulated test dummy to release it from its pose.
-- Use **Reset Lab** on the right of the entrance to rebuild the experiments for everyone and return loose lab guns to the rack. This leaves court scores and range trials alone.
+- At the far end, shoot the suspended dummy to drop it through eight staggered rows of pegs. You can also throw loose props into the pegs.
+- Use **Reset Lab** beside the drop wall or on the right of the entrance to rebuild the experiments for everyone and return loose lab guns to the rack. This leaves court scores and range trials alone.
 
 ## Composition and extension
 

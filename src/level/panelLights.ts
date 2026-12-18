@@ -4,13 +4,14 @@ import { rooms } from "./layout";
 
 RectAreaLightUniformsLib.init();
 
-// Interleave the north-south banks and reuse their six area lights for
-// the lab's six banks to the west. All banks retain baked spill.
+// Interleave banks down each wing so nearby panels don't compete for
+// the same light. All banks retain baked spill.
 const lab = rooms.find((room) => room.zone === "lab")!.diffusers;
 const banks = rooms
   .filter((room) => room.zone !== "lab")
   .flatMap((room) => room.diffusers)
-  .sort((a, b) => b.center[2] - a.center[2]);
+  .sort((a, b) => b.center[2] - a.center[2])
+  .concat(lab);
 const slots = 6;
 export function createPanelLights() {
   const group = new Group();
@@ -20,7 +21,7 @@ export function createPanelLights() {
     group.add(lamp);
     return {
       lamp,
-      options: [...banks.filter((_, j) => j % slots === i), lab[i]],
+      options: banks.filter((_, j) => j % slots === i),
     };
   });
   function update(x: number, z: number) {

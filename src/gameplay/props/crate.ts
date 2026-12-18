@@ -25,6 +25,9 @@ export const crateFaces = Array.from({ length: 6 }, (_, i) => {
   }
   return {
     area: 4 * w * h,
+    depth: thickness,
+    offset: joint,
+    solid: false,
     fasteners,
     rotation,
     normal: new Vector3(0, 0, 1).applyQuaternion(rotation),

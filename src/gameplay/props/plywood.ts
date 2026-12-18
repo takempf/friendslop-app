@@ -7,7 +7,7 @@ import {
   type Vector3,
 } from "three";
 import { randomStream } from "@/level/geometry";
-import { type Sheet, thickness, crateHalf } from "./crate";
+import type { Sheet } from "./crate";
 
 const stain = new Color(0x784937);
 const inside = new Color(0x84513e);
@@ -17,7 +17,13 @@ const edge = [0x754832, 0xc18a57, 0x875335, 0xc18a57, 0x754832].map(
   (hex) => new Color(hex),
 );
 const core = [new Color(0xce9e67)];
-const half = thickness / 2;
+const timber = new Color(0x71483a);
+const endGrain = [new Color(0x865539)];
+
+// Use the same part of the veneer map on intact timber and its splinters.
+export function grainOffset(id: number, target: Vector2) {
+  return target.set(id / 8, id * 0.381);
+}
 
 // A convex footprint carries the load. Within each triangle from the
 // centre to a crack, tear the silhouette and peel the stained skin back
@@ -28,6 +34,7 @@ export function plywood(
   center = new Vector2(),
   random?: () => number,
 ) {
+  const half = face.depth / 2;
   const corner = face.outline[2];
   const sides = polygon.map((a, i) => {
     const b = polygon[(i + 1) % polygon.length];
@@ -45,7 +52,7 @@ export function plywood(
       b,
       cuts,
       tear,
-      layers: sawn ? edge : core,
+      layers: sawn ? (face.solid ? endGrain : edge) : core,
       strip: sawn ? bevel : fibres,
     };
   });
@@ -65,8 +72,8 @@ export function plywood(
     xyz[cursor * 3 + 2] = z;
     color.toArray(rgb, cursor * 3);
     // Preserve sheet coordinates right across each split.
-    uv[cursor * 2] = p.x + face.shift.x;
-    uv[cursor * 2 + 1] = p.y + face.shift.y;
+    uv[cursor * 2] = (face.solid ? 1.34 : 1) * p.x + face.shift.x;
+    uv[cursor * 2 + 1] = (face.solid ? 0.6 : 1) * p.y + face.shift.y;
     cursor++;
   }
 
@@ -92,7 +99,7 @@ export function plywood(
       for (const sign of [1, -1]) {
         const [u, v, x, y] =
           sign > 0 ? [last, p, lip, inner] : [p, last, inner, lip];
-        const tint = sign > 0 ? stain : inside;
+        const tint = face.solid ? timber : sign > 0 ? stain : inside;
         vertex(center, sign * half, tint);
         vertex(x, sign * half, tint);
         vertex(y, sign * half, tint);
@@ -136,8 +143,8 @@ export function puncture(
   layer: number,
 ) {
   const at = hit.clone().applyQuaternion(face.rotation.clone().invert());
-  const side = at.z >= crateHalf - half ? 1 : -1;
-  const z = crateHalf - half + side * (half + 0.0005 + layer * 0.00025);
+  const side = at.z >= face.offset ? 1 : -1;
+  const z = face.offset + side * (face.depth / 2 + 0.0005 + layer * 0.00025);
   const random = randomStream(
     Math.round(at.x * 1000) ^ Math.round(at.y * 500000),
   );

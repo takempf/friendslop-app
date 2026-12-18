@@ -1,10 +1,14 @@
 import type Rapier from "@dimforge/rapier3d-compat";
 import { Vector3 } from "three";
-import { LAB } from "@/constants/lab";
+import { DROP, LAB, POOL } from "@/constants/lab";
 import type { PropWorld, Model } from "@/gameplay/props/PropWorld";
+import { buildWall } from "@/gameplay/props/walls";
 
 // The experiment layout is the only part that gets rebuilt by Reset Lab.
-export function buildExperiment({ rapier, world, add }: PropWorld) {
+export function buildExperiment(state: PropWorld) {
+  const { rapier, world, add } = state;
+  const [px, py, pz] = LAB.pivot;
+  const shelfX = POOL.x + POOL.halfX + 0.44;
   const pivot = world.createRigidBody(
     rapier.RigidBodyDesc.fixed().setTranslation(...LAB.pivot),
   );
@@ -12,23 +16,24 @@ export function buildExperiment({ rapier, world, add }: PropWorld) {
   // upright give way together, leaving the load to topple under gravity.
   for (const s of [-1, 1]) {
     for (const y of [0.41, 1.23])
-      add("timber", -13.56, y, -16.75 + s * 1.47, s === 1 ? "left" : "right");
+      add("timber", shelfX, y, -16.75 + s * 1.47, s === 1 ? "left" : "right");
   }
-  add("shelf", -13.56, 1.716, -16.75);
-  for (const z of [-18, -17.17, -16.34, -15.51]) add("drum", -13.61, 2.25, z);
+  add("shelf", shelfX, 1.716, -16.75);
+  for (const z of [-18, -17.17, -16.34, -15.51])
+    add("drum", shelfX - 0.05, 2.25, z);
   for (let row = 0; row < 3; row++)
     for (let i = 0; i < 3 - row; i++)
       add(
         "crate",
-        -10,
+        -16,
         0.382 + 0.765 * row,
-        -24.5 + (i - 1 + row * 0.5) * 0.78,
+        -26.5 + (i - 1 + row * 0.5) * 0.78,
       );
-  for (let i = 0; i < 3; i++) add("drum", -10.5, 0.456, -16 + i * 0.83);
-  for (const z of [-25, -19, -15]) add("crate", -27, 0.382, z);
+  for (let i = 0; i < 3; i++) add("drum", -16, 0.456, -14 + i * 0.83);
+  for (const z of [-25, -19, -15]) add("crate", POOL.x - 7, 0.382, z);
   // A single pivot keeps the mass on a genuine circular path. The
   // initial offset stores enough potential energy to breach the stack.
-  const bob = add("pendulum", -26, 2.6, -22, "pendulum");
+  const bob = add("pendulum", px + 4, py - 4, pz, "pendulum");
   world.createImpulseJoint(
     rapier.JointData.revolute({ x: 0, y: 0, z: 0 }, new Vector3(-4, 4, 0), {
       x: 0,
@@ -43,13 +48,19 @@ export function buildExperiment({ rapier, world, add }: PropWorld) {
     for (let j = 0; j < 5 - (row % 2); j++)
       add(
         "brick",
-        -31.45,
+        px - 1.45,
         0.214 + row * 0.427,
-        -22 + (j - 2 + (row % 2) * 0.5) * 0.837,
+        pz + (j - 2 + (row % 2) * 0.5) * 0.837,
       );
-  dummy(rapier, world, add);
-  add("crate", -16.8, -0.16, -16.5);
-  add("drum", -22, -0.345, -19);
+  dummy(rapier, world, add, LAB.dummy, "dummy");
+  add("crate", POOL.x + 2.2, -0.16, -16.5);
+  add("drum", POOL.x - 3, -0.345, -19);
+  buildWall(state, POOL.x + 3, -10);
+  buildWall(state, POOL.x - 2.5, -30);
+  dummy(rapier, world, add, DROP, "drop");
+  // Loose test pieces just outside the landing zone, opposite the reset.
+  add("crate", LAB.back + 5, 0.382, LAB.z - 12);
+  for (const dz of [12.94, 13.72]) add("drum", LAB.back + 5, 0.456, LAB.z - dz);
 
   return () => world.removeRigidBody(pivot);
 }
@@ -58,13 +69,13 @@ function dummy(
   rapier: typeof Rapier,
   world: Rapier.World,
   spawn: PropWorld["add"],
+  [x, base, z]: [number, number, number],
+  anchor: "dummy" | "drop",
 ) {
   // Joint coordinates are specified once in world space so the mating
   // anchors coincide even when the limb lengths differ.
-  const x = -25,
-    z = -16.6;
   const add = (model: Model, y: number, d = 0) =>
-    spawn(model, x, y, z + d, "dummy");
+    spawn(model, x, base + y, z + d, anchor);
   const link = (
     a: Rapier.RigidBody,
     b: Rapier.RigidBody,
@@ -73,7 +84,7 @@ function dummy(
     limits?: [number, number],
   ) => {
     const local = (body: Rapier.RigidBody) =>
-      new Vector3(x, y, z + d).sub(body.translation());
+      new Vector3(x, base + y, z + d).sub(body.translation());
     const data = rapier.JointData;
     const joint = world.createImpulseJoint(
       limits

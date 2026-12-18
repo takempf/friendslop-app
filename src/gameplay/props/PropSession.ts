@@ -5,7 +5,7 @@ import type { HeldProp } from "@/gameplay/EquipmentBehavior";
 import { IMPACT_SCOPE, SHOT_SCOPE } from "@/games/firingRange/RangeSession";
 import { WEAPONS } from "@/games/firingRange/weapons";
 import type { SummitProps } from "@/level/props";
-import { crateFaces, crateHalf, sheetHealth, thickness } from "./crate";
+import { crateFaces, sheetHealth } from "./crate";
 
 const field = "summit-pull:v2";
 const fractures = "summit-wood:v2";
@@ -49,7 +49,7 @@ function impact(
   const direction = end.clone().sub(new Vector3(...from));
   if (typeof prop === "number" && Number.isInteger(prop)) {
     const p = props.part(prop);
-    if (p?.model === "crate" && kind !== "melee") {
+    if (p?.data.panels && kind !== "melee") {
       // Record only confirmed ballistic contacts. The collider identifies
       // the sheet even when the shot entered through an existing hole.
       if (owner === me && typeof face === "number" && typeof id === "string") {
@@ -298,15 +298,14 @@ export class PropSession {
         )
           continue;
         const local = new Vector3(...hit);
-        const sheet = crateFaces[face];
+        const sheet = root.board?.sheet ?? crateFaces[face];
         const uv = local
           .clone()
           .applyQuaternion(sheet.rotation.clone().invert());
         if (
           Math.abs(uv.x) > sheet.outline[2].x + 0.002 ||
           Math.abs(uv.y) > sheet.outline[2].y + 0.002 ||
-          uv.z < crateHalf - thickness - 0.002 ||
-          uv.z > crateHalf + 0.002
+          Math.abs(uv.z - sheet.offset) > sheet.depth / 2 + 0.002
         )
           continue;
         const age = Date.now() / 1000 - time - shared.offsetMs(owner) / 1000;

@@ -77,7 +77,11 @@ export class WoodDebris {
       .clone()
       .normalize()
       .applyQuaternion(orientation);
-    const { pieces, normal, random } = fractureSheet(face, localHit);
+    const { pieces, normal, random } = fractureSheet(
+      face,
+      localHit,
+      face.solid ? id : 0,
+    );
     const volume = pieces.reduce((sum, p) => sum + p.volume, 0);
     const vertices = pieces.reduce(
       (sum, p) => sum + p.geometry.attributes.position.count,

@@ -11,7 +11,14 @@ import {
   CONSOLE_WALL,
   trialButton,
 } from "@/constants/range";
-import { LAB, POOL } from "@/constants/lab";
+import {
+  DROP_RESET,
+  inLab,
+  LAB,
+  PEGS,
+  pegCenters,
+  POOL,
+} from "@/constants/lab";
 import { EQUIPMENT, LAB_GUNS } from "@/gameplay/equipment";
 import { atriumSpawn, rooms, type Point } from "./layout";
 import {
@@ -122,8 +129,8 @@ it("gives all eight arrival slots clear approaches to all three rooms", () => {
       position,
       [-3, 1.04, -20],
       [-10, 1.04, -20],
-      [-13, 1.04, -22],
-      [-25, 1.04, -22],
+      [POOL.x + 6, 1.04, -22],
+      [POOL.x - 6, 1.04, -22],
     );
     walk(position, [COURT.x, 1.04, COURT.entryZ], [COURT.x, 1.04, COURT.z]);
     walk(
@@ -152,6 +159,36 @@ it("keeps lab equipment and reset within reach and provides two sloping exits fr
     }
   }
 });
+it("opens out beyond the court, with a clear route to the drop station", () => {
+  const z = LAB.z + LAB.halfWidth - 1.5;
+  expect(inLab({ x: LAB.hall + 1, z })).toBe(false);
+  expect(inLab({ x: LAB.hall - 1, z })).toBe(true);
+  expect(inLab({ x: RANGE.x - 12, z: RANGE.entrance - 2 })).toBe(false);
+  expect(
+    ray([LAB.hall - 2, 1, z], [LAB.hall + 2, 1, z])?.timeOfImpact,
+  ).toBeCloseTo(1.8);
+  const [x, , dropZ] = DROP_RESET;
+  walk(
+    [POOL.x - 6, 1.04, POOL.z - 2],
+    [LAB.back + 6, 1.04, POOL.z - 2],
+    [LAB.back + 6, 1.04, dropZ],
+    [x + 1.6, 1.04, dropZ],
+  );
+  expect(ray([x + 1.6, 1.83, dropZ], DROP_RESET)).toBeNull();
+});
+
+it("gives each peg a solid projecting tip and an open gap in the row below", () => {
+  const from = PEGS.wall + PEGS.length + 1;
+  const depth = (y: number, z: number) =>
+    ray([from, y, z], [LAB.back, y, z])?.timeOfImpact;
+  expect(pegCenters).toHaveLength(68);
+  for (const { y, z } of pegCenters) {
+    expect(depth(y, z)).toBeCloseTo(1);
+    if (y > PEGS.bottom)
+      expect(depth(y - PEGS.rise, z)).toBeCloseTo(1 + PEGS.length);
+  }
+});
+
 it("avoids spawning a late joiner inside peers occupying the preferred slots", () => {
   const peers = Array.from({ length: 7 }, (_, i) => atriumSpawn(i));
   expect(atriumSpawn(8, peers)).toEqual(atriumSpawn(7));
@@ -381,7 +418,7 @@ it("aligns downward area lights with the faces of each bank of ceiling panels", 
   expect(group.children).toHaveLength(6);
   for (const room of rooms) {
     expect(room.diffusers).toHaveLength(
-      { court: 4, atrium: 2, range: 12, lab: 6 }[room.zone],
+      { court: 4, atrium: 2, range: 12, lab: 9 }[room.zone],
     );
     for (const {
       center: [x, y, z],

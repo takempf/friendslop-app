@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { extend, useFrame } from "@react-three/fiber";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
-import { Group, InstancedMesh, Matrix4, Vector3 } from "three";
+import {
+  Group,
+  InstancedMesh,
+  Matrix4,
+  PlaneGeometry,
+  ShaderMaterial,
+  Vector3,
+} from "three";
 import { expect, it, vi } from "vitest";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
@@ -13,7 +20,7 @@ import { INPUT_PRIORITY } from "../frameOrder";
 import { createPhysicsScene } from "../test/createPhysicsScene";
 import { WorldProps } from "./WorldProps";
 
-extend({ Group });
+extend({ Group, InstancedMesh, PlaneGeometry, ShaderMaterial });
 let input: InputManager;
 vi.mock("@/input/useInput", () => ({ useInput: () => input }));
 vi.mock("@/gameplay/WorldSign", () => ({ WorldSign: () => null }));

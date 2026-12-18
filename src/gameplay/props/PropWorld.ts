@@ -9,6 +9,7 @@ import {
   sheetHealth,
 } from "./crate";
 import { WoodDebris } from "./WoodDebris";
+import { cutPins, lumber, wallSheets, type Member } from "./walls";
 import { type Buoyancy, float } from "./buoyancy";
 import {
   CRATE_COLLISION_GROUPS,
@@ -22,6 +23,7 @@ type Spec = Buoyancy & {
   shape?: "cylinder" | "sphere" | "capsule";
 };
 export const props = {
+  ...lumber,
   crate: { size: [0.76, 0.76, 0.76], mass: 8, lift: 2.55 },
   drum: { size: [0.61, 0.91, 0.61], mass: 12, lift: 1.72, shape: "cylinder" },
   timber: { size: [0.24, 0.82, 0.24], mass: 2.5, lift: 2 },
@@ -36,7 +38,7 @@ export const props = {
 } satisfies Record<string, Spec>;
 export type Model = keyof typeof props;
 
-type Anchor = "pendulum" | "dummy" | "left" | "right";
+type Anchor = "pendulum" | "dummy" | "drop" | "left" | "right";
 type PropData = {
   physicsProp: number;
   thrower?: number;
@@ -50,6 +52,7 @@ export function propData(body: Rapier.RigidBody | null) {
 type Part = {
   data: PropData;
   body: Rapier.RigidBody;
+  board?: Member;
   // An unbraced shell has one body per sheet. The highest surviving
   // face keeps the original prop ID and owns the other sheets.
   singleFace?: number;
@@ -206,13 +209,25 @@ export class PropWorld {
     const spec: Spec = props[model];
     const [w, h, d] = spec.size;
     const data: PropData = { physicsProp: this.parts.length };
-    const body = this.makeBody(data, x, y, z, !!anchor);
+    const body = this.makeBody(data, x, y, z, !!anchor || model === "post");
     const shape = this.rapier.ColliderDesc;
+    let board: Member | undefined;
     if (model === "crate") {
       data.panels = sheetBuoyancy.map(({ mass }, i) => {
         const collider = this.attach(body, sheetCollider(this.rapier, i), mass);
         return { handle: collider.handle, damage: 0, hits: [] };
       });
+    } else if (model === "plank" || model === "rail" || model === "post") {
+      board = { sheet: wallSheets[model], pins: new Set() };
+      const collider = this.attach(
+        body,
+        shape
+          .cuboid(w / 2, h / 2, d / 2)
+          .setCollisionGroups(CRATE_COLLISION_GROUPS),
+        spec.mass,
+      );
+      data.panels = [{ handle: collider.handle, damage: 0, hits: [] }];
+      body.setAngularDamping(1.25);
     } else {
       const collider =
         spec.shape === "cylinder"
@@ -225,15 +240,25 @@ export class PropWorld {
       this.attach(body, collider, spec.mass);
     }
     const position = new Vector3(x, y, z);
+    const rotation = new Quaternion();
+    if (model === "drum") {
+      // Stagger the welds and stencils without changing the round collider.
+      rotation.setFromAxisAngle(
+        new Vector3(0, 1, 0),
+        Math.sin(data.physicsProp * 2.4) * 0.85,
+      );
+      body.setRotation(rotation, true);
+    }
     this.parts.push({
       data,
       body,
+      board,
       model,
       anchor,
       position,
-      rotation: new Quaternion(),
+      rotation,
       previous: position.clone(),
-      before: new Quaternion(),
+      before: rotation.clone(),
       wet: false,
       sleeping: false,
       broken: false,
@@ -344,8 +369,17 @@ export class PropWorld {
     const p = root.sheets?.find((s) => s.singleFace === face) ?? root;
     panel.hits.push({ id: shotId, point: localHit, damage });
     panel.damage += damage;
+    const cut =
+      p.board &&
+      cutPins(
+        this.world,
+        p.board,
+        localHit,
+        panel.damage >= sheetHealth,
+        live ? strength : 0,
+      );
     if (panel.damage < sheetHealth) {
-      if (live)
+      if (live && !cut)
         this.strike(
           p.data.physicsProp,
           localHit.clone().applyQuaternion(p.rotation).add(p.position),
@@ -360,7 +394,7 @@ export class PropWorld {
       ? this.wood.break(
           source,
           p.body,
-          crateFaces[face],
+          p.board?.sheet ?? crateFaces[face],
           collider.mass(),
           localHit,
           localDirection,
@@ -468,7 +502,7 @@ export class PropWorld {
   }
   canCarry(id: number) {
     const p = this.part(id);
-    return !!p && !p.broken && props[p.model].mass <= 15;
+    return !!p && !p.broken && !p.board?.pins.size && props[p.model].mass <= 15;
   }
   private connectedParts(p: Part) {
     const root = this.parts[this.sourceId(p.data.physicsProp)];

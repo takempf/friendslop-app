@@ -5,6 +5,8 @@ import {
   Color,
   CylinderGeometry,
   Float32BufferAttribute,
+  InstancedMesh,
+  MeshStandardMaterial,
   SphereGeometry,
   TorusGeometry,
 } from "three";
@@ -23,11 +25,42 @@ import {
 } from "./crate";
 import { plywood, puncture } from "./plywood";
 import { props, type Model } from "./PropWorld";
+import { wallSheets } from "./walls";
+import { drumGeometry } from "./drum";
 
 const black = 0x22303a,
   steel = 0x99acb4,
   amber = 0xffad32,
   white = 0xeae7d5;
+
+// One dark countersink, steel washer and hex head per live fixing.
+export function boltBatch(count: number) {
+  const pieces = [
+    [0.023, 0.001, 24, 0x3a2418],
+    [0.019, 0.003, 24, 0x697076],
+    [0.012, 0.008, 6, 0xb4b3a8],
+    [0.006, 0.0086, 12, 0x51565a],
+  ].map(([radius, length, sides, hex]) => {
+    const g = new CylinderGeometry(radius, radius, length, sides)
+      .rotateZ(-Math.PI / 2)
+      .translate(length / 2, 0, 0);
+    const colors = new Float32Array(g.attributes.position.count * 3);
+    const color = new Color(hex);
+    for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+    return g.setAttribute("color", new Float32BufferAttribute(colors, 3));
+  });
+  const bolts = new InstancedMesh(
+    mergeGeometries(pieces),
+    new MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.45,
+      metalness: 0.42,
+    }),
+    count,
+  );
+  bolts.name = "props:bolts";
+  return bolts;
+}
 export function propGeometry(
   model: Model,
   panels?: PanelState[],
@@ -51,6 +84,17 @@ export function propGeometry(
   const tube = (r: number, length: number) =>
     new CylinderGeometry(r, r, length, r < 0.02 ? 8 : r < 0.04 ? 14 : 24);
   switch (model) {
+    case "plank":
+    case "rail":
+    case "post": {
+      const face = wallSheets[model];
+      const board = plywood(face);
+      parts.push(mergeVertices(board.applyQuaternion(face.rotation)));
+      panels?.[0].hits.forEach(({ point, damage }, layer) =>
+        parts.push(puncture(face, point, damage, layer)),
+      );
+      break;
+    }
     case "crate":
       for (const [i, face] of crateFaces.entries()) {
         if (singleFace !== undefined && i !== singleFace) continue;
@@ -81,21 +125,7 @@ export function propGeometry(
       }
       break;
     case "drum":
-      add(tube(0.292, 0.88), 0x146471);
-      add(tube(0.295, 0.203), white);
-      for (const s of [-1, 1]) {
-        add(tube(0.302, 0.026), steel, 0, s * 0.442);
-        add(tube(0.281, 0.008), 0x395460, 0, s * 0.452);
-        add(tube(0.295, 0.022), amber, 0, s * 0.135);
-        add(
-          new TorusGeometry(0.291, 0.014, 6, 32).rotateX(Math.PI / 2),
-          0x397985,
-          0,
-          s * 0.205,
-        );
-        add(tube(0.035, 0.017), black, 0.162, s * 0.456);
-        add(tube(0.024, 0.019), steel, 0.162, s * 0.456);
-      }
+      drumGeometry(add);
       break;
     case "timber":
       add(box(w - 0.008, h, d - 0.008), 0xca8445);

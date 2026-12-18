@@ -9,7 +9,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import { LAB, LAB_SCOPE, POOL } from "@/constants/lab";
+import { LAB, LAB_SCOPE, PEGS, POOL } from "@/constants/lab";
 import { DEBRIS_COLLISION_GROUPS } from "@/constants/physics";
 import { rooms } from "@/level/layout";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
@@ -626,7 +626,7 @@ it("draws damage on the moving shell and restores the original surface on reset"
     uniforms: {},
     floor: null,
   } as unknown as RoomProbe);
-  const eye = new Vector3(-6, 1.15, -24.1);
+  const eye = new Vector3(-12, 1.15, -26.1);
   const id = lab.pick(eye, west)!.id;
   const name = "props:crate:" + id;
   const ray = new Raycaster(eye, west);
@@ -665,7 +665,7 @@ it("releases a peer's grip on a shattered lab crate and restores only lab crates
   const replica = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const remote = new SharedWorld(remoteDoc);
   const peer = new PropSession(new SummitProps(RAPIER, replica), remote, 2);
-  const eye = new Vector3(-6, 1.15, -24.1);
+  const eye = new Vector3(-12, 1.15, -26.1);
   const id = lab.pick(eye, west)!.id;
   const shoot = (
     index: number,
@@ -743,14 +743,17 @@ it("swings under gravity on a fixed radius and topples a freestanding wall", () 
   const radius = bob.position.distanceTo(pivot);
   const wall = lab.parts.filter((p) => p.model === "brick");
   step(120);
-  expect(wall.every((p) => Math.abs(p.position.x + 31.45) < 0.02)).toBe(true);
+  expect(
+    wall.every((p) => Math.abs(p.position.x - (LAB.pivot[0] - 1.45)) < 0.02),
+  ).toBe(true);
   lab.strike(id, bob.position, west, 6);
   for (let i = 0; i < 150; i++) {
     step(1);
     expect(bob.position.distanceTo(pivot)).toBeCloseTo(radius, 1);
   }
   expect(
-    wall.filter((p) => Math.abs(p.position.x + 31.45) > 0.25).length,
+    wall.filter((p) => Math.abs(p.position.x - (LAB.pivot[0] - 1.45)) > 0.25)
+      .length,
   ).toBeGreaterThan(5);
 });
 it("breaks a timber support, drops its load and lets the drums float", () => {
@@ -770,15 +773,15 @@ it("breaks a timber support, drops its load and lets the drums float", () => {
   expect(Math.abs(drum.position.y - POOL.water)).toBeLessThan(0.2);
 });
 it("pulls an unobstructed crate, launches it and imparts angular momentum on an edge hit", () => {
-  const eye = new Vector3(-6, 1.15, -24.1);
+  const eye = new Vector3(-12, 1.15, -26.1);
   const hit = lab.pick(eye, west)!;
   const crate = lab.parts[hit.id];
   expect(crate.model).toBe("crate");
   for (let i = 0; i < 120; i++) {
-    lab.pull(hit.id, new Vector3(-8, 2.1, -23));
+    lab.pull(hit.id, new Vector3(-14, 2.1, -25));
     step(1);
   }
-  expect(crate.position.x).toBeCloseTo(-8, 1);
+  expect(crate.position.x).toBeCloseTo(-14, 1);
   lab.launch(hit.id, west);
   expect(crate.body.linvel().x).toBeLessThan(-8);
   lab.strike(
@@ -808,8 +811,14 @@ it("comes to rest with a drum and a crate afloat", () => {
     expect(p.previous).toEqual(p.position);
     expect(p.before).toEqual(p.rotation);
   }
+  expect(lab.parts.filter((p) => p.wet).map((p) => p.model)).toEqual([
+    "crate",
+    "drum",
+  ]);
   expect(
-    lab.parts.slice(-2).every((p) => Math.abs(p.position.y - POOL.water) < 0.2),
+    lab.parts
+      .filter((p) => p.wet)
+      .every((p) => Math.abs(p.position.y - POOL.water) < 0.2),
   ).toBe(true);
   expect(
     lab.parts
@@ -857,7 +866,7 @@ it("aligns bullet marks to the surface and carries them with moving props until 
   }
   const pos = (m: Matrix4) => new Vector3().setFromMatrixPosition(m);
   const normal = (m: Matrix4) => new Vector3(0, 0, 1).transformDirection(m);
-  fire(1, new Vector3(-8, 3, -27), new Vector3(-0.25, 0.06, -1).normalize());
+  fire(1, new Vector3(-21, 3, -33), new Vector3(-0.25, 0.06, -1).normalize());
   fire(2, new Vector3(6, 2, -37), new Vector3(0, -1, 0));
   const wall = cue.mock.calls[0][0];
   shared.receive(IMPACT_SCOPE, wall);
@@ -977,7 +986,7 @@ it("uses the first actual projectile contact, shares the collapse and ignores de
     expect(world.impulseJoints.len()).toBe(joints);
     expect(lab.parts[timber].body.isFixed()).toBe(true);
     expect(peer.props.parts[timber].body.isFixed()).toBe(true);
-    range.explode(new Vector3(-26, 2.6, -22), 3, undefined);
+    range.explode(lab.parts[get("pendulum")].position.clone(), 3, undefined);
     expect(lab.parts[get("pendulum")].body.isDynamic()).toBe(true);
     expect(peer.props.parts[get("pendulum")].body.isDynamic()).toBe(true);
   } finally {
@@ -1009,7 +1018,7 @@ it("returns only loose lab weapons on a lab reset", () => {
 });
 
 it("carries the same crate through all three doors and re-grabs it on the court and range floors", () => {
-  const id = lab.pick(new Vector3(-6, 1.15, -24.1), west)!.id;
+  const id = lab.pick(new Vector3(-12, 1.15, -26.1), west)!.id;
   const crate = lab.parts[id];
   session = new PropSession(lab, null, 1);
   const state = session;
@@ -1105,4 +1114,230 @@ it("replicates a range pickup, drop and lob, preserving non-lab bodies across a 
     replica.free();
     doc.destroy();
   }
+});
+
+it.each([-1, 1])(
+  "swings a plank on the remaining pin after shooting the %i fixing, then releases it",
+  (sign) => {
+    const doc = new Y.Doc();
+    const shared = new SharedWorld(doc);
+    const range = new RangeSession();
+    range.attach(shared, 1, "Player");
+    session = new PropSession(lab, shared, 1);
+    const view = createDisplay(lab, {
+      uniforms: {},
+      floor: null,
+    } as unknown as RoomProbe);
+    onTestFinished(() => {
+      view.dispose();
+      range.attach(null, 1, "");
+      doc.destroy();
+    });
+    const bolts = view.group.getObjectByName("props:bolts") as InstancedMesh;
+    const p = lab.parts.filter((p) => p.model === "plank")[5];
+    const id = p.data.physicsProp;
+    const home = p.position.clone();
+    const cast = rangeCast(world, RAPIER);
+    const fire = (i: number, y: number) => {
+      const eye = new Vector3(1, y, 0)
+        .applyQuaternion(p.rotation)
+        .add(p.position);
+      const dir = west.clone().applyQuaternion(p.rotation);
+      range.update(i, eye, "falcon9");
+      range.launch(
+        "falcon9",
+        "pin" + i,
+        eye,
+        eye.clone().addScaledVector(dir, 0.2),
+        dir,
+        cast,
+      );
+      range.advanceBullets(i + 0.1, cast);
+      view.draw(lab, 1, -1);
+    };
+    step(240);
+    expect(p.position.distanceTo(home)).toBeLessThan(0.02);
+    expect(p.board!.pins.size).toBe(2);
+    view.draw(lab, 1, -1);
+    const count = bolts.count;
+    expect(count).toBe(52);
+    fire(1, sign * 0.84);
+    expect(p.board!.pins.size).toBe(1);
+    expect(bolts.count).toBe(count - 1);
+    expect(lab.canCarry(id)).toBe(false);
+    step(18);
+    const pin = new Vector3(-0.018, -sign * 0.84, 0);
+    const anchor = pin.clone().applyQuaternion(p.rotation).add(p.position);
+    const free = new Vector3(0, sign * 0.84, 0)
+      .applyQuaternion(p.rotation)
+      .add(p.position);
+    expect(anchor.distanceTo(pin.add(home))).toBeLessThan(0.035);
+    expect(Math.abs(free.x - home.x)).toBeGreaterThan(0.04);
+    fire(2, -sign * 0.84);
+    expect(p.board!.pins.size).toBe(0);
+    expect(bolts.count).toBe(count - 2);
+    expect(lab.canCarry(id)).toBe(true);
+    step(150);
+    expect(p.position.y).toBeLessThan(1);
+    session.resetLab();
+    session.before(home);
+    view.draw(lab, 1, -1);
+    expect(bolts.count).toBe(count);
+    expect(lab.canCarry(id)).toBe(false);
+  },
+);
+
+it("splinters individual boards, drops the rest when both rails fail and recreates the wall on reset", () => {
+  const planks = lab.parts.filter((p) => p.model === "plank").slice(0, 11);
+  const rails = lab.parts.filter((p) => p.model === "rail").slice(0, 2);
+  const initial = world.impulseJoints.len();
+  const shoot = (p: (typeof planks)[number], shot: string) =>
+    lab.damagePanel(
+      p.data.physicsProp,
+      0,
+      shot,
+      new Vector3(p.board!.sheet.depth / 2, 0, 0),
+      west,
+      2,
+      12,
+    );
+  const p = planks[5];
+  shoot(p, "dent");
+  expect(p.broken).toBe(false);
+  shoot(p, "tear");
+  expect(p.broken).toBe(true);
+  expect(p.body.numColliders()).toBe(0);
+  expect(looseBoards().length).toBeGreaterThan(2);
+  expect(world.impulseJoints.len()).toBe(initial - 2);
+  step(2);
+  const from = p.position.clone().add(new Vector3(0.8, 0, 0));
+  expect(rangeCast(world, RAPIER)(from, west, 1.1)).toBeUndefined();
+  const other = planks[2];
+  for (const [i, rail] of rails.entries()) {
+    shoot(rail, "r" + i);
+    shoot(rail, "s" + i);
+    expect(rail.broken).toBe(true);
+    expect(other.board!.pins.size).toBe(1 - i);
+  }
+  expect(world.impulseJoints.len()).toBe(initial - 26);
+  step(320);
+  expect(looseBoards()).toHaveLength(0);
+  expect(other.position.y).toBeLessThan(1);
+  lab.resetLab();
+  expect(world.impulseJoints.len()).toBe(initial);
+  expect(lab.parts[p.data.physicsProp].broken).toBe(false);
+});
+
+it("restores missing bolts for a late arrival and shares wall destruction and reset", () => {
+  const doc = new Y.Doc();
+  const shared = new SharedWorld(doc);
+  session = new PropSession(lab, shared, 1);
+  const id = get("plank");
+  const p = lab.parts[id];
+  const shoot = (shot: string, y: number) => {
+    const hit = new Vector3(0.018, y, 0)
+      .applyQuaternion(p.rotation)
+      .add(p.position);
+    shared.emit(IMPACT_SCOPE, {
+      id: shot,
+      weapon: "dragon",
+      labEpoch: shared.epoch(LAB_SCOPE),
+      owner: 1,
+      prop: id,
+      face: 0,
+      to: hit.toArray(),
+      from: hit
+        .clone()
+        .add(new Vector3(1, 0, 0))
+        .toArray(),
+    });
+  };
+  shoot("bolt", 0.84);
+  const replica = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  const peer = new PropSession(new SummitProps(RAPIER, replica), shared, 2);
+  try {
+    const other = peer.props.parts[id];
+    expect(other.board!.pins.size).toBe(1);
+    expect(other.data.panels![0].damage).toBe(2);
+    shoot("split", 0);
+    expect(p.broken).toBe(true);
+    expect(other.broken).toBe(true);
+    expect(other.board!.pins.size).toBe(0);
+    session.resetLab();
+    for (const state of [session, peer]) {
+      state.before(new Vector3());
+      const fresh = state.props.parts[id];
+      expect(fresh.broken).toBe(false);
+      expect(fresh.board!.pins.size).toBe(2);
+      expect(fresh.data.panels![0].damage).toBe(0);
+    }
+  } finally {
+    peer.dispose();
+    replica.free();
+    doc.destroy();
+  }
+});
+
+it("keeps the drum's rolled hoops and recessed lids inside its physics cylinder", () => {
+  const geometry = propGeometry("drum");
+  geometry.computeBoundingBox();
+  const size = geometry.boundingBox!.getSize(new Vector3());
+  expect(size.x).toBeCloseTo(0.61, 5);
+  expect(size.y).toBeCloseTo(0.91, 5);
+  expect(size.z).toBeCloseTo(0.61, 5);
+  const mesh = new InstancedMesh(geometry, undefined, 1);
+  const side = (y: number) =>
+    new Raycaster(new Vector3(1, y, 0), west).intersectObject(mesh)[0].point.x;
+  expect(side(0.18)).toBeGreaterThan(side(0) + 0.01);
+  const lid = new Raycaster(new Vector3(0.06, 1, 0), new Vector3(0, -1, 0));
+  expect(lid.intersectObject(mesh)[0].point.y).toBeCloseTo(0.43, 4);
+  mesh.dispose();
+  geometry.dispose();
+});
+
+it("releases the suspended dummy through successive peg rows without disturbing the pedestal dummy", () => {
+  const doc = new Y.Doc();
+  const shared = new SharedWorld(doc);
+  const range = new RangeSession();
+  range.attach(shared, 1, "Player");
+  session = new PropSession(lab, shared, 1);
+  onTestFinished(() => {
+    range.attach(null, 1, "");
+    doc.destroy();
+  });
+  const dummy = lab.parts.filter((p) => p.anchor === "drop");
+  const target = dummy.find((p) => p.model === "torso")!;
+  const start = target.position.clone();
+  const eye = new Vector3(-46, 1.75, LAB.z);
+  const direction = start.clone().sub(eye).normalize();
+  const cast = rangeCast(world, RAPIER);
+  range.update(1, eye, "dragon");
+  range.launch(
+    "dragon",
+    "release",
+    eye,
+    eye.clone().addScaledVector(direction, 0.2),
+    direction,
+    cast,
+  );
+  range.advanceBullets(1.1, cast);
+  expect(dummy.every((p) => p.body.isDynamic())).toBe(true);
+  const contacts = new Set<number>();
+  for (let i = 0; i < 360; i++) {
+    step(1);
+    for (const p of dummy)
+      world.contactPairsWith(p.body.collider(0), (c) => {
+        if (c.shapeType() === RAPIER.ShapeType.TriMesh)
+          contacts.add(Math.round((p.position.y - PEGS.bottom) / PEGS.rise));
+      });
+  }
+  expect(contacts.has(PEGS.rows - 1)).toBe(true);
+  expect(contacts.size).toBeGreaterThanOrEqual(3);
+  expect(target.position.y).toBeLessThan(PEGS.bottom);
+  expect(lab.parts[get("torso")].body.isFixed()).toBe(true);
+  session.resetLab();
+  session.before(eye);
+  const restored = lab.parts[target.data.physicsProp];
+  expect(restored.body.isFixed()).toBe(true);
+  expect(restored.position).toEqual(start);
 });

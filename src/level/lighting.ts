@@ -5,7 +5,7 @@ import {
   type MeshStandardMaterial,
   type Vector3,
 } from "three";
-import { LAB } from "@/constants/lab";
+import { LAB, labHalfWidth } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import { COURT, RACK_CENTERS } from "@/constants/basketball";
 import { gates, panelBanks, panelPitch } from "./fixtures";
@@ -53,8 +53,10 @@ export function shadeConcrete(
   const fluted = "flutes" in piece;
   const width = Math.max(w, d);
   const cast = !fluted && width >= 2.7 && h >= 2 && Math.min(w, d) < 1;
-  const pitch = width / Math.max(1, Math.round(width / 3));
-  const rise = h / Math.max(1, Math.round(h / 2.45));
+  // Smaller square forms and a darker pour behind the pale peg array.
+  const dropWall = room.zone === "lab" && cx === LAB.back && cast;
+  const pitch = dropWall ? 2 : width / Math.max(1, Math.round(width / 3));
+  const rise = dropWall ? h / 8 : h / Math.max(1, Math.round(h / 2.45));
   const { center, size } = room.floor;
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
@@ -94,6 +96,7 @@ export function shadeConcrete(
       );
       light *= 0.84 - 0.28 * falloff(inset, 1.8);
     }
+    if (dropWall) light *= 0.54;
     color.setXYZ(i, light, light, light);
   }
   geometry.setAttribute("form", form);
@@ -136,7 +139,7 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
       white = 0.12 + 0.11 * falloff(distance, 5) + wash * 0.74;
       if (zone === "lab") {
         const cove =
-          falloff(Math.abs(z - LAB.z) - LAB.halfWidth + 0.42, 2.4) *
+          falloff(Math.abs(z - LAB.z) - labHalfWidth(x) + 0.42, 2.4) *
           falloff(y - 6.12, 2.55);
         white += 1.5 * cove;
         warm += 0.32 * cove;

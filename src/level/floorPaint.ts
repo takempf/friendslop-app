@@ -6,7 +6,7 @@ import {
   THREE_POINT_ARC_RADIUS,
   THREE_POINT_CORNER,
 } from "@/constants/basketball";
-import { POOL } from "@/constants/lab";
+import { PEGS, POOL } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import { gates } from "./fixtures";
 import { signal } from "./markings";
@@ -172,7 +172,11 @@ const lab = /* glsl */ `
     float d=max(edge.x,edge.y);
     float opening=max(stripe(p.y+2.,2.1)*step(edge.y,0.),stripe(p.x,3.1)*step(edge.x,0.));
     float warning=(1.-opening)*max(stripe(d-.38,.045),stripe(d-.18,.22)*dashes(p.x+p.y,.16,.32));
-    return vec4(${rgb(signal.green)},warning);
+    vec2 drop = vec2(point.x - ${(PEGS.wall + PEGS.length + 0.6).toFixed(2)},
+                     abs(p.y) - ${((PEGS.columns / 2) * PEGS.pitch).toFixed(2)});
+    float limit = max(drop.x,drop.y);
+    float landing = max(stripe(limit, .05),stripe(limit+.21,.22)*dashes(point.x+point.y,.16,.32));
+    return vec4(${rgb(signal.green)},max(warning,landing));
   }
 `;
 export const floorPaint = {

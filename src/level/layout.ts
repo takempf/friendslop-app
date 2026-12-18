@@ -58,17 +58,23 @@ export class Room {
     restitution: number;
   }[] = [];
   readonly zone: Zone;
+  // Lighting probes use the overall bounds. Stepped rooms use the
+  // individual footprints for their actual floors and ceilings.
   readonly floor: Box;
+  readonly slabs: Box[];
   constructor(
     zone: Zone,
     finish: Finish,
     center: Point,
     size: Point,
     restitution: number,
+    slabs?: Box[],
   ) {
     this.zone = zone;
     this.floor = { center, size };
-    this.solid(finish, center, size, restitution);
+    this.slabs = slabs ?? [this.floor];
+    for (const slab of this.slabs)
+      this.solid(finish, slab.center, slab.size, restitution);
   }
 
   get ceiling() {
@@ -279,14 +285,14 @@ function atrium() {
     const span = 10 - gates.lab.width / 2;
     room.solid(
       "concrete",
-      [LAB.entrance, room.ceiling / 2, LAB.z + s * (10 - span / 2)],
-      [0.44, room.ceiling, span],
+      [LAB.entrance, LAB.ceiling / 2, LAB.z + s * (10 - span / 2)],
+      [0.44, LAB.ceiling, span],
     );
   }
   room.solid(
     "concrete",
-    [LAB.entrance, (room.ceiling + upper) / 2, LAB.z],
-    [0.44, room.ceiling - upper, gates.lab.width],
+    [LAB.entrance, (LAB.ceiling + upper) / 2, LAB.z],
+    [0.44, LAB.ceiling - upper, gates.lab.width],
   );
   entryFrame(room, "lab");
   return room;
@@ -306,13 +312,21 @@ function range() {
 }
 
 function lab() {
-  // One continuous subfloor below the tank. The raised deck surrounds it.
+  const y = POOL.bottom - 0.25;
+  const slab = (from: number, to: number, width: number): Box => ({
+    center: [(from + to) / 2, y, LAB.z],
+    size: [to - from, 0.5, width * 2],
+  });
   const room = new Room(
     "lab",
     "stone",
-    [(LAB.entrance + LAB.back) / 2, POOL.bottom - 0.25, LAB.z],
+    [(LAB.entrance + LAB.back) / 2, y, LAB.z],
     [LAB.entrance - LAB.back, 0.5, LAB.halfWidth * 2],
     0.2,
+    [
+      slab(LAB.back, LAB.hall, LAB.halfWidth),
+      slab(LAB.hall, LAB.entrance, LAB.entryHalfWidth),
+    ],
   );
   ceilingPanels(room);
   fitLab(room);

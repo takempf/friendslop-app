@@ -1,7 +1,7 @@
 import { Vector2, Vector3 } from "three";
 import { randomStream } from "@/level/geometry";
-import { type Sheet, crateHalf, thickness } from "./crate";
-import { plywood } from "./plywood";
+import type { Sheet } from "./crate";
+import { grainOffset, plywood } from "./plywood";
 
 function measure(points: Vector2[]) {
   const center = new Vector2();
@@ -45,7 +45,10 @@ function split(points: Vector2[], p: Vector2, slope: Vector2) {
 function tear(outline: Vector2[], strike: Vector2, random: () => number) {
   let cells = [measure(outline)];
   const hit = strike.clamp(outline[0], outline[2]);
-  const grain = new Vector2((random() - 0.5) * 0.45, 1);
+  // Long boards split lengthwise into slivers. Allow a wider spread on
+  // square sheets so the crack still travels across the face.
+  const spread = Math.min(1, (3 * outline[2].x) / outline[2].y);
+  const grain = new Vector2((random() - 0.5) * 0.45 * spread, 1);
   // Two intersecting tears locate the entrance wound. At an edge, aim
   // one tear into the sheet so a grazing round still opens the corner.
   const first = split(outline, hit, grain) ?? split(outline, hit, hit);
@@ -60,7 +63,7 @@ function tear(outline: Vector2[], strike: Vector2, random: () => number) {
     const pivot = center
       .clone()
       .lerp(points[Math.floor(random() * points.length)], 0.32 * random());
-    const direction = new Vector2((random() - 0.5) * 0.81, 1);
+    const direction = new Vector2((random() - 0.5) * 0.81 * spread, 1);
     const halves = split(points, pivot, direction);
     if (!halves) break;
     cells.splice(0, 1, ...halves);
@@ -68,10 +71,14 @@ function tear(outline: Vector2[], strike: Vector2, random: () => number) {
   return cells;
 }
 
-// Resolve a hit in box space so a moving or tilted case fractures on the
-// same face and along the same grain on all clients.
-export function fractureSheet(face: Sheet, hit: Vector3) {
+// Resolve a hit in body space so a moving board fractures on the same
+// face and along the same grain on all clients.
+export function fractureSheet(face: Sheet, hit: Vector3, memberId = 0) {
+  const surface = face.solid
+    ? { ...face, shift: grainOffset(memberId, new Vector2()).add(face.shift) }
+    : face;
   const seed =
+    Math.imul(memberId, 0x9e3779b1) ^
     Math.round(hit.x * 1000) ^
     Math.imul(Math.round(hit.y * 1000), 131) ^
     Math.imul(Math.round(hit.z * 1000), 8191);
@@ -82,7 +89,7 @@ export function fractureSheet(face: Sheet, hit: Vector3) {
   const local = hit.clone().applyQuaternion(face.rotation.clone().invert());
   const pieces = tear(face.outline, new Vector2(local.x, local.y), random).map(
     ({ points, center, area }) => {
-      const half = new Vector3(0, 0, thickness / 2);
+      const half = new Vector3(0, 0, face.depth / 2);
       const hull = [];
       // Convex load-bearing cores follow the tapered outlines. Leave a
       // narrow gap for the frayed veneer and to prevent initial overlap.
@@ -95,16 +102,14 @@ export function fractureSheet(face: Sheet, hit: Vector3) {
           hull.push(0.97 * x, 0.97 * y, side * half.z * 0.97);
       }
       return {
-        center: new Vector3(
-          center.x,
-          center.y,
-          crateHalf - half.z,
-        ).applyQuaternion(face.rotation),
+        center: new Vector3(center.x, center.y, face.offset).applyQuaternion(
+          face.rotation,
+        ),
         rotation: face.rotation,
         half,
-        volume: area * thickness,
+        volume: area * face.depth,
         hull: new Float32Array(hull),
-        geometry: plywood(face, points, center, fray),
+        geometry: plywood(surface, points, center, fray),
       };
     },
   );

@@ -98,15 +98,18 @@ export function entryFrame(room: Room, kind: keyof typeof gates) {
 export const panelBanks = {
   lab: {
     centers: [
-      [-8, -15.5],
-      [-8, -24.5],
-      [-20, -15.5],
-      [-20, -24.5],
-      [-32, -15.5],
-      [-32, -24.5],
+      [(LAB.entrance + LAB.hall) / 2, LAB.z],
+      ...Array.from(
+        { length: 8 },
+        (_, i) =>
+          [
+            LAB.hall - 6 - 12 * Math.floor(i / 2),
+            LAB.z + (i % 2 ? 9 : -9),
+          ] as const,
+      ),
     ],
     columns: 6,
-    rows: 4,
+    rows: 8,
     height: LAB.ceiling,
   },
   court: {
@@ -134,13 +137,13 @@ export const panelPitch = 1.5;
 export function ceilingPanels(room: Room) {
   if (room.zone === "range") return;
   const { centers, columns, rows, height } = panelBanks[room.zone];
-  const {
-    center: [x, , z],
-    size: [w, , d],
-  } = room.floor;
   // Overlap the court's beveled lintels so the sky can't leak through the joint.
   const overlap = room.zone === "court" ? 0.08 : 0;
-  room.solid("concrete", [x, height + 0.2, z], [w + 2 * overlap, 0.4, d]);
+  for (const {
+    center: [x, , z],
+    size: [w, , d],
+  } of room.slabs)
+    room.solid("concrete", [x, height + 0.2, z], [w + 2 * overlap, 0.4, d]);
   for (const [u, v] of centers)
     lightTray(
       room,

@@ -1,4 +1,6 @@
-import { LAB } from "@/constants/lab";
+import { Fragment } from "react";
+import { DROP_RESET, LAB, PEGS, POOL } from "@/constants/lab";
+import { PegShadows } from "./PegShadows";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { WorldSign } from "@/gameplay/WorldSign";
 import { WorldAction } from "@/gameplay/WorldAction";
@@ -33,26 +35,34 @@ export function PhysicsLab({
           />
         </group>
       ))}
-      <group position={LAB.reset} rotation-y={side}>
-        <WorldSign
-          lines={["RESET LAB"]}
-          width={0.95}
-          height={0.35}
-          accent={accent}
-        />
-      </group>
-      <WorldAction
-        id="lab:reset"
-        allowWhileHolding
-        position={LAB.reset}
-        onInteract={() => {
-          if (!active) return;
-          onReset();
-          if (LAB_GUNS.some((g) => g.id === heldEntityRef.current))
-            range.restock();
-        }}
-      />
-      <group position={[LAB.back + 0.4, 5.2, LAB.pivot[2]]} rotation-y={side}>
+      {[LAB.reset, DROP_RESET].map((position, i) => (
+        <Fragment key={i}>
+          <group position={position} rotation-y={side}>
+            <WorldSign
+              lines={["RESET LAB"]}
+              width={0.95}
+              height={0.35}
+              accent={accent}
+            />
+          </group>
+          <WorldAction
+            id={i === 0 ? "lab:reset" : "lab:reset-drop"}
+            allowWhileHolding
+            position={position}
+            onInteract={() => {
+              if (!active) return;
+              onReset();
+              if (LAB_GUNS.some((g) => g.id === heldEntityRef.current))
+                range.restock();
+            }}
+          />
+        </Fragment>
+      ))}
+      <PegShadows />
+      <group
+        position={[LAB.pivot[0] - 7.5, 4.28, LAB.pivot[2]]}
+        rotation-y={side}
+      >
         <WorldSign
           lines={["C   /   IMPACT", "RELEASE THE PENDULUM"]}
           width={5.3}
@@ -60,7 +70,10 @@ export function PhysicsLab({
           accent={accent}
         />
       </group>
-      <group position={[-11, 3.45, -10.82]} rotation-y={Math.PI}>
+      <group
+        position={[POOL.x + 8, 3.45, LAB.z + LAB.halfWidth - 0.24]}
+        rotation-y={Math.PI}
+      >
         <WorldSign
           lines={["A   /   LOAD", "BREAK THE UPRIGHTS"]}
           width={4.3}
@@ -68,7 +81,7 @@ export function PhysicsLab({
           accent={accent}
         />
       </group>
-      <group position={[-17, 2.4, -29.18]}>
+      <group position={[POOL.x + 2, 2.4, LAB.z - LAB.halfWidth + 0.24]}>
         <WorldSign
           lines={["B   /   FLOTATION", "TIMBER   /   STEEL   /   STONE"]}
           width={4.8}
@@ -76,11 +89,25 @@ export function PhysicsLab({
           accent={accent}
         />
       </group>
-      <group position={[-23, 3.45, -10.82]} rotation-y={Math.PI}>
+      <group
+        position={[LAB.dummy[0] - 1, 3.45, LAB.z + LAB.halfWidth - 0.24]}
+        rotation-y={Math.PI}
+      >
         <WorldSign
           lines={["D   /   ARTICULATION"]}
           width={4.2}
           height={0.66}
+          accent={accent}
+        />
+      </group>
+      <group
+        position={[PEGS.wall + 0.04, 3.4, DROP_RESET[2]]}
+        rotation-y={side}
+      >
+        <WorldSign
+          lines={["E   /   DROP TEST", "SHOOT THE SUSPENDED DUMMY"]}
+          width={5.3}
+          height={1.1}
           accent={accent}
         />
       </group>

@@ -76,9 +76,10 @@ export function WorldProps({
     }
     for (const [i, p] of state.props.parts.entries()) {
       register(i);
-      p.data.panels?.forEach((_, face) =>
-        register(state.props.sheetId(i, face)),
-      );
+      if (!p.board)
+        p.data.panels?.forEach((_, face) =>
+          register(state.props.sheetId(i, face)),
+        );
     }
     const unregister = targetingSystem.registerProvider({
       kind: "world-action",
