@@ -109,24 +109,26 @@ function snapshot(props: SummitProps) {
     const v = p.body.linvel(),
       a = p.body.angvel();
     const q = p.rotation;
-    rows.push(
-      [
-        p.data.physicsProp,
-        p.position.x,
-        p.position.y,
-        p.position.z,
-        q.x,
-        q.y,
-        q.z,
-        q.w,
-        v.x,
-        v.y,
-        v.z,
-        a.x,
-        a.y,
-        a.z,
-      ].map((x) => Math.round(x * 10000) / 10000),
-    );
+    const row = [
+      p.data.physicsProp,
+      p.position.x,
+      p.position.y,
+      p.position.z,
+      q.x,
+      q.y,
+      q.z,
+      q.w,
+      v.x,
+      v.y,
+      v.z,
+      a.x,
+      a.y,
+      a.z,
+    ].map((x) => Math.round(x * 10000) / 10000);
+    // Retain the existing pose format for intact bodies. A dislocated
+    // joint needs its new range even when resting near the original stop.
+    if (p.hinge?.dislocated) row.push(1);
+    rows.push(row);
   }
   return rows;
 }
@@ -141,7 +143,7 @@ function restore(
   for (const row of rows) {
     if (
       !Array.isArray(row) ||
-      row.length !== 14 ||
+      (row.length !== 14 && !(row.length === 15 && row[14] === 1)) ||
       !Number.isSafeInteger(row[0]) ||
       !row.every((v, i) => i === 0 || (Number.isFinite(v) && Math.abs(v) < 200))
     )
@@ -152,10 +154,11 @@ function restore(
       !p ||
       p.broken ||
       (!includeLab && props.sourceId(id) >= props.labStart) ||
-      id === held ||
       Math.abs(Math.hypot(qx, qy, qz, qw) - 1) > 0.01
     )
       continue;
+    if (p.hinge) p.hinge.dislocated = row[14] === 1;
+    if (id === held) continue;
     if (p.anchor && p.body.isFixed()) props.release(p.anchor);
     const position = new Vector3(x, y, z);
     const rotation = new Quaternion(qx, qy, qz, qw).normalize();

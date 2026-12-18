@@ -34,7 +34,14 @@ export const props = {
   torso: { size: [0.31, 0.55, 0.45], mass: 11, lift: 1.24 },
   hip: { size: [0.29, 0.21, 0.4], mass: 6, lift: 1.1 },
   arm: { size: [0.135, 0.37, 0.135], mass: 1.5, lift: 0.88, shape: "capsule" },
+  forearm: {
+    size: [0.128, 0.4, 0.128],
+    mass: 1.5,
+    lift: 0.88,
+    shape: "capsule",
+  },
   leg: { size: [0.185, 0.465, 0.185], mass: 3, lift: 0.94, shape: "capsule" },
+  shin: { size: [0.16, 0.465, 0.16], mass: 3, lift: 0.94, shape: "capsule" },
 } satisfies Record<string, Spec>;
 export type Model = keyof typeof props;
 
@@ -53,6 +60,10 @@ type Part = {
   data: PropData;
   body: Rapier.RigidBody;
   board?: Member;
+  hinge?: {
+    dislocated: boolean;
+    strike: (contact: Vector3, impulse: Vector3) => void;
+  };
   // An unbraced shell has one body per sheet. The highest surviving
   // face keeps the original prop ID and owns the other sheets.
   singleFace?: number;
@@ -125,6 +136,15 @@ function floatProp(p: Part, dt: number) {
 export class PropWorld {
   readonly parts: Part[] = [];
   readonly wood: WoodDebris;
+  readonly rigs = new Map<
+    Anchor,
+    {
+      parts: Part[];
+      mass: number;
+      step: (dt: number) => void;
+      impact: (part: Part, impulse: Vector3, contact: Vector3) => void;
+    }
+  >();
   readonly marks = new Map<
     string,
     { point: Vector3; normal: Vector3; prop?: number }
@@ -453,6 +473,7 @@ export class PropWorld {
         pinned && p.model === "timber" ? Math.max(21, strength) : strength,
       );
     p.body.applyImpulseAtPoint(impulse, contact, true);
+    if (p.anchor) this.rigs.get(p.anchor)?.impact(p, impulse, contact);
     if (pinned && p.model === "timber") {
       // Start the split at the joint, pushing the other half out of column.
       const other = this.parts.find(
@@ -505,6 +526,8 @@ export class PropWorld {
     return !!p && !p.broken && !p.board?.pins.size && props[p.model].mass <= 15;
   }
   private connectedParts(p: Part) {
+    const rig = p.anchor && this.rigs.get(p.anchor);
+    if (rig) return rig.parts;
     const root = this.parts[this.sourceId(p.data.physicsProp)];
     const sheets = root.sheets;
     if (
@@ -529,10 +552,12 @@ export class PropWorld {
       .multiplyScalar(rate * rate)
       .addScaledVector(p.body.linvel(), -2 * rate);
     impulse.y -= GRAVITY;
-    p.body.applyImpulse(
-      impulse.clampLength(0, 110).multiplyScalar(mass * PHYSICS_STEP),
-      true,
-    );
+    impulse.clampLength(0, 110).multiplyScalar(mass * PHYSICS_STEP);
+    // Support the whole chain at the grip. The spring still pulls on just
+    // the grabbed limb, so everything suspended from it can swing.
+    const rig = p.anchor && this.rigs.get(p.anchor);
+    if (rig) impulse.y -= GRAVITY * (rig.mass - mass) * PHYSICS_STEP;
+    p.body.applyImpulse(impulse, true);
     p.body.applyTorqueImpulse(
       velocity.copy(p.body.angvel()).multiplyScalar(-0.002 * mass),
       true,
@@ -598,6 +623,8 @@ export class PropWorld {
         this.onSplash?.(p.position, -p.body.linvel().y);
       p.wet = wet;
     }
+    // All parent and child rotations now represent the same solver tick.
+    if (changed) for (const rig of this.rigs.values()) rig.step(dt);
     return changed;
   }
 
@@ -612,7 +639,8 @@ export class PropWorld {
       )
         this.marks.delete(id);
     }
-    for (const { body, sheets } of this.parts.splice(start)) {
+    for (const { body, sheets, anchor } of this.parts.splice(start)) {
+      if (anchor) this.rigs.delete(anchor);
       this.world.removeRigidBody(body);
       if (sheets)
         for (const sheet of sheets) this.world.removeRigidBody(sheet.body);

@@ -26,6 +26,7 @@ import {
 import { plywood, puncture } from "./plywood";
 import { props, type Model } from "./PropWorld";
 import { wallSheets } from "./walls";
+import { limbs } from "./ragdoll";
 import { drumGeometry } from "./drum";
 
 const black = 0x22303a,
@@ -170,8 +171,12 @@ export function propGeometry(
       break;
     case "head":
       add(new SphereGeometry(0.155, 24, 16), white);
-      add(box(0.091, 0.086, 0.264, 0.04), black, 0.097, 0.012);
-      add(box(0.01, 0.014, 0.17, 0.005), amber, 0.141, 0.012);
+      add(box(0.079, 0.092, 0.25, 0.038), black, 0.128, 0.012);
+      add(box(0.01, 0.014, 0.161, 0.005), amber, 0.166, 0.012);
+      for (const s of [-1, 1]) {
+        add(tube(0.049, 0.023).rotateX(Math.PI / 2), black, 0, 0, s * 0.15);
+        add(tube(0.034, 0.01).rotateX(Math.PI / 2), steel, 0, 0, s * 0.16);
+      }
       break;
     case "torso":
     case "hip":
@@ -182,17 +187,45 @@ export function propGeometry(
           add(tube(0.081, 0.012).rotateZ(Math.PI / 2), black, s * 0.155, 0.06);
           add(tube(0.044, 0.015).rotateZ(Math.PI / 2), white, s * 0.156, 0.06);
         }
+        add(tube(0.062, 0.64).rotateX(Math.PI / 2), black, 0, 0.19);
         add(tube(0.095, 0.13), black, 0, 0.277);
         add(tube(0.125, 0.1), steel, 0, -0.259);
       }
       break;
     case "arm":
     case "leg":
-      add(new CapsuleGeometry(w * 0.46, h - w * 0.92, 5, 16), black);
-      add(tube(w * 0.495, h * 0.58), white);
-      add(tube(w * 0.505, h * 0.12), amber, 0, h * 0.17);
-      add(tube(w * 0.27, w * 1.1).rotateX(Math.PI / 2), steel, 0, h * 0.33);
+    case "forearm":
+    case "shin": {
+      const lower = model === "forearm" || model === "shin";
+      // The pins are centred on the Rapier anchors. The sleeves overlap
+      // the sockets through the whole bend, even in a tight tuck.
+      const pin = limbs[model].pivot - limbs[model].center;
+      const shell = h * (lower ? 0.49 : 0.61);
+      add(
+        new CapsuleGeometry(w * 0.4, h - w * (lower ? 0.85 : 0.66), 5, 16),
+        black,
+      );
+      add(new SphereGeometry(w * 0.51, 16, 10), black, 0, pin);
+      add(tube(w * 0.31, w * 1.08).rotateX(Math.PI / 2), steel, 0, pin);
+      add(tube(w * 0.17, w * 1.1).rotateX(Math.PI / 2), black, 0, pin);
+      add(
+        new CylinderGeometry(w * 0.505, w * 0.435, shell, 20),
+        white,
+        0,
+        lower ? 0.035 : 0,
+      );
+      add(tube(w * 0.51, 0.03), amber, 0, shell / 2 + (lower ? 0.023 : -0.012));
+      if (model === "forearm") {
+        add(tube(0.059, 0.036), steel, 0, -0.079);
+        add(box(0.137, 0.12, 0.115, 0.035), black, 0.009, -0.148);
+        add(box(0.092, 0.069, 0.118, 0.02), white, 0.004, -0.142);
+      } else if (model === "shin") {
+        add(box(0.249, 0.092, 0.156, 0.035), black, 0.052, -0.185);
+        add(box(0.241, 0.022, 0.153, 0.01), steel, 0.052, -0.23);
+        add(box(0.129, 0.041, 0.146, 0.019), white, 0.1, -0.152);
+      }
       break;
+    }
   }
   const geometry = mergeGeometries(parts);
   return model === "brick" ? projectUVs(geometry) : geometry;

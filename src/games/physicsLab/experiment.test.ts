@@ -805,6 +805,262 @@ it("lets a jointed dummy fold and cleans up the joint graph on reset", () => {
   lab = new SummitProps(RAPIER, world);
   expect(lab.parts[head].body.isFixed()).toBe(true);
 });
+it("relaxes unloaded joints into a bent pose without driving the body through space", () => {
+  world.gravity = new Vector3();
+  lab.release("dummy");
+  const parts = lab.parts.filter((p) => p.anchor === "dummy");
+  for (const p of parts)
+    p.body.setTranslation(p.position.clone().add(new Vector3(0, 3, 0)), true);
+  function center() {
+    const point = new Vector3();
+    let mass = 0;
+    for (const { body } of parts) {
+      point.addScaledVector(body.worldCom(), body.mass());
+      mass += body.mass();
+    }
+    return point.divideScalar(mass);
+  }
+  const start = center();
+  step(300);
+  expect(center().distanceTo(start)).toBeLessThan(0.01);
+  expect(parts.every((p) => p.body.isSleeping())).toBe(true);
+  function bend(upper: Model, lower: Model) {
+    const a = lab.parts[get(upper)].rotation;
+    const b = lab.parts[get(lower)].rotation;
+    const q = a.clone().invert().multiply(b);
+    return 2 * Math.atan2(q.z, q.w);
+  }
+  expect(bend("arm", "forearm")).toBeGreaterThan(0.4);
+  expect(bend("arm", "forearm")).toBeLessThan(1.1);
+  expect(bend("leg", "shin")).toBeLessThan(-0.35);
+  expect(bend("leg", "shin")).toBeGreaterThan(-1);
+
+  // A sharp twist wakes the body, but the head cannot spin freely.
+  const head = lab.parts[get("head")];
+  const torso = lab.parts[get("torso")];
+  head.body.applyTorqueImpulse(new Vector3(0, 1.5, 0), true);
+  const yaw = () => {
+    const q = torso.rotation.clone().invert().multiply(head.rotation);
+    return 2 * Math.asin(Math.abs(q.y));
+  };
+  // The spring brakes the twist before the 1.15 radian safety stop.
+  step(1);
+  const initial = yaw();
+  step(1);
+  let peak = yaw();
+  expect(peak).toBeGreaterThan(initial);
+  expect(peak - initial).toBeLessThan(initial * 0.5);
+  for (let i = 2; i < 90; i++) {
+    step(1);
+    peak = Math.max(peak, yaw());
+  }
+  expect(peak).toBeGreaterThan(0.5);
+  expect(peak).toBeLessThan(1.15);
+  expect(yaw()).toBeLessThan(0.15);
+});
+
+it.each([1, -1])(
+  "sweeps arms away from a blast on side %i while planted legs lag behind",
+  (side) => {
+    const parts = lab.parts.filter((p) => p.anchor === "dummy");
+    const chest = lab.parts[get("torso")];
+    const hip = lab.parts[get("hip")];
+    lab.blast(chest.position.clone().add(new Vector3(side, -1, 0)));
+    step(6);
+    for (const arm of parts.filter((p) => p.model === "forearm"))
+      expect((arm.position.x - chest.position.x) * side).toBeLessThan(-0.12);
+    const legs = parts.filter((p) => p.model === "shin");
+    for (const leg of legs)
+      expect((leg.position.x - hip.position.x) * side).toBeGreaterThan(0.04);
+    expect(Math.abs(legs[0].position.x - legs[1].position.x)).toBeGreaterThan(
+      0.005,
+    );
+  },
+);
+
+it("resists a torso hit more with planted boots and preserves total impulse", () => {
+  function kick(anchor: "dummy" | "drop") {
+    const parts = lab.parts.filter((p) => p.anchor === anchor);
+    const chest = parts.find((p) => p.model === "torso")!;
+    lab.strike(chest.data.physicsProp, chest.position, west, 12.1);
+    const momentum = new Vector3();
+    for (const { body } of parts)
+      momentum.addScaledVector(body.linvel(), body.mass());
+    expect(momentum.distanceTo(west.clone().multiplyScalar(12.1))).toBeLessThan(
+      0.001,
+    );
+    return parts.find((p) => p.model === "shin")!.body.linvel().x;
+  }
+  expect(kick("dummy")).toBeGreaterThan(4 * kick("drop"));
+});
+
+it("spreads on a blast, shields the head on descent and settles after landing", () => {
+  const parts = lab.parts.filter((p) => p.anchor === "dummy");
+  const chest = lab.parts[get("torso")];
+  const head = lab.parts[get("head")];
+  const arms = parts.filter((p) => p.model === "forearm");
+  lab.blast(chest.position.clone().add(new Vector3(1, -1, 0.2)));
+  step(14);
+  expect(chest.body.linvel().y).toBeGreaterThan(0);
+  expect(arms[0].position.distanceTo(arms[1].position)).toBeGreaterThan(1);
+  step(52);
+  expect(chest.body.linvel().y).toBeLessThan(-3);
+  for (const arm of arms)
+    expect(arm.position.distanceTo(head.position)).toBeLessThan(0.55);
+  step(360);
+  expect(chest.position.y).toBeLessThan(0.55);
+  expect(parts.every((p) => p.body.isSleeping())).toBe(true);
+});
+
+it("reaches to catch a face-down fall as the floor approaches, guarding with the other arm", () => {
+  lab.release("dummy");
+  const chest = lab.parts[get("torso")];
+  const head = lab.parts[get("head")];
+  const parts = lab.parts.filter((p) => p.anchor === "dummy");
+  const prone = new Quaternion().setFromAxisAngle(
+    new Vector3(0, 0, 1),
+    -Math.PI / 2,
+  );
+  for (const p of parts) {
+    const offset = p.position
+      .clone()
+      .sub(chest.position)
+      .applyQuaternion(prone);
+    p.body.setTranslation(offset.add(new Vector3(-39, 4, -15)), true);
+    p.body.setRotation(prone, true);
+  }
+  const arms = parts.filter((p) => p.model === "forearm");
+  function reach(arm: typeof chest) {
+    const hand = new Vector3(0, -0.15, 0)
+      .applyQuaternion(arm.rotation)
+      .add(arm.position);
+    return chest.position.y - hand.y;
+  }
+  step(32);
+  expect(Math.max(...arms.map(reach))).toBeLessThan(0.55);
+  step(18);
+  const [guard, lead] = arms.sort((a, b) => reach(a) - reach(b));
+  expect(reach(lead)).toBeGreaterThan(0.62);
+  expect(guard.position.distanceTo(head.position)).toBeLessThan(0.5);
+  step(90);
+  expect(parts.some((p) => p.hinge?.dislocated)).toBe(false);
+});
+
+it.each([
+  ["arm", "forearm", -1],
+  ["leg", "shin", 1],
+] as const)(
+  "only a hard reverse hit dislocates the %s hinge",
+  (upper, lower, direction) => {
+    const limb = lab.parts[get(lower)];
+    const parent = lab.parts[get(upper)];
+    const hit = new Vector3(direction, 0, 0);
+    const end = limb.position.clone().add(new Vector3(0, -0.15, 0));
+    lab.strike(limb.data.physicsProp, end, hit, 2);
+    step(6);
+    expect(limb.hinge?.dislocated).toBe(false);
+
+    lab.resetLab();
+    step(2);
+    const id = get(lower);
+    const struck = lab.parts[id];
+    lab.strike(id, end, hit, 12.1);
+    step(24);
+    const bend = () => {
+      const q = lab.parts[parent.data.physicsProp].rotation
+        .clone()
+        .invert()
+        .multiply(struck.rotation);
+      return direction * Math.sign(q.w) * 2 * Math.asin(q.z);
+    };
+    expect(bend()).toBeGreaterThan(0.35);
+    expect(lab.parts.filter((p) => p.hinge?.dislocated)).toEqual([struck]);
+    step(120);
+    expect(bend()).toBeGreaterThan(0);
+    lab.resetLab();
+    expect(lab.parts[id].hinge?.dislocated).toBe(false);
+  },
+);
+
+it("lets a fast swing overload an elbow without a direct hit or a net kick", () => {
+  world.gravity = new Vector3();
+  lab.release("dummy");
+  const parts = lab.parts.filter((p) => p.anchor === "dummy");
+  for (const p of parts)
+    p.body.setTranslation(p.position.clone().add(new Vector3(0, 4, 0)), true);
+  step(260);
+  const upper = lab.parts[get("arm")];
+  const lower = lab.parts[get("forearm")];
+  const axis = new Vector3(0, 0, -1).applyQuaternion(upper.rotation);
+  lower.body.applyTorqueImpulse(axis.multiplyScalar(2.5), true);
+  step(12);
+  expect(lower.hinge?.dislocated).toBe(true);
+  const momentum = new Vector3();
+  for (const { body } of parts)
+    momentum.addScaledVector(body.linvel(), body.mass());
+  expect(momentum.length()).toBeLessThan(0.01);
+});
+
+it("restores a dislocated elbow for a late joiner without replaying the snap", () => {
+  const doc = new Y.Doc();
+  const shared = new SharedWorld(doc);
+  session = new PropSession(lab, shared, 1);
+  const id = get("forearm");
+  const arm = lab.parts[id];
+  lab.strike(
+    id,
+    arm.position.clone().add(new Vector3(0, -0.14, 0)),
+    west,
+    12.1,
+  );
+  for (let i = 0; i < 90; i++) {
+    session.before(arm.position);
+    world.step();
+    session.after(PHYSICS_STEP, true);
+  }
+  const replica = new RAPIER.World(world.gravity);
+  const peer = new PropSession(new SummitProps(RAPIER, replica), shared, 2);
+  try {
+    const copy = peer.props.parts[id];
+    expect(copy.hinge?.dislocated).toBe(true);
+    expect(
+      new Vector3().copy(copy.body.angvel()).distanceTo(arm.body.angvel()),
+    ).toBeLessThan(0.001);
+    replica.step();
+    peer.after(PHYSICS_STEP, false);
+    expect(copy.position.distanceTo(arm.position)).toBeLessThan(0.15);
+  } finally {
+    peer.dispose();
+    replica.free();
+    doc.destroy();
+  }
+});
+
+it("can lift and throw the connected dummy by one forearm, then reset it", () => {
+  const id = get("forearm");
+  const grip = lab.parts[id];
+  const target = grip.position.clone().add(new Vector3(0.5, 2, 0));
+  for (let i = 0; i < 180; i++) {
+    lab.pull(id, target);
+    step(1);
+  }
+  expect(grip.position.distanceTo(target)).toBeLessThan(0.35);
+  expect(lab.parts[get("torso")].position.y).toBeGreaterThan(2.5);
+  lab.launch(id, west, 1);
+  for (const p of lab.parts.filter((p) => p.anchor === "dummy")) {
+    expect(p.body.linvel().x).toBeLessThan(-5);
+    expect(p.body.linvel().x).toBeGreaterThan(-9);
+  }
+  lab.resetLab();
+  step(3);
+  expect(lab.parts[id].body.isFixed()).toBe(true);
+  lab.strike(id, lab.parts[id].position, west, 11);
+  step(6);
+  const [struck, other] = lab.parts.filter(
+    (p) => p.anchor === "dummy" && p.model === "forearm",
+  );
+  expect(struck.position.x).toBeLessThan(other.position.x - 0.15);
+});
 it("comes to rest with a drum and a crate afloat", () => {
   step(400);
   for (const p of lab.parts) {
