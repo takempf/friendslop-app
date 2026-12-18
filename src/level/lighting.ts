@@ -5,7 +5,7 @@ import {
   type MeshStandardMaterial,
   type Vector3,
 } from "three";
-import { LAB, labHalfWidth } from "@/constants/lab";
+import { LAB } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import { COURT, RACK_CENTERS } from "@/constants/basketball";
 import { gates, panelBanks, panelPitch } from "./fixtures";
@@ -86,7 +86,7 @@ export function shadeConcrete(
         const offset = along + width / 2;
         const nearest = Math.abs(offset - bay * Math.round(offset / bay));
         light -= 0.31 * falloff(gap(nearest, pier), 1.2);
-        light *= 0.88 + 0.12 * falloff(y - 5, 3.5);
+        if (room.zone === "range") light *= 0.88 + 0.12 * falloff(y - 5, 3.5);
       }
     }
     if (normal.getY(i) < -0.98 && y > room.ceiling - 0.5) {
@@ -137,13 +137,6 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
       const wash =
         falloff(distance, 3.2) * falloff(y - panelBanks[zone].height, 5);
       white = 0.12 + 0.11 * falloff(distance, 5) + wash * 0.74;
-      if (zone === "lab") {
-        const cove =
-          falloff(Math.abs(z - LAB.z) - labHalfWidth(x) + 0.42, 2.4) *
-          falloff(y - 6.12, 2.55);
-        white += 1.5 * cove;
-        warm += 0.32 * cove;
-      }
       // Cool skylight falls off across the reveals. The glazing runs
       // along Z in the atrium and along X in the gym.
       const windowDistance =

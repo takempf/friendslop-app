@@ -1,10 +1,24 @@
 import { PerspectiveCamera } from "three";
 import { expect, it, vi } from "vitest";
+import { Doc } from "yjs";
+import { SharedWorld } from "@/sync/SharedWorld";
+import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { SHOT_SCOPE } from "@/games/firingRange/RangeSession";
+import {
+  advanceWeapon,
+  reloadWeapon,
+  freshWeapon,
+  WEAPONS,
+} from "@/games/firingRange/weapons";
+import { Replay } from "./replay";
 import { playback } from "./playback";
 import { runUncapped } from "./uncapped";
 import type { RootState } from "@react-three/fiber";
 import { summarize, type Sample } from "./report";
-import { budgetMs, route, scenes } from "./route";
+import { budgetMs, route, scenes, warmupFrames } from "./route";
+
+const warmup = scenes.length * warmupFrames;
+const measured = Array.from(route()).filter((frame) => !frame.warmup);
 
 const sample = (frameMs: number): Sample => ({
   shot: "court",
@@ -40,15 +54,16 @@ it("rejects empty routes and invalid intervals", () => {
 
 it("counts GPU completion, warmup exclusion and different view costs in uncapped FPS", async () => {
   let time = 0;
+  let spike = false;
   const clock = { elapsedTime: 9 };
   const advance = vi.fn((seconds: number) => {
     expect(seconds).toBeCloseTo(clock.elapsedTime + 1 / 120);
     clock.elapsedTime = seconds;
-    time += 2;
+    time += spike ? 12 : 2;
   });
   const readPixels = vi.fn(() => {
     // The second measured view stalls on the GPU.
-    time += readPixels.mock.calls.length === 6 ? 24 : 4;
+    time += readPixels.mock.calls.length === scenes.length + 2 ? 24 : 4;
   });
   const state = {
     camera: new PerspectiveCamera(),
@@ -67,19 +82,35 @@ it("counts GPU completion, warmup exclusion and different view costs in uncapped
   } as unknown as RootState;
   const now = vi.spyOn(performance, "now").mockImplementation(() => time);
   try {
-    const { total, segments } = await runUncapped(state, vi.fn(), {
-      frames: 2,
-    });
-    expect(advance).toHaveBeenCalledTimes(104);
-    expect(readPixels).toHaveBeenCalledTimes(8);
-    expect(segments.map((s) => s.elapsedMs)).toEqual([8, 28, 8, 8]);
-    expect(segments[1].headroomPercent).toBeCloseTo(-68);
-    expect(total.frames).toBe(8);
-    expect(total.elapsedMs).toBe(52);
-    expect(total.fps).toBeCloseTo(8000 / 52);
-    expect(total.meanMs).toBe(6.5);
-    expect(total.headroomMs).toBeCloseTo(budgetMs - 6.5);
+    const { total, segments } = await runUncapped(
+      state,
+      (_, frame) => {
+        spike = frame.shot === "timber" && frame.progress === 0;
+      },
+      {
+        frames: 2,
+      },
+    );
+    expect(advance).toHaveBeenCalledTimes(measured.length + warmup);
+    expect(readPixels).toHaveBeenCalledTimes(scenes.length * 2);
+    const elapsed = measured.length * 2 + scenes.length * 4 + 20 + 10;
+    expect(segments.map((s) => s.elapsedMs)).toEqual(
+      scenes.map(
+        (shot, i) =>
+          measured.filter((f) => f.shot === shot).length * 2 +
+          (i === 1 ? 24 : 4) +
+          (shot === "timber" ? 10 : 0),
+      ),
+    );
+    expect(total.frames).toBe(measured.length);
+    expect(total.elapsedMs).toBe(elapsed);
+    expect(total.fps).toBeCloseTo((1000 * measured.length) / elapsed);
+    expect(total.meanMs).toBeCloseTo(elapsed / measured.length);
+    expect(total.headroomMs).toBeCloseTo(budgetMs - total.meanMs);
     expect(total.submitMs.p95).toBe(2);
+    expect(total.submitMs.max).toBe(12);
+    expect(total.submitOverBudget).toBe(1);
+    expect(segments.find((s) => s.shot === "timber")?.submitOverBudget).toBe(1);
   } finally {
     now.mockRestore();
   }
@@ -96,19 +127,118 @@ it("warms all views, associates each refresh with the previous draw and closes t
   });
   const state = { camera, gl: { info: { render, reset } }, advance };
   const step = playback(state, vi.fn(), { frames: 1 });
-  const warmup = scenes.length * 24;
+
   for (let i = 0; i < warmup; ++i) expect(step(i * 100)).toBeUndefined();
   let now = warmup * 100;
-  for (const interval of [8, 10, 12, 17]) {
+  const intervals = measured.map((f, i) => (f.last ? 17 : 8 + (i % 3)));
+  for (const interval of intervals) {
     expect(step(now)).toBeUndefined();
     now += interval;
   }
   const result = step(now)!;
-  expect(result.samples.map((s) => s.shot)).toEqual(scenes);
-  expect(result.samples.map((s) => s.frameMs)).toEqual([8, 10, 12, 17]);
-  expect(result.samples.map((s) => s.draws)).toEqual([97, 98, 99, 100]);
-  expect(result.segments[3].longFrames).toBe(1);
-  expect(result.total.frames).toBe(4);
-  expect(reset).toHaveBeenCalledTimes(100);
-  expect(advance).toHaveBeenLastCalledWith(100 / 120, false);
+  expect(result.samples.map((s) => s.shot)).toEqual(
+    measured.map((f) => f.shot),
+  );
+  expect(result.samples.map((s) => s.frameMs)).toEqual(intervals);
+  expect(result.samples.map((s) => s.draws)).toEqual(
+    measured.map((_, i) => warmup + i + 1),
+  );
+  expect(result.segments.every((s) => s.longFrames === 1)).toBe(true);
+  expect(result.total.frames).toBe(measured.length);
+  expect(reset).toHaveBeenCalledTimes(warmup + measured.length);
+  expect(advance).toHaveBeenLastCalledWith(measured.at(-1)!.seconds, false);
+});
+
+it("delivers each action once on the 60 Hz game clock and never during warmup", () => {
+  const replay = new Replay();
+  const camera = new PerspectiveCamera();
+  const pick = vi.fn(() => ({ id: 4 }));
+  replay.props.current = { pick, part: vi.fn() } as unknown as NonNullable<
+    typeof replay.props.current
+  >;
+  const shots: Record<string, number> = {};
+  const throws: number[] = [];
+  let charged = 0;
+  let nextTick = 1 / 60;
+  for (const frame of route(1)) {
+    replay.prepare(camera, frame);
+    if (frame.seconds < nextTick) continue;
+    nextTick += 1 / 60;
+    const command = replay.command(camera, -1);
+    for (const edge of command.transitions) {
+      expect(frame.warmup).toBe(false);
+      if (edge.action === "chargeThrow") {
+        if (edge.down) charged = command.tick;
+        else throws.push(command.tick - charged);
+      }
+      if (edge.action === "fire" && edge.down)
+        shots[frame.shot] = (shots[frame.shot] ?? 0) + 1;
+    }
+  }
+  expect(measured).toHaveLength(6840);
+  expect(pick).toHaveBeenCalledOnce();
+  expect(throws).toEqual([50, 50]);
+  expect(shots).toEqual({
+    range: 18,
+    load: 4,
+    flotation: 1,
+    timber: 2,
+    impact: 1,
+    articulation: 1,
+    pachinko: 7,
+  });
+  // Inputs alone cannot certify a pass without simulation evidence.
+  expect(() => replay.verify()).toThrow(/missed.*made.*targets.*barrels/);
+});
+
+it("fires two complete automatic magazines and reloads for the pendulum", () => {
+  const replay = new Replay();
+  const camera = new PerspectiveCamera();
+  const doc = new Doc();
+  const world = new SharedWorld(doc);
+  const stop = replay.watchShots(world, 1);
+  const state = freshWeapon("dragon");
+  const reloads: number[] = [];
+  const bursts: number[][] = [];
+  let nextTick = PHYSICS_STEP;
+  for (const frame of route()) {
+    // Station changes can land between physics ticks.
+    replay.prepare(camera, frame);
+    if (frame.seconds < nextTick) continue;
+    nextTick += PHYSICS_STEP;
+    if (frame.warmup || !["load", "timber", "impact"].includes(frame.shot))
+      continue;
+    const command = replay.command(camera, -1);
+    const pressed = command.transitions.some(
+      (edge) => edge.action === "fire" && edge.down,
+    );
+    if (command.transitions.some((edge) => edge.action === "reload")) {
+      reloads.push(state.ammo);
+      reloadWeapon(state, "dragon", frame.seconds);
+    }
+    if (frame.shot === "timber" && pressed) bursts.push([]);
+    if (
+      advanceWeapon(
+        state,
+        "dragon",
+        frame.seconds,
+        pressed || command.frame.buttons.fire,
+        pressed,
+      )
+    ) {
+      world.emit(SHOT_SCOPE, { owner: 1, weapon: "dragon" });
+      if (frame.shot === "timber") bursts.at(-1)!.push(command.tick);
+    }
+  }
+  stop();
+  doc.destroy();
+  expect(reloads).toEqual([26, 0, 0]);
+  expect(bursts).toHaveLength(2);
+  for (const ticks of bursts) {
+    expect(ticks).toHaveLength(WEAPONS.dragon.magazine);
+    expect(ticks.every((tick, i) => tick === ticks[0] + i * 6)).toBe(true);
+  }
+  expect(replay.results).toMatchObject({ boxRounds: 30, plankRounds: 30 });
+  expect(state.ammo).toBe(29);
+  expect(() => replay.verify()).toThrow(/broken panels.*broken planks/);
 });

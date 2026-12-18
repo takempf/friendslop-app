@@ -25,6 +25,9 @@ import { Guns } from "./Guns";
 import { RangeEffects } from "./RangeEffects";
 import {
   accuracy,
+  BULLSEYE_DAMAGE,
+  BULLSEYE_POINTS,
+  TARGET_HP,
   RANGE_SCOPE,
   TIERS,
   type Trial,
@@ -49,9 +52,8 @@ function Console({ active }: { active: boolean }) {
   const lines = [
     "SUMMIT   /   RANGE TRIALS",
     "PICK UP A WEAPON AND SELECT A TIER",
-    "PRACTICE   /   ONE HIT TO BREAK",
-    "TRIAL   /   FOUR HITS PER TARGET",
-    "OUTER 1   /   BLUE 2   /   WHITE 5   /   BULL 10",
+    `${TARGET_HP} HP PER TARGET   /   BULLSEYE ${BULLSEYE_DAMAGE}× DAMAGE`,
+    `OUTER 1   /   BLUE 2   /   WHITE 5   /   BULL ${BULLSEYE_POINTS}`,
     ...rows.map(
       (t) =>
         `${t.name.slice(0, 10)} ${WEAPONS[t.weapon].name} ${t.score} ${Math.round(accuracy(t))}% ${t.status.toUpperCase()}`,
@@ -125,7 +127,7 @@ export function FiringRange({ active }: { active: boolean }) {
       isActive: (ctx) =>
         ctx.heldEquipmentKind === "gun" && inRange(ctx.cameraPosition),
       collect(_ctx, out) {
-        const now = Date.now() / 1000;
+        const now = range.now();
         for (const i of TARGETS.keys()) {
           const target = range.target(i, now);
           if (target.visible && Math.cos(target.angle) > 0.2)
@@ -151,7 +153,7 @@ export function FiringRange({ active }: { active: boolean }) {
     if (hud.current.style.display !== display)
       hud.current.style.display = display;
     if (!visible) return;
-    const now = Date.now() / 1000;
+    const now = range.now();
     const hit = document.getElementById("range-hit");
     if (hit) {
       const opacity = now < range.lastHitUntil ? "1" : "0";

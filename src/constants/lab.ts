@@ -9,7 +9,7 @@ export const LAB = {
   back: -62,
   z: -20,
   halfWidth: 18,
-  ceiling: 15,
+  ceiling: 24,
   rackX: -5.5,
   rackZ: -16.8,
   reset: [-4.92, 1.32, -23.2] as [number, number, number],
@@ -24,13 +24,23 @@ export const POOL = {
   bottom: -1.25,
   water: -0.26,
 };
+// The upper four metres house the suspended dummies, ramp and brackets.
+// Keep two metres clear at both ends, including the steel mounting plates.
+const dropBayHeight = 4;
+const clearance = 2;
+const plateHeight = 0.4;
+const plateOffset = 0.025;
+const rows = 11;
 export const PEGS = {
   wall: LAB.back + 0.24,
   length: 2.8,
   pitch: 2.4,
-  rise: 1.48,
-  bottom: 1.05,
-  rows: 8,
+  plateHeight,
+  plateOffset,
+  rise:
+    (LAB.ceiling - dropBayHeight - 2 * clearance - plateHeight) / (rows - 1),
+  bottom: clearance + plateHeight / 2 - plateOffset,
+  rows,
   columns: 9,
 };
 export const pegCenters = Array.from({ length: PEGS.rows }, (_, row) => {
@@ -46,13 +56,33 @@ export const DROP_RESET: [number, number, number] = [
   LAB.reset[1],
   LAB.z + 13.8,
 ];
-// The highest row has a centre peg. Land the dummy slightly off centre.
-export const DROP: [number, number, number] = [
-  PEGS.wall + PEGS.length * 0.52,
-  LAB.ceiling - 3.15,
-  LAB.z + 0.19,
-];
-export function labHalfWidth(x: number) {
+// One independent release over each free top peg. Stagger the first
+// contacts on the crowns, keeping the outermost drop angled inward.
+export const DROP_SLOTS = [0.19, -0.16, 0.18, -0.14, 0.2].map(
+  (offset, index) =>
+    ({
+      anchor: index === 0 ? "drop" : `drop-${index}`,
+      position: [
+        PEGS.wall + PEGS.length * 0.52,
+        LAB.ceiling - 3.15,
+        LAB.z - index * PEGS.pitch + offset,
+      ],
+    }) as const,
+);
+export type RagdollAnchor = "dummy" | (typeof DROP_SLOTS)[number]["anchor"];
+
+// The lip is the downhill edge of the rolling surface. Positive distances
+// run up the ramp along the peg wall, away from the suspended dummies.
+export const BARREL_RAMP = {
+  lip: LAB.z + 2.95,
+  height: LAB.ceiling - 3.2,
+  angle: (8 * Math.PI) / 180,
+  sections: 5,
+  pitch: 1.22,
+  depth: 2.24,
+  barrels: 9,
+};
+function labHalfWidth(x: number) {
   return x < LAB.hall ? LAB.halfWidth : LAB.entryHalfWidth;
 }
 export function inLab(p: { x: number; z: number }) {

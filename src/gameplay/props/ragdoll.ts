@@ -1,6 +1,7 @@
 import type Rapier from "@dimforge/rapier3d-compat";
 import { MathUtils, Quaternion, Vector3 } from "three";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
+import type { RagdollAnchor } from "@/constants/lab";
 import { FallPose } from "./fallPose";
 import type { Model, PropWorld } from "./PropWorld";
 
@@ -32,8 +33,8 @@ export const limbs = {
  * or when the player is holding one limb. All angles are parent-local. */
 export function buildRagdoll(
   state: PropWorld,
-  [x, base, z]: [number, number, number],
-  anchor: "dummy" | "drop",
+  [x, base, z]: readonly [number, number, number],
+  anchor: RagdollAnchor,
 ) {
   const { rapier, world } = state;
   const relative = new Quaternion(),

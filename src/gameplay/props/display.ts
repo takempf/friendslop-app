@@ -96,6 +96,7 @@ function waterSurface(probe: RoomProbe) {
 // preserving all GPU resources, including the room's reflection atlas.
 export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
   const group = new Group();
+  propsWorld.wood.prewarm(group);
   const water = waterSurface(probe);
   const batches = new Map<
     Model,

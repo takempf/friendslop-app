@@ -1,11 +1,20 @@
-import { inRange, RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
+import {
+  BULLSEYE_RADIUS_RATIO,
+  inRange,
+  RANGE,
+  TARGET_RADIUS,
+  TARGETS,
+} from "@/constants/range";
 import { Vector3 } from "three";
 import type { Contact } from "@/level/plates";
 import type { SessionRecord } from "@/sync/ISharedWorld";
 import type { WeaponId } from "./weapons";
 
 export const RANGE_SCOPE = "firing-range:v2";
-export const HITS_TO_BREAK = 4;
+export const TARGET_HP = 4;
+export const BULLSEYE_DAMAGE = 2;
+// Keep a perfect target worth 40 points so the existing tiers stay attainable.
+export const BULLSEYE_POINTS = 10 * BULLSEYE_DAMAGE;
 export type Tier = "bronze" | "silver" | "gold";
 export const TIERS: Record<
   Tier,
@@ -42,6 +51,12 @@ function onTarget(p: Contact) {
     Math.hypot(p.x, p.y) <= TARGET_RADIUS + 0.001
   );
 }
+export function validHoles(holes: Contact[] | undefined) {
+  return (
+    holes === undefined ||
+    (Array.isArray(holes) && holes.length < TARGET_HP && holes.every(onTarget))
+  );
+}
 export function isTrial(t: Trial) {
   return (
     !!t &&
@@ -59,9 +74,7 @@ export function isTrial(t: Trial) {
     ) &&
     Array.isArray(t.damage) &&
     t.damage.length === TARGETS.length &&
-    t.damage.every(
-      (n) => Number.isInteger(n) && n >= 0 && n <= HITS_TO_BREAK,
-    ) &&
+    t.damage.every((n) => Number.isInteger(n) && n >= 0 && n <= TARGET_HP) &&
     (t.impacts === undefined ||
       (Array.isArray(t.impacts) &&
         t.impacts.length === TARGETS.length &&
@@ -72,10 +85,7 @@ export function isTrial(t: Trial) {
               Number.isFinite(p.elapsed) &&
               p.elapsed >= 0 &&
               p.elapsed <= t.end - t.start + 0.001 &&
-              (p.holes === undefined ||
-                (Array.isArray(p.holes) &&
-                  p.holes.length < HITS_TO_BREAK &&
-                  p.holes.every(onTarget)))),
+              validHoles(p.holes)),
         ))) &&
     Array.isArray(t.pendingMines) &&
     t.pendingMines.every((id) => typeof id === "string")
@@ -151,6 +161,7 @@ export interface RangeTarget {
   angle: number;
   visible: boolean;
   damage: number;
+  holes?: Contact[];
 }
 export function targetAt(
   index: number,
@@ -178,21 +189,34 @@ export function targetAt(
     ),
     angle,
     damage,
+    holes: trial?.impacts?.[index]?.holes,
     visible:
       !trial ||
       (trial.status === "active" &&
         now >= trial.start &&
         now < trial.end &&
-        damage < HITS_TO_BREAK),
+        damage < TARGET_HP),
   };
 }
 export interface TargetHit {
   index: number;
   points: number;
+  damage: number;
   distance: number;
   point: Vector3;
   contact: Contact;
   bullet?: boolean;
+}
+export function damageAfterHit(previous: number, hit: TargetHit) {
+  return Math.min(TARGET_HP, previous + hit.damage);
+}
+export function holesAfterHit(
+  previous: Contact[] | undefined,
+  hit: TargetHit,
+  damage: number,
+) {
+  if (damage >= TARGET_HP) return;
+  return hit.bullet ? [...(previous ?? []), hit.contact] : previous;
 }
 /** Intersect the actual rotating target plane, not a generous invisible hit sphere. */
 export function hitTarget(
@@ -213,9 +237,17 @@ export function hitTarget(
   const horizontal = offset.dot(new Vector3(normal.z, 0, -normal.x));
   const radius = Math.hypot(horizontal, offset.y) / TARGET_RADIUS;
   if (radius > 1) return null;
+  const bullseye = radius <= BULLSEYE_RADIUS_RATIO;
   return {
     index: target.index,
-    points: radius <= 0.2 ? 10 : radius <= 0.5 ? 5 : radius <= 0.8 ? 2 : 1,
+    points: bullseye
+      ? BULLSEYE_POINTS
+      : radius <= 0.5
+        ? 5
+        : radius <= 0.8
+          ? 2
+          : 1,
+    damage: bullseye ? BULLSEYE_DAMAGE : 1,
     distance,
     point,
     contact: { x: horizontal, y: offset.y },
@@ -244,24 +276,23 @@ export function recordShot(
     if (
       !TARGETS[hit.index] ||
       credited.has(hit.index) ||
-      next.damage[hit.index] >= HITS_TO_BREAK
+      next.damage[hit.index] >= TARGET_HP
     )
       continue;
     if (!credited.size) next.hits++;
     credited.add(hit.index);
     if (!next.impacts || next.impacts === trial.impacts)
       next.impacts = trial.impacts?.slice() ?? TARGETS.map(() => null);
-    const previous = next.impacts[hit.index]?.holes ?? [];
-    const holes = hit.bullet ? [...previous, hit.contact] : previous;
+    const damage = damageAfterHit(next.damage[hit.index], hit);
+    next.damage[hit.index] = damage;
+    const holes = holesAfterHit(next.impacts[hit.index]?.holes, hit, damage);
     next.impacts[hit.index] = {
       ...hit.contact,
       elapsed: now - trial.start,
-      ...(holes.length &&
-        next.damage[hit.index] + 1 < HITS_TO_BREAK && { holes }),
+      ...(holes && { holes }),
     };
     next.score += hit.points;
-    next.damage[hit.index]++;
-    if (next.damage[hit.index] === HITS_TO_BREAK) next.destroyed++;
+    if (damage === TARGET_HP) next.destroyed++;
   }
   // Leave time for the last burst of chips before restoring the practice bank.
   if (next.destroyed === TARGETS.length)

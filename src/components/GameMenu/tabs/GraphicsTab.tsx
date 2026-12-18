@@ -60,8 +60,9 @@ function BenchmarkControl() {
         </Button>
       </div>
       <span className={styles.hint}>
-        Measures uncapped FPS and frame delivery in a new tab. Keep it visible
-        at a fixed size.
+        Replays basketball, target practice and the physics lab twice to measure
+        frame delivery and uncapped FPS. Keep the new tab visible at a fixed
+        size.
       </span>
       {last && (
         <output className={styles.paramRow} aria-label="Last benchmark">

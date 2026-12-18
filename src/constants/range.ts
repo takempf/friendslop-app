@@ -20,6 +20,8 @@ export function trialButton(index: number): [number, number, number] {
 
 export const LANES = [-1, 0, 1].map((side) => RANGE.x + side * RANGE.laneWidth);
 export const TARGET_RADIUS = 0.68;
+// Fraction of the face radius, shared by the paint and impact test.
+export const BULLSEYE_RADIUS_RATIO = 0.2;
 export const TARGETS = [8, 14, 20, 30, 40, 50].map((distance, index) => {
   const lane = index % LANES.length;
   const near = index < LANES.length;

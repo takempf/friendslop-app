@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { report } from "./report";
 
-const key = "friendslop.benchmark.v1";
+const key = "friendslop.benchmark.v2";
 
 // Only the summary crosses tabs. Keep the individual frames in the JSON export.
 export function saveLastRun(

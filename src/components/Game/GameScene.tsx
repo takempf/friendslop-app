@@ -10,7 +10,8 @@ import { CRTRenderer } from "@/components/3d/CRTRenderer/CRTRenderer";
 import { PartlyCloudySky } from "@/components/3d/PartlyCloudySky/PartlyCloudySky";
 import { TargetingManager } from "@/targeting/TargetingManager";
 import { GRAVITY } from "@/constants/physics";
-import { type ReactNode, useState, useEffect } from "react";
+import { type ReactNode, type RefObject, useState, useEffect } from "react";
+import type { SummitProps } from "@/level/props";
 import { makePalette } from "@/level/materials";
 import { PHYSICS_PRIORITY, PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { EquipmentProvider } from "@/gameplay/EquipmentContext";
@@ -23,33 +24,42 @@ export function GameScene({
   outputHeight,
   generation = 0,
   children,
-  benchmarkTime,
+  benchmark,
 }: {
   active: boolean;
   sceneHeight: number;
   outputHeight: number;
   generation?: number;
   children?: ReactNode;
-  benchmarkTime?: () => number;
+  benchmark?: {
+    skyTime: () => number;
+    now: () => number;
+    player: ReactNode;
+    props: RefObject<SummitProps | null>;
+  };
 }) {
   const [palette] = useState(makePalette);
   useEffect(() => () => palette.dispose(), [palette]);
   return (
     <>
-      <PartlyCloudySky time={benchmarkTime} key={`sky-${generation}`} />
+      <PartlyCloudySky time={benchmark?.skyTime} key={`sky-${generation}`} />
       <EquipmentProvider>
         {children}
 
-        <FiringRangeProvider>
+        <FiringRangeProvider now={benchmark?.now}>
           <Physics
             gravity={[0, GRAVITY, 0]}
             timeStep={PHYSICS_STEP}
             updatePriority={PHYSICS_PRIORITY}
           >
             <TargetingManager />
-            <HilltopFacility liveScores={!benchmarkTime} palette={palette} />
-            <WorldProps active={active} probe={palette.probes.lab} />
-            <FirstPersonPlayer active={active} />
+            <HilltopFacility liveScores={!benchmark} palette={palette} />
+            <WorldProps
+              active={active}
+              probe={palette.probes.lab}
+              propsRef={benchmark?.props}
+            />
+            {benchmark?.player ?? <FirstPersonPlayer active={active} />}
             <FiringRange active={active} />
             <RemotePlayers probes={palette.probes} />
             <EquipmentSync />

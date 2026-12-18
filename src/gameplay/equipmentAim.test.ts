@@ -83,7 +83,10 @@ describe("equipment aim used by the firing ray", () => {
         { ...config, autoAimMouse: true },
         new Vector3(),
       );
-      expect(hitTarget(camera.position, direction, target)?.points).toBe(10);
+      expect(hitTarget(camera.position, direction, target)).toMatchObject({
+        damage: 2,
+        points: 20,
+      });
     },
   );
   it.each([

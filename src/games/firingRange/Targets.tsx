@@ -1,14 +1,66 @@
 import { useFrame } from "@react-three/fiber";
-import { useLayoutEffect, useRef, useState } from "react";
-import { Color, InstancedMesh, Matrix4, Object3D, Vector3 } from "three";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { InstancedMesh, Matrix4, Object3D, Vector3 } from "three";
 import { audioManager } from "@/audio/AudioManager";
-import { RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
+import { inRange, RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
 import { useCeramic } from "@/level/debris";
 import { targetInk } from "@/level/markings";
 import { useRangeSession } from "./FiringRangeProvider";
 import { clamp, suspension, trolley } from "./models";
-import { HITS_TO_BREAK, type RangeTarget } from "./trials";
+import { TARGET_HP, type RangeTarget } from "./trials";
 import { holeBatch, holePose } from "./bulletHoles";
+import { useRangeCast } from "./useRangeRules";
+
+// Project the same poses we draw, after the player's final camera update.
+// Even stationary faces move on screen when the player turns or zooms.
+function useTargetHealth(targets: RefObject<RangeTarget[]>) {
+  const layer = useRef<HTMLElement | null>(null);
+  const projection = useRef<Vector3>(null);
+  const cast = useRangeCast();
+  useLayoutEffect(() => {
+    const hud = document.getElementById("range-health");
+    layer.current = hud;
+    return () => {
+      if (hud) hud.hidden = true;
+    };
+  }, []);
+  useFrame(({ camera, size }) => {
+    const hud = layer.current;
+    if (!hud) return;
+    const hidden = !inRange(camera.position);
+    if (hud.hidden !== hidden) hud.hidden = hidden;
+    if (hidden) return;
+    camera.updateMatrixWorld();
+    const point = (projection.current ??= new Vector3());
+    for (const target of targets.current) {
+      const bar = hud.children[target.index] as HTMLElement;
+      const hp = TARGET_HP - target.damage;
+      if (bar.getAttribute("aria-valuenow") !== String(hp)) {
+        bar.setAttribute("aria-valuenow", String(hp));
+        const fill = bar.firstElementChild as HTMLElement;
+        fill.style.transform = `scaleX(${hp / TARGET_HP})`;
+      }
+      point.copy(target.point);
+      point.y += 0.93; // Just above the suspension clamp.
+      point.project(camera);
+      const x = (point.x + 1) * size.width * 0.5;
+      const y = (1 - point.y) * size.height * 0.5;
+      let hideBar =
+        !target.visible ||
+        Math.abs(point.z) > 1 ||
+        Math.abs(point.x) > 1 ||
+        Math.abs(point.y) > 1;
+      if (!hideBar) {
+        point.subVectors(target.point, camera.position);
+        const distance = point.length();
+        hideBar =
+          cast(camera.position, point.normalize(), distance) !== undefined;
+      }
+      if (bar.hidden !== hideBar) bar.hidden = hideBar;
+      if (!hideBar) bar.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    }
+  });
+}
 
 function geometry() {
   return {
@@ -21,7 +73,7 @@ function geometry() {
 export function Targets() {
   const [parts] = useState(geometry);
   const [holeMesh] = useState(() =>
-    holeBatch(TARGETS.length * (HITS_TO_BREAK - 1)),
+    holeBatch(TARGETS.length * (TARGET_HP - 1)),
   );
   const [marks] = useState(() => new WeakMap<object, Matrix4>());
   const [matrix] = useState(() => new Matrix4());
@@ -31,22 +83,21 @@ export function Targets() {
   const rod = useRef<InstancedMesh>(null);
   const head = useRef<InstancedMesh>(null);
   const face = useRef<InstancedMesh>(null);
-  const meter = useRef<InstancedMesh>(null);
   const holeRef = useRef<InstancedMesh>(null);
   const previous = useRef<RangeTarget[]>([]);
   const transform = useRef<Object3D>(null);
-  const tint = useRef<Color>(null);
+  useTargetHealth(previous);
 
   useFrame(() => {
     const targets = previous.current;
-    const now = Date.now() / 1000;
+    const now = range.now();
     let changed = false;
     for (const index of TARGETS.keys()) {
       const target = range.target(index, now);
       const last = targets[index];
       if (last?.visible && target.damage > last.damage) {
         const impact = range.impact(index, now);
-        const broken = target.damage >= HITS_TO_BREAK;
+        const broken = target.damage >= TARGET_HP;
         ceramic.strike(impact, broken);
         if (broken) audioManager.playCeramicSound(impact.point.toArray());
       }
@@ -54,6 +105,7 @@ export function Targets() {
         !last ||
         last.visible !== target.visible ||
         last.damage !== target.damage ||
+        last.holes !== target.holes ||
         last.angle !== target.angle ||
         !last.point.equals(target.point)
       ) {
@@ -66,18 +118,16 @@ export function Targets() {
     // buffers and bounding spheres alone until something changes.
     if (!changed) return;
     const pose = (transform.current ??= new Object3D());
-    const color = (tint.current ??= new Color());
     const carriers = carrier.current!,
       rods = rod.current!,
       heads = head.current!,
       faces = face.current!,
-      holes = holeRef.current!,
-      meters = meter.current!;
+      holes = holeRef.current!;
     faces.count = 0;
     holes.count = 0;
     const top = RANGE.railHeight - 0.16;
     for (const target of targets) {
-      const { index, point, angle, visible, damage } = target;
+      const { index, point, angle, visible } = target;
       const bottom = point.y + 0.91;
       pose.rotation.y = 0;
       pose.scale.set(1, 1, 1);
@@ -96,7 +146,7 @@ export function Targets() {
       heads.setMatrixAt(index, pose.matrix);
       if (visible) {
         faces.setMatrixAt(faces.count++, pose.matrix);
-        for (const hit of range.winner?.impacts?.[index]?.holes ?? []) {
+        for (const hit of target.holes ?? []) {
           let local = marks.get(hit);
           if (!local) {
             local = holePose(
@@ -111,26 +161,10 @@ export function Targets() {
           );
         }
       }
-
-      const remaining = visible ? 1 - damage / HITS_TO_BREAK : 1;
-      pose.scale.x = remaining;
-      pose.position
-        .set(0.305 * (remaining - 1), 0.856, 0.094)
-        .applyQuaternion(pose.quaternion)
-        .add(point);
-      pose.updateMatrix();
-      meters.setMatrixAt(index, pose.matrix);
-      meters.setColorAt(
-        index,
-        color.setHex(
-          damage >= HITS_TO_BREAK ? 0xff4320 : !visible ? 0xffb134 : 0x72ffdf,
-        ),
-      );
     }
-    meters.instanceColor!.needsUpdate = true;
     holes.visible = holes.count > 0;
     if (holes.visible) holes.instanceMatrix.needsUpdate = true;
-    for (const batch of [carriers, rods, heads, faces, meters]) {
+    for (const batch of [carriers, rods, heads, faces]) {
       batch.instanceMatrix.needsUpdate = true;
       batch.computeBoundingSphere();
     }
@@ -161,14 +195,6 @@ export function Targets() {
         args={[parts.clamp, undefined, TARGETS.length]}
       >
         <meshStandardMaterial vertexColors roughness={0.32} metalness={0.36} />
-      </instancedMesh>
-      <instancedMesh
-        name="range:meters"
-        ref={meter}
-        args={[undefined, undefined, TARGETS.length]}
-      >
-        <boxGeometry args={[0.61, 0.055, 0.012]} />
-        <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
       <instancedMesh
         name="range:targets"

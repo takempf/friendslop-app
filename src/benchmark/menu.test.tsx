@@ -5,6 +5,8 @@ import { PerspectiveCamera } from "three";
 import { expect, it, vi } from "vitest";
 import { GraphicsTab } from "@/components/GameMenu/tabs/GraphicsTab";
 import Benchmark from "./Benchmark";
+import { Replay } from "./replay";
+import { route, scenes, warmupFrames } from "./route";
 
 let time = 0;
 const readPixels = vi.fn(() => {
@@ -22,7 +24,7 @@ const endQuery = vi.fn();
 vi.mock("@/components/Game/GameCanvas", () => ({
   GameCanvas: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/components/Game/GameScene", () => ({ GameScene: () => null }));
+vi.mock("./BenchmarkScene", () => ({ BenchmarkScene: () => null }));
 vi.mock("@/games/firingRange/RangeHUD", () => ({ RangeHUD: () => null }));
 vi.mock("@/components/HUD/Reticle/Reticle", () => ({ Reticle: () => null }));
 vi.mock("@react-three/fiber", () => ({
@@ -79,7 +81,11 @@ it("links to the display benchmark and updates Graphics only after a complete ru
       };
     },
   );
-  const runTasks = async (limit = 2000) => {
+  const rendered = Array.from(route()).length;
+  const warmup = warmupFrames * scenes.length;
+  const frames = rendered - warmup;
+  const queries = Math.ceil(frames / 8);
+  const runTasks = async (limit = rendered) => {
     await act(async () => {
       for (let i = 0; i < limit && tasks.length; i++) {
         tasks.shift()!();
@@ -102,24 +108,92 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     expect(link.search).toBe("?benchmark=menu");
     expect(summary()).toBeUndefined();
 
+    const verify = vi.spyOn(Replay.prototype, "verify").mockReturnValue({
+      missed: true,
+      made: true,
+      targets: 6,
+      load: true,
+      flotation: true,
+      boxRounds: 30,
+      plankRounds: 30,
+      crates: 6,
+      panels: 15,
+      planks: 11,
+      supports: 4,
+      peakFragments: 135,
+      impact: true,
+      articulation: true,
+      dummies: 5,
+      barrels: 9,
+    });
     history.replaceState(null, "", link.href);
     vi.spyOn(performance, "now").mockImplementation(() => time);
     await act(async () => benchmark.render(<Benchmark />));
-    // Fake 16 ms display intervals through the warmup and all four views.
-    await act(async () => vi.advanceTimersByTimeAsync(1056 * 16));
+    // Fake 16 ms display intervals through the warmup and all gameplay.
+    await act(async () => vi.advanceTimersByTimeAsync(rendered * 16));
     expect(readPixels).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(16));
     expect(page.textContent).toContain("Uncapped · warmup");
+    expect(
+      page.querySelector('[aria-label="Performance by scene"]'),
+    ).toBeNull();
     expect(summary()).toBeUndefined();
     await runTasks();
-    // No further animation callbacks. Count 960 submissions, the 959
-    // intervening tasks, and one 12 ms GPU wait per measured view.
-    expect(readPixels).toHaveBeenCalledTimes(8);
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(verify.mock.instances[0]).not.toBe(verify.mock.instances[1]);
+    expect(page.textContent).toContain("6 range targets");
+    expect(page.textContent).toContain(
+      "30 rounds into 6 crates, 30 into the wall",
+    );
+    expect(page.textContent?.match(/135 moving fragments/g)).toHaveLength(2);
+    expect(page.textContent).toContain("5 dummies, 9 barrels");
+    // Count 2 ms per submission, intervening 1 ms tasks, and a GPU drain per scene.
+    const elapsed = frames * 3 - 1 + 12 * scenes.length;
+    const fps = ((frames * 1000) / elapsed).toFixed(1);
+    const comparison = page.querySelector(
+      '[aria-label="Performance by scene"]',
+    )!;
+    expect(comparison.querySelectorAll("tbody tr")).toHaveLength(scenes.length);
+    expect(comparison.querySelector("td")?.textContent).toBe("16.00");
+    expect(comparison.querySelectorAll(".behind")).toHaveLength(scenes.length);
+    expect(comparison.querySelectorAll(".ahead")).toHaveLength(scenes.length);
+    expect(page.textContent).toContain(
+      "10 of 10 scenes averaged at least 120 FPS uncapped",
+    );
+    expect(page.textContent).toContain(
+      "2.00 ms or less for 95% of uncapped frames",
+    );
+    const plot = page.querySelector('[role="img"]')!;
+    expect(plot.getAttribute("aria-label")).toContain(
+      "Peak 16.00 ms in Atrium",
+    );
+    expect(plot.querySelectorAll("svg")).toHaveLength(scenes.length);
+    const select = async (name: string, value: string) => {
+      const control = page.querySelector<HTMLSelectElement>(
+        `select[aria-label="${name}"]`,
+      )!;
+      await act(async () => {
+        control.value = value;
+        control.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    };
+    await select("Zoom to scene", String(scenes.indexOf("timber")));
+    expect(plot.querySelectorAll("svg")).toHaveLength(1);
+    expect(plot.getAttribute("aria-label")).toContain(
+      "Peak 16.00 ms in Wood destruction",
+    );
+    await select("Timing metric", "submit");
+    expect(plot.getAttribute("aria-label")).toContain(
+      "CPU submit time in milliseconds by scene. Peak 2.00 ms in Wood destruction",
+    );
+    expect(readPixels).toHaveBeenCalledTimes(2 * scenes.length);
     expect(deleteSync.mock.calls.length).toBe(fenceSync.mock.calls.length);
     expect(close).toHaveBeenCalledTimes(2);
     const table = page.querySelector('[aria-label="Uncapped rendering"]');
-    expect(table?.textContent).toContain("328.0");
-    expect(table?.textContent).toContain("2.927 s");
+    expect(table?.textContent).toContain("Pachinko");
+    expect(table?.textContent).toContain("Target practice");
+    expect(table?.textContent).toContain(fps);
+    expect(table?.textContent).toContain(`${(elapsed / 1000).toFixed(3)} s`);
     expect(page.textContent).toContain("Separate GPU timing is unavailable");
     expect(page.textContent).toContain("Save JSON");
     expect(page.textContent).toContain("Close this tab");
@@ -127,42 +201,59 @@ it("links to the display benchmark and updates Graphics only after a complete ru
       window.dispatchEvent(new Event("storage"));
     });
     expect(summary()).toContain("62.5 FPS");
-    expect(summary()).toContain("Uncapped · 328.0 FPS · 3.05 ms average");
+    expect(summary()).toContain(
+      `Uncapped · ${fps} FPS · ${(elapsed / frames).toFixed(2)} ms average`,
+    );
     expect(summary()).toContain("p99 16.00 ms");
-    expect(summary()).toContain("960 of 960 frames over 12.5 ms");
+    expect(summary()).toContain(`${frames} of ${frames} frames over 12.5 ms`);
     const previousRun = summary();
 
     extension.mockReturnValue({ TIME_ELAPSED_EXT: 2, GPU_DISJOINT_EXT: 3 });
     getParameter.mockReturnValue(false);
     getQueryParameter.mockImplementation((_, key) => (key === 1 ? true : 3e6));
     await act(async () => benchmark.render(<Benchmark key="retry" />));
-    await act(async () => vi.advanceTimersByTimeAsync(18000));
-    await runTasks(99);
-    expect(page.textContent).toContain("Uncapped · atrium");
+    await act(async () => vi.advanceTimersByTimeAsync((rendered + 1) * 16));
+    await runTasks(warmup + 3);
+    expect(page.textContent).toContain("Uncapped · Atrium");
     await act(async () => {
       window.dispatchEvent(new Event("resize"));
       window.dispatchEvent(new Event("storage"));
     });
     await runTasks();
     expect(page.querySelector('[role="alert"]')).toBeTruthy();
+    expect(
+      page.querySelector('[aria-label="Performance by scene"]'),
+    ).toBeNull();
     expect(summary()).toBe(previousRun);
     expect(deleteSync.mock.calls.length).toBe(fenceSync.mock.calls.length);
     expect(close).toHaveBeenCalledTimes(4);
-    expect(deleteQuery).toHaveBeenCalledTimes(120);
+    expect(deleteQuery).toHaveBeenCalledTimes(queries);
 
     // Skip unavailable GPU timers and keep the throughput clock independent.
     getQueryParameter.mockReturnValueOnce(false);
     beginQuery.mockClear();
     endQuery.mockClear();
     await act(async () => benchmark.render(<Benchmark key="with-timer" />));
-    await act(async () => vi.advanceTimersByTimeAsync(20000));
+    await act(async () => vi.advanceTimersByTimeAsync((rendered + 1) * 16));
     await runTasks();
-    expect(beginQuery).toHaveBeenCalledTimes(120);
-    expect(endQuery).toHaveBeenCalledTimes(120);
-    expect(deleteQuery).toHaveBeenCalledTimes(240);
+    expect(beginQuery).toHaveBeenCalledTimes(queries);
+    expect(endQuery).toHaveBeenCalledTimes(queries);
+    expect(deleteQuery).toHaveBeenCalledTimes(queries * 2);
     expect(page.textContent).toContain("GPU p95");
     expect(page.textContent).toContain("3.00 ms");
-    expect(page.textContent).toContain("328.0");
+    expect(page.textContent).toContain(fps);
+
+    // Never replace the last verified result with a run that skipped work.
+    verify.mockImplementationOnce(() => {
+      throw Error("Incomplete gameplay in benchmark. Check made.");
+    });
+    await act(async () => benchmark.render(<Benchmark key="incomplete" />));
+    await act(async () => vi.advanceTimersByTimeAsync((rendered + 1) * 16));
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(
+      "Check made",
+    );
+    expect(page.textContent).not.toContain("Save JSON");
+    expect(tasks).toHaveLength(0);
   } finally {
     await act(async () => {
       benchmark.unmount();

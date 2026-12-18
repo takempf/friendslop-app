@@ -15,11 +15,13 @@ const origin = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 2),
 describe("range targets and scoring", () => {
   it("scores actual bullseye/ring impacts, misses, walls, and backfaces", () => {
     const target = targetAt(0, undefined, 0);
-    expect(hitTarget(origin, direction, target)?.points).toBe(10);
+    expect(hitTarget(origin, direction, target)).toMatchObject({
+      points: 20,
+      damage: 2,
+    });
     expect(
-      hitTarget(origin.clone().add(new Vector3(0, 0.25, 0)), direction, target)
-        ?.points,
-    ).toBe(5);
+      hitTarget(origin.clone().add(new Vector3(0, 0.25, 0)), direction, target),
+    ).toMatchObject({ points: 5, damage: 1 });
     expect(
       hitTarget(origin.clone().add(new Vector3(0, 2, 0)), direction, target),
     ).toBeNull();
@@ -43,6 +45,8 @@ describe("range targets and scoring", () => {
         );
         const hit = (r: number) =>
           hitTarget(origin.clone().addScaledVector(edge, r), direction, target);
+        expect(hit(TARGET_RADIUS * 0.2 - 0.001)?.damage).toBe(2);
+        expect(hit(TARGET_RADIUS * 0.2 + 0.001)?.damage).toBe(1);
         expect(hit(TARGET_RADIUS - 0.001)?.points).toBe(1);
         expect(hit(TARGET_RADIUS + 0.001)).toBeNull();
       }
@@ -57,7 +61,7 @@ describe("range targets and scoring", () => {
   });
   it("counts misses and keeps a destroyed target down for the entire trial", () => {
     let t = createTrial(1, "A", "falcon9", "bronze", 0);
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < 2; i++)
       t = recordShot(t, [hitTarget(origin, direction, targetAt(0, t, 4))!], 4);
     expect(t.destroyed).toBe(1);
     expect(t.score).toBe(40);
@@ -65,7 +69,7 @@ describe("range targets and scoring", () => {
     expect(targetAt(0, t, t.end - 0.01).visible).toBe(false);
     expect(targetAt(0, undefined, t.end).visible).toBe(true);
     t = recordShot(t, [], 5);
-    expect(accuracy(t)).toBe(80);
+    expect(accuracy(t)).toBeCloseTo(200 / 3);
   });
   it("credits each target once and ignores hits on a downed target", () => {
     const trial = createTrial(1, "A", "falcon9", "bronze", 0);
@@ -74,14 +78,14 @@ describe("range targets and scoring", () => {
     expect(first).toMatchObject({
       shots: 1,
       hits: 1,
-      score: 10,
-      damage: [1, 0, 0, 0, 0, 0],
+      score: 20,
+      damage: [2, 0, 0, 0, 0, 0],
     });
     const down = { ...first, damage: [4, 0, 0, 0, 0, 0] };
     expect(recordShot(down, [hit], 5)).toMatchObject({
       shots: 2,
       hits: 1,
-      score: 10,
+      score: 20,
       damage: down.damage,
     });
   });

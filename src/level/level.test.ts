@@ -181,12 +181,19 @@ it("gives each peg a solid projecting tip and an open gap in the row below", () 
   const from = PEGS.wall + PEGS.length + 1;
   const depth = (y: number, z: number) =>
     ray([from, y, z], [LAB.back, y, z])?.timeOfImpact;
-  expect(pegCenters).toHaveLength(68);
+  expect(pegCenters).toHaveLength(94);
   for (const { y, z } of pegCenters) {
     expect(depth(y, z)).toBeCloseTo(1);
     if (y > PEGS.bottom)
       expect(depth(y - PEGS.rise, z)).toBeCloseTo(1 + PEGS.length);
   }
+});
+
+it("leaves two metres below the lowest mounts and a walkable path under the entire peg wall", () => {
+  expect(PEGS.bottom + PEGS.plateOffset - PEGS.plateHeight / 2).toBeCloseTo(2);
+  const x = PEGS.wall + PEGS.length / 2;
+  const halfSpan = (PEGS.columns * PEGS.pitch) / 2;
+  walk([x, 1.04, LAB.z - halfSpan], [x, 1.04, LAB.z + halfSpan]);
 });
 
 it("avoids spawning a late joiner inside peers occupying the preferred slots", () => {

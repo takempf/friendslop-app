@@ -1,8 +1,9 @@
-import { Vector3 } from "three";
+import { Texture, Vector3 } from "three";
 import { expect, it } from "vitest";
 import { crateFaces, crateHalf, thickness } from "./crate";
 import { plywood } from "./plywood";
 import { fractureSheet } from "./woodFracture";
+import { FractureMesh } from "./FractureMesh";
 
 it("builds the hollow case from six continuous sheets with layered, beveled edges", () => {
   expect(crateFaces).toHaveLength(6);
@@ -29,12 +30,16 @@ it.each(crateFaces.map((face, i) => ({ ...face, i })))(
     const { rotation, shift } = face;
     const hit = new Vector3(0.141, -0.107, crateHalf).applyQuaternion(rotation);
     const incoming = new Vector3(0, 0, -1).applyQuaternion(rotation);
-    const { normal, pieces } = fractureSheet(face, hit);
+    const cut = fractureSheet(face, hit);
+    const { normal, pieces } = cut;
+    const mesh = new FractureMesh(new Texture());
+    mesh.fill(cut);
     expect(normal.dot(incoming)).toBeCloseTo(-1);
-    const seam = pieces.filter(({ geometry, rotation, center }) => {
+    const seam = pieces.filter(({ rotation, center }, index) => {
       const vertex = new Vector3();
-      const { position, uv } = geometry.attributes;
-      for (let i = 0; i < position.count; i++) {
+      const { position, uv, piece } = mesh.geometry.attributes;
+      for (let i = 0; i < mesh.geometry.drawRange.count; i++) {
+        if (piece.getX(i) !== index) continue;
         vertex
           .fromBufferAttribute(position, i)
           .applyQuaternion(rotation)
@@ -53,7 +58,7 @@ it.each(crateFaces.map((face, i) => ({ ...face, i })))(
       7,
     );
     expect(pieces.every((p) => p.rotation.equals(rotation))).toBe(true);
-    for (const p of pieces) p.geometry.dispose();
+    mesh.dispose();
   },
 );
 
@@ -62,15 +67,53 @@ it("recreates the same jagged cuts at a corner without degenerate physics bodies
   const first = cut();
   const second = cut();
   expect(first.normal.x).toBeCloseTo(1);
-  for (const [i, piece] of first.pieces.entries()) {
-    const repeat = second.pieces[i];
-    expect(Math.min(...piece.half.toArray())).toBeGreaterThan(0);
-    expect(piece.hull.every(Number.isFinite)).toBe(true);
-    expect(piece.volume).toBeGreaterThan(0);
-    expect(piece.geometry.attributes.position.array).toEqual(
-      repeat.geometry.attributes.position.array,
+  const mesh = new FractureMesh(new Texture());
+  const vertices = (sheet: typeof first) => {
+    mesh.fill(sheet);
+    return mesh.geometry.attributes.position.array.slice(
+      0,
+      mesh.geometry.drawRange.count * 3,
     );
-    piece.geometry.dispose();
-    repeat.geometry.dispose();
+  };
+  expect(vertices(first)).toEqual(vertices(second));
+  mesh.dispose();
+  for (const piece of first.pieces) {
+    expect(Math.min(...piece.half.toArray())).toBeGreaterThan(0);
+    if (piece.hull) expect(piece.hull.every(Number.isFinite)).toBe(true);
+    else expect(piece.inset).toBeGreaterThan(0);
+    expect(piece.volume).toBeGreaterThan(0);
   }
+});
+
+it("fits chip colliders inside their cracks and keeps full hulls on larger pieces", () => {
+  let boxes = 0;
+  let hulls = 0;
+  for (const x of [-0.33, -0.11, 0, 0.14, 0.3]) {
+    const hit = new Vector3(x, 0.09, crateHalf);
+    for (const p of fractureSheet(crateFaces[0], hit).pieces) {
+      if (p.hull) {
+        hulls++;
+        expect(p.hull.length).toBe(p.plan.sides.length * 6);
+        continue;
+      }
+      boxes++;
+      expect(p.volume / thickness).toBeLessThan(0.035);
+      expect(p.inset).toBeGreaterThan(0);
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          const corner = p.plan.center.clone();
+          corner.x += sx * p.half.x * p.inset;
+          corner.y += sy * p.half.y * p.inset;
+          for (const { a, b } of p.plan.sides) {
+            const side = b.clone().sub(a);
+            expect(side.cross(corner.clone().sub(a))).toBeGreaterThanOrEqual(
+              -1e-8,
+            );
+          }
+        }
+      }
+    }
+  }
+  expect(boxes).toBeGreaterThan(0);
+  expect(hulls).toBeGreaterThan(0);
 });

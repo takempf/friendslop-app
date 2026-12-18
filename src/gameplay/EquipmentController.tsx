@@ -108,12 +108,14 @@ export function useEquipmentController({
   behaviors,
   active,
   timeline,
+  replayFrame,
   phase,
 }: {
   lastGroundPos: React.RefObject<[number, number]>;
   behaviors: EquipmentBehaviors;
   active: boolean;
-  timeline: InputTimeline<EquipmentIntent>;
+  timeline?: InputTimeline<EquipmentIntent>;
+  replayFrame?: InputFrame;
   phase: React.RefObject<number>;
 }) {
   const { camera, size } = useThree();
@@ -179,6 +181,7 @@ export function useEquipmentController({
       releasedVisual.current = -1;
       return;
     }
+    if (!timeline) return;
     const holding = heldEntityRef.current;
     const grab = grabCandidateRef.current;
     const item = heldPropRef.current
@@ -524,7 +527,7 @@ export function useEquipmentController({
       // elapsed time keeps dribbling, sounds and wind-up on the physics clock.
       pose(
         id,
-        input.getFrame(),
+        replayFrame ?? input.getFrame(),
         0,
         camera,
         Math.max(0, Math.min(PHYSICS_STEP, phase.current)),

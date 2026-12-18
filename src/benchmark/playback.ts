@@ -1,5 +1,5 @@
 import type { RootState } from "@react-three/fiber";
-import { route, setShot } from "./route";
+import { route, type RouteFrame, type Segment } from "./route";
 import { report, type Sample } from "./report";
 
 // Time the interval *following* each submission. A final callback closes the
@@ -12,15 +12,17 @@ export function playback(
   }: Pick<RootState, "camera" | "advance"> & {
     gl: { info: Pick<RootState["gl"]["info"], "render" | "reset"> };
   },
-  setTime: (ms: number) => void,
+  prepare: (camera: RootState["camera"], frame: RouteFrame) => void,
   {
     frames,
     context,
+    onView,
     signal,
   }: {
     frames?: number;
     context?: WebGLRenderingContext | WebGL2RenderingContext;
     signal?: AbortSignal;
+    onView?: (shot: Segment) => void;
   } = {},
 ) {
   const steps = route(frames);
@@ -59,9 +61,9 @@ export function playback(
       releaseQueries();
       return report(samples);
     }
-    const { shot, progress, seconds, skyTime, warmup } = next.value;
-    setShot(camera, shot, progress);
-    setTime(skyTime);
+    const { shot, progress, seconds, warmup } = next.value;
+    if (!warmup && progress === 0) onView?.(shot);
+    prepare(camera, next.value);
     gl.info.reset();
     const query =
       timer && !warmup && samples.length % 8 === 0 ? ctx?.createQuery() : null;

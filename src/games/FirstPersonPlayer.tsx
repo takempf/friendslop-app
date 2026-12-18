@@ -17,9 +17,11 @@ import { useBasketballBehavior } from "./basketball/useBasketballBehavior";
 export function FirstPersonPlayer({
   active,
   spawn,
+  controller: Controller = PlayerController,
 }: {
   active: boolean;
   spawn?: Spawn;
+  controller?: typeof PlayerController;
 }) {
   const { myId, getPlayers } = useGameSync();
   const [entry] = useState(
@@ -32,7 +34,7 @@ export function FirstPersonPlayer({
   const beforeInput = useRangeRules();
   return (
     <>
-      <PlayerController
+      <Controller
         spawn={entry}
         beforeInput={beforeInput}
         active={active}

@@ -1,8 +1,8 @@
-import { Vector3 } from "three";
-import { DROP, LAB, POOL } from "@/constants/lab";
-import type { PropWorld } from "@/gameplay/props/PropWorld";
+import { Quaternion, Vector3 } from "three";
+import { BARREL_RAMP, DROP_SLOTS, LAB, PEGS, POOL } from "@/constants/lab";
+import { props, type PropWorld } from "@/gameplay/props/PropWorld";
 import { buildRagdoll } from "@/gameplay/props/ragdoll";
-import { buildWall } from "@/gameplay/props/walls";
+import { buildWall, wallSheets } from "@/gameplay/props/walls";
 
 // The experiment layout is the only part that gets rebuilt by Reset Lab.
 export function buildExperiment(state: PropWorld) {
@@ -57,10 +57,107 @@ export function buildExperiment(state: PropWorld) {
   add("drum", POOL.x - 3, -0.345, -19);
   buildWall(state, POOL.x + 3, -10);
   buildWall(state, POOL.x - 2.5, -30);
-  buildRagdoll(state, DROP, "drop");
+  // Keep the centre rig and the existing props in their original ID slots.
+  const [center, ...additional] = DROP_SLOTS;
+  buildRagdoll(state, center.position, center.anchor);
   // Loose test pieces just outside the landing zone, opposite the reset.
   add("crate", LAB.back + 5, 0.382, LAB.z - 12);
   for (const dz of [12.94, 13.72]) add("drum", LAB.back + 5, 0.456, LAB.z - dz);
+  buildBarrelRamp(state);
+  for (const { position, anchor } of additional)
+    buildRagdoll(state, position, anchor);
 
   return () => world.removeRigidBody(pivot);
+}
+
+function buildBarrelRamp(state: PropWorld) {
+  const { world, rapier } = state;
+  const { angle, lip, height, depth, pitch, sections, barrels } = BARREL_RAMP;
+  const along = new Vector3(1, 0, 0);
+  const slope = new Quaternion().setFromAxisAngle(along, -angle);
+  // Local Y (wood grain and drum axis) projects out from the wall.
+  const cross = new Quaternion().setFromAxisAngle(
+    new Vector3(0, 0, 1),
+    -Math.PI / 2,
+  );
+  const deck = slope.clone().multiply(cross);
+  const stop = new Quaternion()
+    .setFromAxisAngle(along, Math.PI / 2)
+    .multiply(deck);
+  function place(
+    model: "decking" | "stopper" | "drum",
+    x: number,
+    y: number,
+    z: number,
+    rotation: Quaternion,
+  ) {
+    const center = new Vector3(0, y, z).applyQuaternion(slope);
+    const body = state.add(
+      model,
+      PEGS.wall + x,
+      height + center.y,
+      lip + center.z,
+    );
+    const part = state.parts.at(-1)!;
+    // Preserve the individual drum spins and interpolate from this pose.
+    part.rotation.premultiply(rotation);
+    part.before.copy(part.rotation);
+    body.setRotation(part.rotation, false);
+    return part;
+  }
+
+  // Each section is independently socketed into the concrete. The stop
+  // is fastened only to the last section so either can open the chute.
+  const [thickness, , width] = props.decking.size;
+  const boards = Array.from({ length: sections }, (_, i) =>
+    place("decking", depth / 2, -thickness / 2, width / 2 + i * pitch, deck),
+  );
+  const lipBoard = boards[0];
+  const sheet = wallSheets.stopper;
+  const front = sheet.depth / 2;
+  const a = new Vector3(-front, 0, -sheet.fasteners[0].x);
+  const stopper = place(
+    "stopper",
+    depth / 2,
+    a.z - thickness / 2,
+    -front,
+    stop,
+  );
+  const b = new Vector3(0, 0, -width / 2);
+  const joint = world.createImpulseJoint(
+    rapier.JointData.fixed(
+      a,
+      new Quaternion(),
+      b,
+      deck.clone().invert().multiply(stop),
+    ),
+    stopper.body,
+    lipBoard.body,
+    false,
+  );
+  joint.setContactsEnabled(false);
+  const pin = {
+    joint,
+    head: new Vector3(front, 0, a.z),
+    front: stopper.board!,
+    back: lipBoard.board!,
+  };
+  pin.front.pins.add(pin);
+  pin.back.pins.add(pin);
+
+  // Let the heads overhang slightly so the load is visible from below.
+  const [diameter, length] = props.drum.size;
+  const radius = diameter / 2;
+  const load = Array.from(
+    { length: barrels },
+    (_, i) =>
+      place(
+        "drum",
+        depth - length / 2 + 0.05,
+        radius + 0.001,
+        radius + i * (diameter + 0.002),
+        deck,
+      ).body,
+  );
+  for (const part of [...boards, stopper]) part.board!.load = load;
 }

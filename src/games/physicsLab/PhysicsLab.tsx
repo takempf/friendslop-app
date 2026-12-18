@@ -105,7 +105,7 @@ export function PhysicsLab({
         rotation-y={side}
       >
         <WorldSign
-          lines={["E   /   DROP TEST", "SHOOT THE SUSPENDED DUMMY"]}
+          lines={["E   /   DROP TEST", "SHOOT ANY DUMMY OR THE YELLOW STOP"]}
           width={5.3}
           height={1.1}
           accent={accent}

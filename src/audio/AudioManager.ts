@@ -909,6 +909,41 @@ class AudioManager {
       );
   }
 
+  public playTargetHit(position: [number, number, number], bullseye: boolean) {
+    if (!this.ctx || !this.analyserOut) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const panner = this.effectPanner(ctx, this.analyserOut, position);
+    // Keep the far lane audible over gunfire while retaining its direction.
+    panner.refDistance = 10;
+    panner.rolloffFactor = 1;
+    // A crisp ceramic tap, then two short, slightly inharmonic resonances.
+    const pitch = (bullseye ? 1760 : 1230) * (0.985 + Math.random() * 0.03);
+    this._bounceSynth_noise(ctx, now, 3200, 0.9, 0.028, 0.13, panner);
+    this._bounceSynth_osc(
+      ctx,
+      now,
+      "sine",
+      pitch * 1.02,
+      pitch,
+      0.012,
+      0.19,
+      0.095,
+      panner,
+    );
+    this._bounceSynth_osc(
+      ctx,
+      now,
+      "sine",
+      pitch * 2.34,
+      pitch * 2.31,
+      0.01,
+      0.075,
+      0.04,
+      panner,
+    );
+  }
+
   public playCeramicSound(position: [number, number, number]) {
     if (!this.ctx || !this.analyserOut) return;
     const ctx = this.ctx,

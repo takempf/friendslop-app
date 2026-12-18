@@ -1,4 +1,5 @@
 import { audioManager } from "@/audio/AudioManager";
+import { inRange } from "@/constants/range";
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { InstancedMesh, Object3D, Vector3 } from "three";
@@ -6,6 +7,7 @@ import { useGameSync } from "@/sync/GameSyncProvider";
 import { IMPACT_SCOPE, SHOT_SCOPE } from "./RangeSession";
 import { flightPosition, MAX_DISTANCE } from "./ballistics";
 import { WEAPONS } from "./weapons";
+import { useRangeSession } from "./FiringRangeProvider";
 
 const capacity = 48;
 const trailSeconds = 0.022;
@@ -29,6 +31,7 @@ const head = new Vector3(),
 const transform = new Object3D();
 
 export function RangeEffects() {
+  const range = useRangeSession();
   const { sync } = useGameSync();
   const effects = useRef(new Map<string, Effect>());
   const trails = useRef<InstancedMesh>(null);
@@ -66,7 +69,7 @@ export function RangeEffects() {
           (!explosion && !point(velocity))
         )
           return;
-        const age = Date.now() / 1000 - time;
+        const age = range.now() - time;
         if (Math.abs(age) > 0.5) return;
         const item = effect(id);
         if (item.start !== undefined) return;
@@ -99,16 +102,23 @@ export function RangeEffects() {
           );
       },
     );
-    const stop = world.listen(IMPACT_SCOPE, ({ id, time, to }) => {
+    const stop = world.listen(IMPACT_SCOPE, ({ id, time, to, kind }) => {
       if (
         typeof id !== "string" ||
         typeof time !== "number" ||
         !Number.isFinite(time) ||
         !point(to) ||
-        Math.abs(Date.now() / 1000 - time) > 0.5
+        Math.abs(range.now() - time) > 0.5
       )
         return;
       const item = effect(id);
+      // Play once per confirmed impact, even when a frame spans several shots.
+      if (item.impact) return;
+      if (
+        (kind === "target" || kind === "bullseye") &&
+        inRange(cameraPosition.current)
+      )
+        audioManager.playTargetHit(to, kind === "bullseye");
       item.stop = time;
       item.impact = new Vector3(...to);
     });
@@ -117,7 +127,7 @@ export function RangeEffects() {
       stop();
       active.clear();
     };
-  }, [sync]);
+  }, [sync, range]);
 
   useFrame(({ camera }) => {
     cameraPosition.current.copy(camera.position);
@@ -127,7 +137,7 @@ export function RangeEffects() {
     streaks.count = sparks.count = 0;
     // Sample the same clock as the muzzle flash and slide, including the
     // partial frame immediately after launch, before the barrel kicks up.
-    const now = Date.now() / 1000;
+    const now = range.now();
     for (const [id, fx] of effects.current) {
       const duration = fx.explosion ? 0.45 : 0.105;
       if (now >= fx.stop + duration) {

@@ -68,7 +68,8 @@ export function GameSyncProvider({
   roomName,
 }: {
   children: React.ReactNode;
-  roomName: string;
+  /** A null room keeps the local world and scoring without joining peers or voice. */
+  roomName: string | null;
 }) {
   // useMemo guarantees a single synchronous instantiation without breaking render or state mutation rules
   const sync = React.useMemo(() => new YjsWebRtcAdapter(), []);
@@ -188,6 +189,14 @@ export function GameSyncProvider({
     loadCheckpoints();
 
     const unsubChat = adapter.subscribeToChat(setChatMessages);
+
+    if (roomName === null) {
+      return () => {
+        unsubChat();
+        unsubEntities();
+        adapter.disconnect();
+      };
+    }
 
     let isCancelled = false;
 

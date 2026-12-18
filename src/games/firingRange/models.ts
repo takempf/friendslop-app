@@ -28,9 +28,6 @@ export function suspension() {
 export function clamp() {
   const kit = new Assembly();
   kit.block(alloy, [0, 0.735, -0.026], [0.18, 0.165, 0.14]);
-  kit.block(graphite, [0, 0.856, -0.026], [0.8, 0.13, 0.2]);
-  kit.block(dark, [0, 0.856, 0.079], [0.72, 0.096, 0.02]);
-  for (const s of [-1, 1])
-    kit.block(alloy, [s * 0.36, 0.856, -0.026], [0.045, 0.14, 0.21]);
+  kit.block(graphite, [0, 0.856, -0.026], [0.14, 0.13, 0.15]);
   return kit.finish();
 }

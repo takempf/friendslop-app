@@ -9,7 +9,7 @@ import {
   sheetHealth,
 } from "./crate";
 import { WoodDebris } from "./WoodDebris";
-import { cutPins, lumber, wallSheets, type Member } from "./walls";
+import { cutPins, isLumber, lumber, wallSheets, type Member } from "./walls";
 import { type Buoyancy, float } from "./buoyancy";
 import {
   CRATE_COLLISION_GROUPS,
@@ -17,7 +17,7 @@ import {
   GROUND_RAY_COLLISION_GROUPS,
 } from "@/constants/physics";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
-import { inLab } from "@/constants/lab";
+import { inLab, type RagdollAnchor } from "@/constants/lab";
 
 type Spec = Buoyancy & {
   shape?: "cylinder" | "sphere" | "capsule";
@@ -45,7 +45,7 @@ export const props = {
 } satisfies Record<string, Spec>;
 export type Model = keyof typeof props;
 
-type Anchor = "pendulum" | "dummy" | "drop" | "left" | "right";
+type Anchor = "pendulum" | RagdollAnchor | "left" | "right";
 type PropData = {
   physicsProp: number;
   thrower?: number;
@@ -229,7 +229,13 @@ export class PropWorld {
     const spec: Spec = props[model];
     const [w, h, d] = spec.size;
     const data: PropData = { physicsProp: this.parts.length };
-    const body = this.makeBody(data, x, y, z, !!anchor || model === "post");
+    const body = this.makeBody(
+      data,
+      x,
+      y,
+      z,
+      !!anchor || model === "post" || model === "decking",
+    );
     const shape = this.rapier.ColliderDesc;
     let board: Member | undefined;
     if (model === "crate") {
@@ -237,7 +243,7 @@ export class PropWorld {
         const collider = this.attach(body, sheetCollider(this.rapier, i), mass);
         return { handle: collider.handle, damage: 0, hits: [] };
       });
-    } else if (model === "plank" || model === "rail" || model === "post") {
+    } else if (isLumber(model)) {
       board = { sheet: wallSheets[model], pins: new Set() };
       const collider = this.attach(
         body,

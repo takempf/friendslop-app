@@ -98,7 +98,7 @@ export class SharedWorld implements ISharedWorld {
     return () => {
       this.sessions.unobserve(records);
       this.epochs.unobserve(epoch);
-      this.awards.unobserve(callback);
+      if (scope === "scores") this.awards.unobserve(callback);
     };
   }
   listen(scope: string, callback: (cue: SessionRecord) => void) {

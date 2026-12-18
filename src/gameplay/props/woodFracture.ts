@@ -1,7 +1,9 @@
 import { Vector2, Vector3 } from "three";
 import { randomStream } from "@/level/geometry";
 import type { Sheet } from "./crate";
-import { grainOffset, plywood } from "./plywood";
+import { grainOffset, planPlywood } from "./plywood";
+
+export const maxPieces = 9;
 
 function measure(points: Vector2[]) {
   const center = new Vector2();
@@ -57,7 +59,7 @@ function tear(outline: Vector2[], strike: Vector2, random: () => number) {
   cells = cells.flatMap((cell) => split(cell.points, hit, cross) ?? [cell]);
 
   // Follow the grain out from the impact. Leave the other sheets attached.
-  while (cells.length < 9) {
+  while (cells.length < maxPieces) {
     cells.sort((a, b) => b.area - a.area);
     const { points, center } = cells[0];
     const pivot = center
@@ -90,16 +92,40 @@ export function fractureSheet(face: Sheet, hit: Vector3, memberId = 0) {
   const pieces = tear(face.outline, new Vector2(local.x, local.y), random).map(
     ({ points, center, area }) => {
       const half = new Vector3(0, 0, face.depth / 2);
-      const hull = [];
-      // Convex load-bearing cores follow the tapered outlines. Leave a
-      // narrow gap for the frayed veneer and to prevent initial overlap.
       for (const point of points) {
-        const x = point.x - center.x,
-          y = point.y - center.y;
-        half.x = Math.max(half.x, Math.abs(x));
-        half.y = Math.max(half.y, Math.abs(y));
-        for (const side of [-1, 1])
-          hull.push(0.97 * x, 0.97 * y, side * half.z * 0.97);
+        half.x = Math.max(half.x, Math.abs(point.x - center.x));
+        half.y = Math.max(half.y, Math.abs(point.y - center.y));
+      }
+      // Small, short chips can use boxes. Fit all four corners inside the
+      // split polygon so neighbours never start by pushing one another apart.
+      let inset = 0;
+      if (area < 0.035 && Math.max(half.x, half.y) < 0.4) {
+        inset = 1;
+        for (let i = 0; i < points.length; i++) {
+          const a = points[i],
+            b = points[(i + 1) % points.length];
+          const nx = b.y - a.y,
+            ny = a.x - b.x;
+          const reach = Math.abs(nx) * half.x + Math.abs(ny) * half.y;
+          if (reach > 0)
+            inset = Math.min(
+              inset,
+              (nx * (a.x - center.x) + ny * (a.y - center.y)) / reach,
+            );
+        }
+      }
+      // Keep the precise core on long boards and sharply tapered wedges.
+      let hull;
+      if (inset < 0.48) {
+        hull = new Float32Array(points.length * 6);
+        let i = 0;
+        for (const point of points) {
+          for (const side of [-1, 1]) {
+            hull[i++] = 0.97 * (point.x - center.x);
+            hull[i++] = 0.97 * (point.y - center.y);
+            hull[i++] = side * half.z * 0.97;
+          }
+        }
       }
       return {
         center: new Vector3(center.x, center.y, face.offset).applyQuaternion(
@@ -108,10 +134,11 @@ export function fractureSheet(face: Sheet, hit: Vector3, memberId = 0) {
         rotation: face.rotation,
         half,
         volume: area * face.depth,
-        hull: new Float32Array(hull),
-        geometry: plywood(surface, points, center, fray),
+        hull,
+        inset,
+        plan: planPlywood(surface, points, center),
       };
     },
   );
-  return { pieces, normal: face.normal.clone(), random };
+  return { pieces, normal: face.normal.clone(), random, fray };
 }

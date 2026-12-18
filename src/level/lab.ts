@@ -1,5 +1,13 @@
 import { BoxGeometry } from "three";
-import { DROP, DROP_RESET, LAB, PEGS, pegCenters, POOL } from "@/constants/lab";
+import {
+  BARREL_RAMP,
+  DROP_SLOTS,
+  DROP_RESET,
+  LAB,
+  PEGS,
+  pegCenters,
+  POOL,
+} from "@/constants/lab";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Room } from "./layout";
 
@@ -87,22 +95,6 @@ function sides(room: Room, back: number, entrance: number, halfWidth: number) {
       [back + span / 2, 0.055, edge - s * 0.217],
       [span, 0.11, 0.045],
     );
-    // A continuous shadow gap and concealed wall washer above each bay.
-    room.trim(
-      "concrete",
-      [back + span / 2, 6.56, edge - s * 0.29],
-      [span, 0.64, 0.44],
-    );
-    room.trim(
-      "steel",
-      [back + span / 2, 6.21, edge - s * 0.343],
-      [span, 0.065, 0.29],
-    );
-    room.trim(
-      "warm",
-      [back + span / 2, 6.173, edge - s * 0.418],
-      [span, 0.018, 0.09],
-    );
     room.trim(
       "concrete",
       [back + span / 2, h - 0.41, edge - s * 0.32],
@@ -130,7 +122,11 @@ function pegWall(room: Room) {
   }
   arm.computeVertexNormals();
   const arms = pegCenters.map(({ y, z }) => {
-    room.trim("steel", [wall + 0.02, y + 0.025, z], [0.04, 0.4, 0.38]);
+    room.trim(
+      "steel",
+      [wall + 0.02, y + PEGS.plateOffset, z],
+      [0.04, PEGS.plateHeight, 0.38],
+    );
     room.taper(
       "steel",
       [wall + length, y, z],
@@ -142,14 +138,42 @@ function pegWall(room: Room) {
     return arm.clone().translate(wall + length / 2, y, z);
   });
   room.solidMesh("concrete", mergeGeometries(arms), 0.6);
+  // A short steel shoe under each projecting timber. Keep the brackets
+  // behind the rolling lane so the load falls clear of a broken section.
+  const ramp = BARREL_RAMP;
+  for (let i = 0; i < ramp.sections; i++) {
+    const distance = (i + 0.5) * ramp.pitch;
+    const y = ramp.height + distance * Math.sin(ramp.angle);
+    const z = ramp.lip + distance * Math.cos(ramp.angle);
+    room.trim("steel", [wall + 0.03, y - 0.41, z], [0.06, 0.76, 0.38]);
+    room.solid("steel", [wall + 0.36, y - 0.19, z], [0.72, 0.1, 0.16]);
+    room.beam(
+      "steel",
+      [wall + 0.04, y - 0.68, z],
+      [wall + 0.61, y - 0.23, z],
+      0.074,
+    );
+    for (const offset of [-0.125, 0.125])
+      room.taper(
+        "aluminum",
+        [wall + 0.06, y - 0.7, z + offset],
+        [wall + 0.079, y - 0.7, z + offset],
+        0.023,
+        0.023,
+        6,
+      );
+  }
   room.solid(
     "green",
     [wall + 0.085, DROP_RESET[1], DROP_RESET[2]],
     [0.17, 0.47, 1.06],
   );
-  const [x, , z] = DROP;
-  room.solid("steel", [x, LAB.ceiling - 0.17, z], [0.42, 0.35, 0.65]);
-  room.trim("green", [x + 0.21, LAB.ceiling - 0.28, z], [0.015, 0.05, 0.58]);
+  for (const {
+    position: [x, , z],
+  } of DROP_SLOTS) {
+    room.solid("steel", [x, LAB.ceiling - 0.17, z], [0.42, 0.35, 0.65]);
+    room.trim("green", [x + 0.21, LAB.ceiling - 0.28, z], [0.015, 0.05, 0.58]);
+  }
 }
 
 export function fitLab(room: Room) {

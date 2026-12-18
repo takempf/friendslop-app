@@ -2,7 +2,7 @@
   height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  place-items: center;
+  place-items: start center;
   overflow: auto;
   background: var(--tk-bg);
   color: var(--tk-fg);
@@ -11,8 +11,32 @@
 .page section {
   box-sizing: border-box;
   padding: var(--tk-space-5);
-  width: min(100%, 54rem);
+  width: min(100%, 66rem);
   min-width: 0;
+}
+.page header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--tk-space-2);
+}
+.page h1 {
+  font-size: clamp(1.75rem, 4vw, var(--tk-text-2xl));
+  margin: 0;
+}
+.page header p {
+  color: var(--tk-fg-muted);
+  margin-block: var(--tk-space-1) 0;
+}
+.page details {
+  margin: var(--tk-space-4) 0;
+  border-block: 1px solid var(--tk-border);
+}
+.page summary {
+  cursor: pointer;
+  padding-block: var(--tk-space-3);
+  font-weight: var(--tk-weight-medium);
 }
 .page h2 {
   margin-block: var(--tk-space-5) var(--tk-space-1);
@@ -35,11 +59,11 @@
 .over {
   color: var(--tk-warning);
 }
-.page tbody tr:last-child {
+.scroll tbody tr:last-child {
   font-weight: var(--tk-weight-medium);
   background: var(--tk-surface);
 }
-.page table {
+.scroll table {
   width: 100%;
   border-collapse: collapse;
   text-align: right;
@@ -47,12 +71,12 @@
   font-family: var(--tk-font-mono);
   white-space: nowrap;
 }
-.page th,
-.page td {
+.scroll th,
+.scroll td {
   padding: var(--tk-space-2);
   border-bottom: 1px solid var(--tk-border);
 }
-.page th:first-child {
+.scroll th:first-child {
   text-align: left;
   text-transform: capitalize;
 }

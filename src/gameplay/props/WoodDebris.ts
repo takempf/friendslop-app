@@ -1,9 +1,10 @@
 import type Rapier from "@dimforge/rapier3d-compat";
 import {
-  BatchedMesh,
+  Sphere,
   ConeGeometry,
   Group,
   InstancedMesh,
+  Matrix4,
   MeshStandardMaterial,
   Object3D,
   Quaternion,
@@ -11,14 +12,17 @@ import {
 } from "three";
 import { DEBRIS_COLLISION_GROUPS, GRAVITY } from "@/constants/physics";
 import { type Buoyancy, float } from "./buoyancy";
-import type { Sheet } from "./crate";
-import { fractureSheet } from "./woodFracture";
+import { crateFaces, type Sheet } from "./crate";
+import { FractureMesh } from "./FractureMesh";
+import { fractureSheet, maxPieces } from "./woodFracture";
 import { veneerTexture } from "./veneer";
 
 interface Fragment {
   body: Rapier.RigidBody;
   wood: Buoyancy;
   sleeping: boolean;
+  settled: boolean;
+  radius: number;
   position: Vector3;
   previous: Vector3;
   rotation: Quaternion;
@@ -27,7 +31,7 @@ interface Fragment {
 interface Burst {
   id: number;
   age: number;
-  boards: BatchedMesh;
+  boards: FractureMesh;
   parts: Fragment[];
   flakes: InstancedMesh;
   hit: Vector3;
@@ -35,6 +39,10 @@ interface Burst {
 }
 const pose = new Object3D();
 const lifetime = 5;
+const bounds = new Sphere();
+const launch = new Vector3(),
+  tumbleVelocity = new Vector3();
+const spareBursts = 4;
 
 /** Local debris follows the same fixed clock as the intact props. Only
  * the break needs replication, never the individual boards or splinters. */
@@ -43,11 +51,9 @@ export class WoodDebris {
   readonly veneer = veneerTexture();
   moving = false;
   private bursts: Burst[] = [];
-  private material = new MeshStandardMaterial({
-    vertexColors: true,
-    map: this.veneer,
-    roughness: 0.84,
-  });
+  private spare: Burst[] = [];
+  private recycled: Fragment[] = [];
+  private readonly description: Rapier.RigidBodyDesc;
   private fiber = new ConeGeometry(0.006, 0.105, 3);
   private sapwood = new MeshStandardMaterial({
     color: 0xffce89,
@@ -58,6 +64,66 @@ export class WoodDebris {
   constructor(rapier: typeof Rapier, world: Rapier.World) {
     this.rapier = rapier;
     this.world = world;
+    // Only detached pieces use predictive contacts. Sweeping every pair
+    // of rotating slivers in a pile dominates the cost of a collapsed wall.
+    this.description = rapier.RigidBodyDesc.dynamic()
+      .setLinearDamping(0.19)
+      .setAngularDamping(2.65)
+      .setSoftCcdPrediction(0.05);
+  }
+
+  private batch(): Burst {
+    const spray = Array.from({ length: 18 }, () => new Vector3());
+    const flakes = new InstancedMesh(this.fiber, this.sapwood, spray.length);
+    flakes.frustumCulled = false;
+    return {
+      id: -1,
+      age: 0,
+      boards: new FractureMesh(this.veneer),
+      parts: [],
+      flakes,
+      hit: new Vector3(),
+      spray,
+    };
+  }
+
+  // A zero-count draw can skip pipeline creation. Submit a degenerate
+  // triangle and a clipped fibre once with the real lights and target.
+  prewarm(parent: Group) {
+    const burst = this.batch();
+    const { boards, flakes } = burst;
+    boards.fill(fractureSheet(crateFaces[0], new Vector3()));
+    boards.geometry.attributes.position.array.fill(0, 0, 9);
+    boards.geometry.setDrawRange(0, 3);
+    boards.frustumCulled = false;
+    flakes.count = 1;
+    flakes.setMatrixAt(0, new Matrix4().makeTranslation(0, -10000, 0));
+    for (const mesh of [boards, flakes])
+      mesh.onAfterRender = () => {
+        if (burst.id === -1) mesh.removeFromParent();
+      };
+    parent.add(boards, flakes);
+    this.spare.push(burst);
+  }
+
+  private fragment(): Fragment {
+    const reused = this.recycled.pop();
+    if (reused) {
+      reused.body.setEnabled(true);
+      reused.body.wakeUp();
+      return reused;
+    }
+    return {
+      body: this.world.createRigidBody(this.description),
+      wood: { size: [0, 0, 0], mass: 0, lift: 1.65 },
+      position: new Vector3(),
+      previous: new Vector3(),
+      rotation: new Quaternion(),
+      before: new Quaternion(),
+      sleeping: false,
+      settled: false,
+      radius: 0,
+    };
   }
 
   break(
@@ -72,28 +138,21 @@ export class WoodDebris {
     const r = this.rapier;
     const origin = new Vector3().copy(source.translation());
     const orientation = new Quaternion().copy(source.rotation());
-    const hit = localHit.clone().applyQuaternion(orientation).add(origin);
+    const burst = this.spare.pop() ?? this.batch();
+    burst.id = id;
+    burst.age = 0;
+    const { boards, flakes, parts, hit, spray } = burst;
+    hit.copy(localHit).applyQuaternion(orientation).add(origin);
     const shot = localDirection
       .clone()
       .normalize()
       .applyQuaternion(orientation);
-    const { pieces, normal, random } = fractureSheet(
-      face,
-      localHit,
-      face.solid ? id : 0,
-    );
-    const volume = pieces.reduce((sum, p) => sum + p.volume, 0);
-    const vertices = pieces.reduce(
-      (sum, p) => sum + p.geometry.attributes.position.count,
-      0,
-    );
-    const boards = new BatchedMesh(pieces.length, vertices, 0, this.material);
-    // The pieces can move far outside the initial batch bounds. Three
-    // still culls individual boards against their current transforms.
-    boards.frustumCulled = false;
-    boards.sortObjects = false;
+    const fracture = fractureSheet(face, localHit, face.solid ? id : 0);
+    boards.fill(fracture);
+    boards.frustumCulled = true;
     boards.visible = false;
-    const parts: Fragment[] = [];
+    const { pieces, normal, random } = fracture;
+    const volume = pieces.reduce((sum, p) => sum + p.volume, 0);
     // A shot through an existing opening hits the inside of the next sheet.
     if (normal.dot(localDirection) > 0) normal.negate();
     normal.applyQuaternion(orientation);
@@ -102,14 +161,16 @@ export class WoodDebris {
     const energy = Math.sqrt(Math.min(2.5, strength / 6));
     for (const piece of pieces) {
       const offset = piece.center.applyQuaternion(orientation);
-      const position = offset.clone().add(origin);
-      const rotation = orientation.clone().multiply(piece.rotation);
+      const part = this.fragment();
+      const { body, position, rotation, wood } = part;
+      position.copy(offset).add(origin);
+      rotation.multiplyQuaternions(orientation, piece.rotation);
       const mass = (totalMass * piece.volume) / volume;
       const near = 1 / (1 + 12 * position.distanceToSquared(hit));
       const kick = (energy * near) / Math.sqrt(0.12 + mass);
       // Retain the moving crate's linear and tangential velocities. The
       // lightest boards nearest the strike receive most of the impulse.
-      const v = new Vector3()
+      const v = launch
         .copy(source.velocityAtPoint(position))
         // The middle punches through while the edges spring back off
         // their fasteners, clearing the opening in both directions.
@@ -118,23 +179,19 @@ export class WoodDebris {
         .addScaledVector(offset, 0.75 + random() + kick);
       // Larger pieces tip away more slowly.
       const tumble = 2.9 + 8 * kick;
-      const w = new Vector3(random() - 0.5, random() - 0.5, random() - 0.5)
+      const w = tumbleVelocity
+        .set(random() - 0.5, random() - 0.5, random() - 0.5)
         .multiplyScalar(tumble)
         .add(spin);
-      const body = this.world.createRigidBody(
-        r.RigidBodyDesc.dynamic()
-          .setTranslation(position.x, position.y, position.z)
-          .setRotation(rotation)
-          .setLinvel(v.x, v.y, v.z)
-          .setAngvel(w)
-          .setLinearDamping(0.19)
-          .setAngularDamping(2.65)
-          .setCcdEnabled(true),
-      );
-      const half = piece.half;
+      body.setTranslation(position, false);
+      body.setRotation(rotation, false);
+      body.setLinvel(v, false);
+      body.setAngvel(w, false);
+      const { half, hull, inset } = piece;
+      const scale = (hull ? 1 : inset) * 0.97;
       const shape =
-        r.ColliderDesc.convexHull(piece.hull) ??
-        r.ColliderDesc.cuboid(half.x, half.y, half.z);
+        (hull && r.ColliderDesc.convexHull(hull)) ??
+        r.ColliderDesc.cuboid(half.x * scale, half.y * scale, half.z * 0.97);
       this.world.createCollider(
         shape
           .setCollisionGroups(DEBRIS_COLLISION_GROUPS)
@@ -144,42 +201,37 @@ export class WoodDebris {
           .setRestitutionCombineRule(r.CoefficientCombineRule.Min),
         body,
       );
-      boards.addInstance(boards.addGeometry(piece.geometry));
-      piece.geometry.dispose();
-      parts.push({
-        body,
-        // A torn sheet loses the trapped air of the closed case.
-        wood: { size: [2 * half.x, 2 * half.y, 2 * half.z], mass, lift: 1.65 },
-        sleeping: false,
-        position,
-        rotation,
-        previous: position.clone(),
-        before: rotation.clone(),
-      });
+      // A torn sheet loses the trapped air of the closed case.
+      wood.mass = mass;
+      wood.size[0] = 2 * half.x;
+      wood.size[1] = 2 * half.y;
+      wood.size[2] = 2 * half.z;
+      part.radius = half.length();
+      part.sleeping = part.settled = false;
+      part.previous.copy(position);
+      part.before.copy(rotation);
+      parts.push(part);
     }
-    // Fine fibres eject from the entry wound. Ballistic particles keep
-    // these tiny, short-lived pieces out of the contact solver.
-    const spray = Array.from({ length: 18 }, () =>
-      new Vector3(random() - 0.5, random() - 0.5, random() - 0.5)
+    // Fine fibres eject from the entry wound without solver contacts.
+    for (const v of spray)
+      v.set(random() - 0.5, random() - 0.5, random() - 0.5)
         .multiplyScalar(3.8)
         .addScaledVector(normal, 1.8 + random() * 3)
         .multiplyScalar(energy)
-        .add(linear),
-    );
-    const flakes = new InstancedMesh(this.fiber, this.sapwood, spray.length);
+        .add(linear);
+    flakes.count = spray.length;
     flakes.visible = false;
-    flakes.frustumCulled = false;
     this.group.add(boards, flakes);
-    this.bursts.push({
-      id,
-      age: 0,
-      parts,
-      boards,
-      flakes,
-      hit,
-      spray,
-    });
-    return hit;
+    this.bursts.push(burst);
+    return hit.clone();
+  }
+
+  // Read the solver state cached by step, excluding the cosmetic flakes.
+  get movingFragments() {
+    let count = 0;
+    for (const burst of this.bursts)
+      for (const part of burst.parts) if (!part.sleeping) count++;
+    return count;
   }
 
   step(dt: number) {
@@ -196,6 +248,7 @@ export class WoodDebris {
         const sleeping = p.body.isSleeping();
         if (sleeping && p.sleeping) continue;
         p.sleeping = sleeping;
+        p.settled = false;
         moving = true;
         p.previous.copy(p.position);
         p.before.copy(p.rotation);
@@ -213,12 +266,23 @@ export class WoodDebris {
   draw(alpha: number, dt: number) {
     for (const { age, parts, boards, flakes, hit, spray } of this.bursts) {
       boards.visible = true;
-      pose.scale.setScalar(1);
-      for (const [i, p] of parts.entries()) {
-        pose.position.lerpVectors(p.previous, p.position, alpha);
-        pose.quaternion.slerpQuaternions(p.before, p.rotation, alpha);
-        pose.updateMatrix();
-        boards.setMatrixAt(i, pose.matrix);
+      // Write the final resting pose once, including after catch-up ticks.
+      // The body stays in Rapier so a later impact can wake it again.
+      if (!parts.every((p) => p.settled)) {
+        const sphere = boards.geometry.boundingSphere!;
+        sphere.makeEmpty();
+        pose.scale.setScalar(1);
+        for (const [i, p] of parts.entries()) {
+          if (!p.settled) {
+            pose.position.lerpVectors(p.previous, p.position, alpha);
+            pose.quaternion.slerpQuaternions(p.before, p.rotation, alpha);
+            boards.poses[i].compose(pose.position, pose.quaternion, pose.scale);
+            p.settled = p.sleeping;
+          }
+          bounds.center.setFromMatrixPosition(boards.poses[i]);
+          bounds.radius = p.radius;
+          sphere.union(bounds);
+        }
       }
       const t = Math.max(0, age - (1 - alpha) * dt);
       flakes.visible = t < 0.42;
@@ -235,20 +299,49 @@ export class WoodDebris {
     }
   }
   private remove(index: number) {
-    const [{ parts, boards, flakes }] = this.bursts.splice(index, 1);
-    for (const p of parts) this.world.removeRigidBody(p.body);
+    const [burst] = this.bursts.splice(index, 1);
+    const { parts, boards, flakes } = burst;
+    for (const part of parts) {
+      // Reuse up to one panel's worth of bodies during sustained fire.
+      // Strip the old contact shape immediately. No dormant bodies remain
+      // once the last burst expires or the room resets.
+      if (this.bursts.length && this.recycled.length < maxPieces) {
+        this.world.removeCollider(part.body.collider(0), true);
+        // Removal normally updates inertia on the next step. A fragment
+        // can get a new collider before that step, even on this same tick.
+        part.body.recomputeMassPropertiesFromColliders();
+        part.body.setEnabled(false);
+        this.recycled.push(part);
+      } else this.world.removeRigidBody(part.body);
+    }
+    if (!this.bursts.length) this.releaseBodies();
+    parts.length = 0;
     this.group.remove(boards, flakes);
-    boards.dispose();
-    flakes.dispose();
+    if (this.spare.length < spareBursts) this.spare.push(burst);
+    else {
+      boards.dispose();
+      flakes.dispose();
+    }
+  }
+  private releaseBodies() {
+    for (const p of this.recycled) this.world.removeRigidBody(p.body);
+    this.recycled.length = 0;
   }
   clearFrom(start: number) {
     for (let i = this.bursts.length - 1; i >= 0; i--)
       if (this.bursts[i].id >= start) this.remove(i);
+    this.releaseBodies();
   }
   dispose() {
     this.clearFrom(0);
+    for (const { boards, flakes } of this.spare) {
+      boards.removeFromParent();
+      flakes.removeFromParent();
+      boards.dispose();
+      flakes.dispose();
+    }
+    this.spare.length = 0;
     this.veneer.dispose();
-    this.material.dispose();
     this.fiber.dispose();
     this.sapwood.dispose();
   }

@@ -9,7 +9,14 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import { LAB, LAB_SCOPE, PEGS, POOL } from "@/constants/lab";
+import {
+  BARREL_RAMP,
+  DROP_SLOTS,
+  LAB,
+  LAB_SCOPE,
+  PEGS,
+  POOL,
+} from "@/constants/lab";
 import { DEBRIS_COLLISION_GROUPS } from "@/constants/physics";
 import { rooms } from "@/level/layout";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
@@ -1416,7 +1423,7 @@ it.each([-1, 1])(
     expect(p.board!.pins.size).toBe(2);
     view.draw(lab, 1, -1);
     const count = bolts.count;
-    expect(count).toBe(52);
+    expect(count).toBe(53); // Two 26-pin walls and the barrel stop.
     fire(1, sign * 0.84);
     expect(p.board!.pins.size).toBe(1);
     expect(bolts.count).toBe(count - 1);
@@ -1551,49 +1558,166 @@ it("keeps the drum's rolled hoops and recessed lids inside its physics cylinder"
   geometry.dispose();
 });
 
-it("releases the suspended dummy through successive peg rows without disturbing the pedestal dummy", () => {
-  const doc = new Y.Doc();
-  const shared = new SharedWorld(doc);
-  const range = new RangeSession();
-  range.attach(shared, 1, "Player");
-  session = new PropSession(lab, shared, 1);
-  onTestFinished(() => {
-    range.attach(null, 1, "");
-    doc.destroy();
-  });
-  const dummy = lab.parts.filter((p) => p.anchor === "drop");
-  const target = dummy.find((p) => p.model === "torso")!;
-  const start = target.position.clone();
-  const eye = new Vector3(-46, 1.75, LAB.z);
-  const direction = start.clone().sub(eye).normalize();
-  const cast = rangeCast(world, RAPIER);
-  range.update(1, eye, "dragon");
-  range.launch(
-    "dragon",
-    "release",
-    eye,
-    eye.clone().addScaledVector(direction, 0.2),
-    direction,
-    cast,
+it("leaves two metres open above the peg mounts under the loaded ramp and suspended dummies", () => {
+  const top =
+    PEGS.bottom +
+    (PEGS.rows - 1) * PEGS.rise +
+    PEGS.plateOffset +
+    PEGS.plateHeight / 2;
+  const gap = new RAPIER.Cuboid(
+    PEGS.length / 2 - 0.001,
+    1,
+    (PEGS.columns * PEGS.pitch) / 2,
   );
-  range.advanceBullets(1.1, cast);
-  expect(dummy.every((p) => p.body.isDynamic())).toBe(true);
-  const contacts = new Set<number>();
-  for (let i = 0; i < 360; i++) {
-    step(1);
-    for (const p of dummy)
-      world.contactPairsWith(p.body.collider(0), (c) => {
-        if (c.shapeType() === RAPIER.ShapeType.TriMesh)
-          contacts.add(Math.round((p.position.y - PEGS.bottom) / PEGS.rise));
-      });
-  }
-  expect(contacts.has(PEGS.rows - 1)).toBe(true);
-  expect(contacts.size).toBeGreaterThanOrEqual(3);
-  expect(target.position.y).toBeLessThan(PEGS.bottom);
-  expect(lab.parts[get("torso")].body.isFixed()).toBe(true);
-  session.resetLab();
-  session.before(eye);
-  const restored = lab.parts[target.data.physicsProp];
-  expect(restored.body.isFixed()).toBe(true);
-  expect(restored.position).toEqual(start);
+  expect(
+    world.intersectionWithShape(
+      new Vector3(PEGS.wall + PEGS.length / 2, top + 1, LAB.z),
+      new Quaternion(),
+      gap,
+    ),
+  ).toBeNull();
 });
+
+it.each(["stopper", "decking"] as const)(
+  "shooting the %s from the floor releases the sleeping barrels through the pegs",
+  (model) => {
+    const doc = new Y.Doc();
+    const shared = new SharedWorld(doc);
+    const range = new RangeSession();
+    range.attach(shared, 1, "Player");
+    session = new PropSession(lab, shared, 1);
+    onTestFinished(() => {
+      range.attach(null, 1, "");
+      doc.destroy();
+    });
+    const drums = lab.parts.filter(
+      (p) => p.model === "drum" && p.position.y > BARREL_RAMP.height,
+    );
+    const home = drums.map((p) => p.position.clone());
+    const stop = lab.parts[get("stopper")];
+    const target = lab.parts[get(model)];
+    const joints = world.impulseJoints.len();
+    expect(drums).toHaveLength(BARREL_RAMP.barrels);
+    step(450);
+    expect(drums.every((p) => p.body.isSleeping())).toBe(true);
+    const eye = new Vector3(-43, 1.75, LAB.z);
+    const dir = target.position.clone().sub(eye).normalize();
+    const cast = rangeCast(world, RAPIER);
+    function shoot(i: number) {
+      range.update(i, eye, "dragon");
+      range.launch(
+        "dragon",
+        "release" + i,
+        eye,
+        eye.clone().addScaledVector(dir, 0.2),
+        dir,
+        cast,
+      );
+      range.advanceBullets(i + 0.2, cast);
+      step(9);
+    }
+    shoot(1);
+    expect(target.broken).toBe(false);
+    expect(stop.board!.pins.size).toBe(1);
+    shoot(2);
+    expect(target.broken).toBe(true);
+    expect(stop.board!.pins.size).toBe(0);
+    const contacts = drums.map(() => new Set<number>());
+    for (let t = 0; t < 12 / PHYSICS_STEP; t++) {
+      step(1);
+      drums.forEach((p, j) =>
+        world.contactPairsWith(p.body.collider(0), (c) => {
+          if (c.shapeType() === RAPIER.ShapeType.TriMesh)
+            contacts[j].add(
+              Math.round((p.position.y - PEGS.bottom) / PEGS.rise),
+            );
+        }),
+      );
+    }
+    expect(contacts.every((rows) => rows.size >= 3)).toBe(true);
+    expect(drums.every((p) => p.position.y < 1)).toBe(true);
+    expect(
+      lab.parts
+        .filter((p) => p.anchor?.startsWith("drop"))
+        .every((p) => p.body.isFixed()),
+    ).toBe(true);
+    session.resetLab();
+    session.before(eye);
+    step(3);
+    expect(world.impulseJoints.len()).toBe(joints);
+    expect(lab.parts[get("stopper")].board!.pins.size).toBe(1);
+    drums.forEach((p, i) =>
+      expect(
+        lab.parts[p.data.physicsProp].position.distanceTo(home[i]),
+      ).toBeLessThan(0.04),
+    );
+  },
+);
+
+it("lets the uphill drums fall through a missing middle section while the stop holds the rest", () => {
+  step(450);
+  const drums = lab.parts.filter(
+    (p) => p.model === "drum" && p.position.y > BARREL_RAMP.height,
+  );
+  const id = get("decking") + Math.floor(BARREL_RAMP.sections / 2);
+  lab.damagePanel(id, 0, "gap", new Vector3(), west, sheetHealth, 0, false);
+  step(240);
+  expect(drums[0].position.y).toBeGreaterThan(BARREL_RAMP.height);
+  expect(drums.at(-1)!.position.y).toBeLessThan(BARREL_RAMP.height - 1);
+  expect(lab.parts[get("stopper")].board!.pins.size).toBe(1);
+});
+
+it.each(DROP_SLOTS)(
+  "releases $anchor through successive peg rows without disturbing the other dummies",
+  ({ anchor }) => {
+    const doc = new Y.Doc();
+    const shared = new SharedWorld(doc);
+    const range = new RangeSession();
+    range.attach(shared, 1, "Player");
+    session = new PropSession(lab, shared, 1);
+    onTestFinished(() => {
+      range.attach(null, 1, "");
+      doc.destroy();
+    });
+    const dummy = lab.parts.filter((p) => p.anchor === anchor);
+    const target = dummy.find((p) => p.model === "torso")!;
+    const start = target.position.clone();
+    const eye = new Vector3(-46, 1.75, LAB.z);
+    const direction = start.clone().sub(eye).normalize();
+    const cast = rangeCast(world, RAPIER);
+    range.update(1, eye, "dragon");
+    range.launch(
+      "dragon",
+      "release",
+      eye,
+      eye.clone().addScaledVector(direction, 0.2),
+      direction,
+      cast,
+    );
+    range.advanceBullets(1.2, cast);
+    expect(dummy.every((p) => p.body.isDynamic())).toBe(true);
+    const contacts = new Set<number>();
+    for (let i = 0; i < 8 / PHYSICS_STEP; i++) {
+      step(1);
+      for (const p of dummy)
+        world.contactPairsWith(p.body.collider(0), (c) => {
+          if (c.shapeType() === RAPIER.ShapeType.TriMesh)
+            contacts.add(Math.round((p.position.y - PEGS.bottom) / PEGS.rise));
+        });
+    }
+    expect(contacts.has(PEGS.rows - 1)).toBe(true);
+    expect(contacts.size).toBeGreaterThanOrEqual(3);
+    expect(target.position.y).toBeLessThan(1);
+    expect(lab.parts[get("torso")].body.isFixed()).toBe(true);
+    for (const other of DROP_SLOTS) {
+      if (other.anchor === anchor) continue;
+      const rig = lab.rigs.get(other.anchor)!;
+      expect(rig.parts.every((p) => p.body.isFixed())).toBe(true);
+    }
+    session.resetLab();
+    session.before(eye);
+    const restored = lab.parts[target.data.physicsProp];
+    expect(restored.body.isFixed()).toBe(true);
+    expect(restored.position).toEqual(start);
+  },
+);

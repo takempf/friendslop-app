@@ -1,19 +1,31 @@
 import type Rapier from "@dimforge/rapier3d-compat";
 import { Quaternion, Vector2, Vector3 } from "three";
+import { BARREL_RAMP } from "@/constants/lab";
 import type { Sheet } from "./crate";
 import type { PropWorld } from "./PropWorld";
 import type { Buoyancy } from "./buoyancy";
 
-// All three sections face +X. The rails are sawn along Z, the uprights along Y.
+// In board space the sawn face points along +X. Rails run along Z,
+// other timbers along Y. The ramp turns the whole board into place.
 export const lumber = {
   plank: { size: [0.036, 2.4, 0.194], mass: 6.6, lift: 1.85 },
   rail: { size: [0.068, 0.18, 3.04], mass: 14, lift: 1.85 },
   post: { size: [0.12, 2.46, 0.16], mass: 19, lift: 1.85 },
+  decking: {
+    size: [0.13, BARREL_RAMP.depth, BARREL_RAMP.pitch - 0.006],
+    mass: 92,
+    lift: 1.85,
+  },
+  stopper: { size: [0.21, BARREL_RAMP.depth, 0.76], mass: 83, lift: 1.85 },
 } satisfies Record<string, Buoyancy>;
 
 const postSpacing = 1.41;
 const railSpacing = 0.84;
 const height = 1.25;
+
+export function isLumber(model: string): model is keyof typeof lumber {
+  return Object.hasOwn(lumber, model);
+}
 
 function sawnBoard(model: keyof typeof lumber): Sheet {
   const [depth, y, z] = lumber[model].size;
@@ -37,11 +49,14 @@ function sawnBoard(model: keyof typeof lumber): Sheet {
     normal: new Vector3(1, 0, 0),
     shift: new Vector2(0.22, 0.17),
     fasteners:
-      model === "post"
-        ? []
-        : [-1, 1].map(
-            (s) => new Vector2(0, s * (horizontal ? postSpacing : railSpacing)),
-          ),
+      model === "stopper"
+        ? [new Vector2(-0.15, 0)]
+        : model === "plank" || horizontal
+          ? [-1, 1].map(
+              (s) =>
+                new Vector2(0, s * (horizontal ? postSpacing : railSpacing)),
+            )
+          : [],
     outline: [
       new Vector2(-w, -h),
       new Vector2(w, -h),
@@ -55,6 +70,8 @@ export const wallSheets = {
   plank: sawnBoard("plank"),
   rail: sawnBoard("rail"),
   post: sawnBoard("post"),
+  decking: sawnBoard("decking"),
+  stopper: sawnBoard("stopper"),
 };
 
 type Pin = {
@@ -66,6 +83,7 @@ type Pin = {
 export type Member = {
   sheet: Sheet;
   pins: Set<Pin>;
+  load?: Rapier.RigidBody[];
 };
 
 export function buildWall(state: PropWorld, x: number, z: number) {
@@ -161,5 +179,8 @@ export function cutPins(
     front.pins.delete(pin);
     back.pins.delete(pin);
   }
+  // A resting load can span multiple sleeping contact islands. Removing
+  // the collider by itself only wakes some of the supported bodies.
+  if (cut || shattered) for (const body of board.load ?? []) body.wakeUp();
   return cut;
 }

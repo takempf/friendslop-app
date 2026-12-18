@@ -1,8 +1,14 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { RangeSession } from "./RangeSession";
 const Context = createContext<RangeSession | null>(null);
-export function FiringRangeProvider({ children }: { children: ReactNode }) {
-  const [session] = useState(() => new RangeSession());
+export function FiringRangeProvider({
+  children,
+  now,
+}: {
+  children: ReactNode;
+  now?: () => number;
+}) {
+  const [session] = useState(() => new RangeSession(now));
   return <Context.Provider value={session}>{children}</Context.Provider>;
 }
 // eslint-disable-next-line react-refresh/only-export-components

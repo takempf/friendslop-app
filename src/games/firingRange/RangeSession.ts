@@ -2,8 +2,8 @@ import type { ISharedWorld } from "@/sync/ISharedWorld";
 import { LAB_SCOPE, inLab } from "@/constants/lab";
 import { TARGETS } from "@/constants/range";
 import {
-  breakPlate,
   fractureAge,
+  type Contact as PlateContact,
   type Fracture,
   PLATE_SCOPE,
   REPAIR_SECONDS,
@@ -12,10 +12,13 @@ import {
 import { Vector3 } from "three";
 import {
   activeTrial,
+  BULLSEYE_DAMAGE,
   createTrial,
+  damageAfterHit,
   finishTrial,
   hitTarget,
-  HITS_TO_BREAK,
+  TARGET_HP,
+  holesAfterHit,
   inFiringBay,
   isTrial,
   RANGE_SCOPE,
@@ -24,6 +27,7 @@ import {
   type TargetHit,
   type Tier,
   type Trial,
+  validHoles,
 } from "./trials";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { WEAPONS, type WeaponId } from "./weapons";
@@ -37,18 +41,24 @@ import {
 
 export const SHOT_SCOPE = "firing-range-shots:v2";
 export const IMPACT_SCOPE = "firing-range-impacts:v1";
+export type PracticeHit = Fracture & { damage: number; holes?: PlateContact[] };
+
 export class RangeSession {
+  readonly now: () => number;
+  constructor(now = () => Date.now() / 1000) {
+    this.now = now;
+  }
   world: ISharedWorld | null = null;
   myId = -1;
   name = "Player";
   connected = new Set<number>();
   winner: Trial | undefined;
-  notice = "Free practice · Break targets in one hit or select a timed trial.";
+  notice = `Free practice · ${TARGET_HP} HP per target · Bullseyes deal ${BULLSEYE_DAMAGE} damage.`;
   resetWeapon = 0;
   lastHitUntil = 0;
   lastHitPoints = 0;
   lastHitBroke = false;
-  private practice?: Map<number, Fracture>;
+  private practice?: Map<number, PracticeHit>;
   recoverUntil = 0;
   effectSequence = 0;
   private readonly bullets: Bullet[] = [];
@@ -198,11 +208,25 @@ export class RangeSession {
   target(index: number, now: number) {
     const target = targetAt(index, this.winner, now);
     if (!this.winner && this.world) {
-      this.practice ??= this.world.records<Fracture>(PLATE_SCOPE);
-      const fracture = this.practice.get(TARGETS[index].plateId);
-      if (fractureAge(this.world, fracture, now) < REPAIR_SECONDS) {
+      this.practice ??= this.world.records<PracticeHit>(PLATE_SCOPE);
+      const hit = this.practice.get(TARGETS[index].plateId);
+      if (!hit) return target;
+      const age = fractureAge(this.world, hit, now);
+      // Partial damage lasts until the face breaks. Only then start the
+      // shared repair clock, including for older break-only records.
+      if (hit.damage === undefined || hit.damage === TARGET_HP) {
+        if (age >= REPAIR_SECONDS) return target;
         target.visible = false;
-        target.damage = HITS_TO_BREAK;
+        target.damage = TARGET_HP;
+      } else if (
+        Number.isFinite(age) &&
+        Number.isInteger(hit.damage) &&
+        hit.damage > 0 &&
+        hit.damage < TARGET_HP &&
+        validHoles(hit.holes)
+      ) {
+        target.damage = hit.damage;
+        target.holes = hit.holes;
       }
     }
     return target;
@@ -268,22 +292,34 @@ export class RangeSession {
     return nearest;
   }
 
+  private damagePractice(index: number, now: number, hit?: TargetHit) {
+    const target = this.target(index, now);
+    if (!this.world || !target.visible) return false;
+    // A proximity blast shatters the whole face, just as in a trial.
+    const damage = hit ? damageAfterHit(target.damage, hit) : TARGET_HP;
+    const holes = hit && holesAfterHit(target.holes, hit, damage);
+    this.world.setRecord(PLATE_SCOPE, TARGETS[index].plateId, {
+      owner: this.myId,
+      time: now,
+      damage,
+      ...(hit && { contact: hit.contact }),
+      ...(holes && { holes }),
+    } satisfies PracticeHit);
+    return damage === TARGET_HP;
+  }
+
   private credit(hit: TargetHit, now: number, scoring: boolean) {
+    if (this.winner && !scoring) return;
     this.lastHitUntil = now + 0.2;
     this.lastHitPoints = scoring ? hit.points : 0;
-    this.lastHitBroke =
-      !this.winner ||
-      (scoring && this.winner.damage[hit.index] === HITS_TO_BREAK - 1);
-    if (!this.winner && this.world)
-      breakPlate(
-        this.world,
-        TARGETS[hit.index].plateId,
-        this.myId,
-        now,
-        hit.contact,
-      );
-    if (scoring && this.winner)
-      this.save(recordShot(this.winner, [hit], now, false));
+    if (!this.winner) {
+      this.lastHitBroke = this.damagePractice(hit.index, now, hit);
+    } else {
+      const trial = recordShot(this.winner, [hit], now, false);
+      this.lastHitBroke = trial.damage[hit.index] === TARGET_HP;
+      this.save(trial);
+    }
+    return hit.damage === BULLSEYE_DAMAGE ? "bullseye" : "target";
   }
 
   // Count attempts when fired, even if the timer expires during flight.
@@ -323,7 +359,11 @@ export class RangeSession {
         "melee",
       );
     }
-    if (hit) this.credit(hit, now, scoring);
+    if (hit) {
+      const kind = this.credit(hit, now, scoring);
+      if (kind)
+        this.effect(origin, hit.point, weapon, now, false, shotId, {}, kind);
+    }
     return hit;
   }
 
@@ -411,10 +451,10 @@ export class RangeSession {
         if (travel === undefined) continue;
         const at = time + age + travel * secondsPerMetre;
         const point = hit?.point ?? direction.multiplyScalar(travel).add(start);
-        if (hit) {
-          hit.bullet = true;
-          this.credit(hit, at, bullet.scoring && this.canScore(at));
-        }
+        if (hit) hit.bullet = true;
+        const kind = hit
+          ? this.credit(hit, at, bullet.scoring && this.canScore(at))
+          : undefined;
         this.effect(
           origin,
           point,
@@ -423,6 +463,7 @@ export class RangeSession {
           false,
           id,
           hit ? undefined : contact,
+          kind,
         );
         stopped = true;
         break;
@@ -461,23 +502,22 @@ export class RangeSession {
         .map((t) => ({
           index: t.index,
           points: 10,
+          damage: TARGET_HP,
           distance: t.point.distanceTo(position),
           point: t.point,
           contact: { x: 0, y: 0 },
         }));
       const trial = {
         ...this.winner,
-        damage: [...this.winner.damage],
         pendingMines: this.winner.pendingMines.filter((id) => id !== token),
       };
-      for (const hit of hits) trial.damage[hit.index] = HITS_TO_BREAK - 1;
       this.save(recordShot(trial, hits, now, false));
       this.recoverUntil = now + 10;
     } else if (!trialId && !this.winner && this.world) {
-      for (const [i, { plateId }] of TARGETS.entries()) {
+      for (const i of TARGETS.keys()) {
         const target = this.target(i, now);
         if (target.visible && target.point.distanceToSquared(position) <= 16)
-          breakPlate(this.world, plateId, this.myId, now);
+          this.damagePractice(i, now);
       }
     }
     this.effect(position, position, "dragon", now, true);
@@ -490,7 +530,7 @@ export class RangeSession {
     explosion = false,
     id = `${this.myId}:${++this.effectSequence}:${now}`,
     { prop, face, normal, localPoint }: Contact = {},
-    kind?: "melee",
+    kind?: "melee" | "target" | "bullseye",
   ) {
     strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0);
     this.world?.emit(explosion ? SHOT_SCOPE : IMPACT_SCOPE, {

@@ -21,7 +21,7 @@ import { HeldAim } from "@/gameplay/HeldAim";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import { useGunBehavior } from "./useGunBehavior";
 import { RangeEffects } from "./RangeEffects";
-import { SHOT_SCOPE, type RangeSession } from "./RangeSession";
+import { IMPACT_SCOPE, SHOT_SCOPE, type RangeSession } from "./RangeSession";
 import { flightPosition } from "./ballistics";
 import { boreY } from "./gunModels";
 import { WEAPONS } from "./weapons";
@@ -37,7 +37,7 @@ const doc = new Y.Doc();
 const sync = { world: new SharedWorld(doc) };
 vi.mock("@/sync/GameSyncProvider", () => ({ useGameSync: () => ({ sync }) }));
 vi.mock("@/audio/AudioManager", () => ({
-  audioManager: { playWeaponSound: vi.fn() },
+  audioManager: { playWeaponSound: vi.fn(), playTargetHit: vi.fn() },
 }));
 
 it("aligns launch and moving tracers with the held barrel, including recoil on the next shot", async () => {
@@ -155,6 +155,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   advance(frame);
   expect(trails.count).toBe(1);
   expect(impacts.count).toBe(0);
+  expect(audioManager.playTargetHit).not.toHaveBeenCalled();
   const matrix = new Matrix4();
   trails.getMatrixAt(0, matrix);
   const tail = new Vector3(0, -0.5, 0).applyMatrix4(matrix);
@@ -165,15 +166,29 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   ).toBeLessThan(1e-5);
   expect(tick(1).y).toBeGreaterThan(first.y);
   for (let i = 2; i < 6; i++) tick(i);
-  expect(range.mine?.score).toBe(10);
+  expect(range.mine?.score).toBe(20);
   expect(trails.count).toBe(0);
   expect(impacts.count).toBe(1);
   impacts.getMatrixAt(0, matrix);
   expect(
     new Vector3().setFromMatrixPosition(matrix).distanceTo(bull),
   ).toBeLessThan(0.001);
+  expect(audioManager.playTargetHit).toHaveBeenCalledExactlyOnceWith(
+    expect.any(Array),
+    true,
+  );
   const second = tick(6);
   checkBarrel(1, second);
   expect(second.y).toBeGreaterThan(first.y);
   expect(audioManager.playWeaponSound).toHaveBeenCalledTimes(2);
+  const to = bull
+    .clone()
+    .add(new Vector3(0.25, 0, 0))
+    .toArray();
+  const cue = { id: "other-player", time: now, to, kind: "target" };
+  sync.world.receive(IMPACT_SCOPE, cue);
+  sync.world.receive(IMPACT_SCOPE, cue);
+  sync.world.receive(IMPACT_SCOPE, { id: "wall", time: now, to });
+  expect(audioManager.playTargetHit).toHaveBeenCalledTimes(2);
+  expect(audioManager.playTargetHit).toHaveBeenLastCalledWith(to, false);
 });

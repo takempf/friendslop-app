@@ -21,6 +21,28 @@
   bottom: max(var(--tk-space-4), env(safe-area-inset-bottom));
   max-width: min(40rem, calc(100% - 26rem));
 }
+.targetHealth {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.targetHealth > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% calc(-100% - 4px);
+  width: clamp(32px, 4.8vmin, 64px);
+  height: clamp(6px, 0.7vmin, 9px);
+  padding: 1px;
+  background: rgb(0 0 0 / 65%);
+}
+.targetHealth span {
+  display: block;
+  height: 100%;
+  background: #c4504e;
+  transform-origin: left;
+}
 .hint {
   margin-top: var(--tk-space-1);
   color: var(--tk-fg-muted);

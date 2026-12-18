@@ -73,7 +73,11 @@ it("continues in free practice after a drop and never carries damage into a new 
   range.advanceBullets(4.01, clear);
   expect(range.target(0, 4.01).visible).toBe(true);
   range.advanceBullets(4.09, clear);
-  expect(range.target(0, 4.09).visible).toBe(false);
+  expect(range.target(0, 4.09)).toMatchObject({
+    visible: true,
+    damage: 2,
+    holes: [expect.objectContaining({ x: 0 })],
+  });
   range.update(5, eye, "falcon9");
   range.launch("falcon9", "two", eye, muzzle, forward, clear);
   range.start("falcon9", "bronze", 2, eye);
@@ -119,7 +123,8 @@ it.each(["bronze", "gold"] as const)(
     range.advanceBullets(5.2, clear);
     expect(range.mine?.score).toBe(0);
     range.advanceBullets(5.4, clear);
-    expect(range.mine).toMatchObject({ shots: 1, hits: 1, score: 10 });
+    expect(range.mine).toMatchObject({ shots: 1, hits: 1, score: 20 });
+    expect(range.mine?.damage[5]).toBe(2);
     const { time, to } = impacts.mock.calls[0][0];
     expect(
       new Vector3().fromArray(to).distanceTo(range.target(5, time).point),

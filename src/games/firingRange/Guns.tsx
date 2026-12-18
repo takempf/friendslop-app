@@ -44,7 +44,7 @@ function Gun({
   const flash = useRef<Group>(null);
   const metal = useRef<MeshStandardMaterial>(null);
   useFrame(() => {
-    const now = Date.now() / 1000;
+    const now = range.now();
     const data = entityGameData.current.get(id);
     const owner = ownerIds.current.get(id);
     const correction =

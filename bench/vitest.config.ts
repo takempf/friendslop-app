@@ -17,6 +17,6 @@ export default defineConfig({
     environment: "happy-dom",
     silent: false,
     reporters: ["verbose"],
-    testTimeout: 180000,
+    testTimeout: 600000,
   },
 });

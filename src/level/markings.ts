@@ -1,4 +1,5 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
+import { BULLSEYE_RADIUS_RATIO } from "@/constants/range";
 import { gates } from "./fixtures";
 
 export const signal = { orange: "#ff4b16", blue: "#104fef", green: "#008568" };
@@ -19,8 +20,7 @@ export function targetInk() {
   const { map, ctx } = sheet(1024, 512);
   ctx.fillStyle = "#fffaf1";
   ctx.fillRect(0, 0, 1024, 512);
-  const dark = "#17212d",
-    amber = "#ff5a19";
+  const dark = "#17212d";
   ctx.translate(256, 256);
   ctx.scale(256, 256);
   // Kiln-fired clay on the unglazed back, with a pressed foot ring.
@@ -49,8 +49,8 @@ export function targetInk() {
     [0.8, "#18529d"],
     [0.5, dark],
     [0.485, "#fffaf1"],
-    [0.215, dark],
-    [0.2, amber],
+    [BULLSEYE_RADIUS_RATIO + 0.015, dark],
+    [BULLSEYE_RADIUS_RATIO, "#e5352f"],
   ] as const) {
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, 2 * Math.PI);

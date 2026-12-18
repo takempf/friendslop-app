@@ -20,9 +20,11 @@ const heading = new Vector3(),
 export function WorldProps({
   active,
   probe,
+  propsRef,
 }: {
   active: boolean;
   probe: RoomProbe;
+  propsRef?: React.RefObject<SummitProps | null>;
 }) {
   const { rapier, world } = useRapier();
   const { camera, size } = useThree();
@@ -36,6 +38,7 @@ export function WorldProps({
   useLayoutEffect(() => {
     const parent = mount.current!;
     const props = new SummitProps(rapier, world);
+    if (propsRef) propsRef.current = props;
     const view = createDisplay(props, probe);
     props.onSplash = view.splash;
     props.onSplinter = (hit) =>
@@ -51,13 +54,14 @@ export function WorldProps({
     view.draw(props, 1, -1);
     parent.add(view.group);
     return () => {
+      if (propsRef) propsRef.current = null;
       parent.remove(view.group);
       view.dispose();
       state.dispose();
       session.current = null;
       display.current = null;
     };
-  }, [rapier, world, probe, sync, myId, heldPropRef]);
+  }, [rapier, world, probe, sync, myId, heldPropRef, propsRef]);
 
   // Resolve the nearest unobstructed prop with the same ray in every room.
   useLayoutEffect(() => {

@@ -3,14 +3,12 @@ import { RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
 import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
 import { extend } from "@react-three/fiber";
 import { useEffect } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   BatchedMesh,
-  BoxGeometry,
   CanvasTexture,
-  Color,
   Matrix4,
   InstancedMesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   Points,
   Vector3,
@@ -21,6 +19,7 @@ import { SharedWorld } from "@/sync/SharedWorld";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { REPAIR_SECONDS } from "@/level/plates";
 import { Targets } from "./Targets";
+import { RangeHUD } from "./RangeHUD";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import type { RangeSession } from "./RangeSession";
 
@@ -31,14 +30,15 @@ vi.mock("@/audio/AudioManager", () => ({
 vi.mock("@/level/markings", () => ({
   targetInk: () => new CanvasTexture(document.createElement("canvas")),
 }));
-extend({
-  BoxGeometry,
-  InstancedMesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-});
+extend({ InstancedMesh, MeshStandardMaterial });
 
 async function setup() {
+  const ui = document.createElement("div");
+  ui.innerHTML = renderToStaticMarkup(<RangeHUD />);
+  document.body.append(ui);
+  onTestFinished(() => ui.remove());
+  const health = ui.querySelector<HTMLElement>("#range-health")!;
+  const bars = health.querySelectorAll<HTMLElement>('[role="meter"]');
   let physics!: ReturnType<typeof useRapier>;
   const doc = new Y.Doc();
   const shared = new SharedWorld(doc);
@@ -68,32 +68,41 @@ async function setup() {
     );
   }
   const mount = await createPhysicsScene();
-  const { scene, advance } = await mount(
+  const { scene, advance, camera } = await mount(
     <FiringRangeProvider>
       <Fixture />
     </FiringRangeProvider>,
   );
+  camera.position.copy(eye);
   onTestFinished(() => {
     range.attach(null, 1, "Tester");
     doc.destroy();
     sound.mockClear();
   });
-  return { range, scene, advance, physics, eye, downrange };
+  return {
+    range,
+    scene,
+    advance,
+    physics,
+    eye,
+    downrange,
+    camera,
+    health,
+    bars,
+  };
 }
 
 it("renders debris once per break, keeps the carrier, and restores the face after practice and a trial", async () => {
-  const { range, scene, advance, eye, downrange } = await setup();
+  const { range, scene, advance, eye, downrange, camera, bars } = await setup();
   const face = scene.getObjectByName("range:targets") as InstancedMesh;
-  const meter = scene.getObjectByName("range:meters") as InstancedMesh;
+  expect(scene.getObjectByName("range:meters")).toBeUndefined();
+  expect(bars).toHaveLength(TARGETS.length);
+  const bar = bars[0];
+  const fill = bar.querySelector("span")!;
   const clamps = scene.getObjectByName("range:clamps") as InstancedMesh;
   const debris = scene.getObjectByName("range:chips")!;
   const dust = debris.children.find((o) => o instanceof Points)!;
   const matrix = new Matrix4();
-  const color = new Color();
-  function meterWidth() {
-    meter.getMatrixAt(0, matrix);
-    return new Vector3().setFromMatrixScale(matrix).x;
-  }
   face.geometry.computeBoundingBox();
   const size = face.geometry.boundingBox!.getSize(new Vector3());
   expect(size.x).toBeCloseTo(TARGET_RADIUS * 2, 5);
@@ -105,18 +114,31 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   });
   advance(0);
   expect(face.count).toBe(TARGETS.length);
+  expect(bar.hidden).toBe(false);
+  expect(bar.getAttribute("aria-valuenow")).toBe("4");
   const version = face.instanceMatrix.version;
   advance(0.01);
   expect(face.instanceMatrix.version).toBe(version);
-  range.shoot(eye, downrange, 100, now, "falcon9");
-  advance(0.02);
+  const white = eye.clone().add(new Vector3(0.25, 0, 0));
+  for (let i = 1; i <= 4; i++) {
+    range.shoot(white, downrange, 100, now, "falcon9");
+    advance(0.01 + i * 0.005);
+    if (i < 4) {
+      expect(face.count).toBe(TARGETS.length);
+      expect(sound).not.toHaveBeenCalled();
+      expect(bar.hidden).toBe(false);
+      expect(bar.getAttribute("aria-valuenow")).toBe(String(4 - i));
+      expect(fill.style.transform).toBe(`scaleX(${1 - i / 4})`);
+    }
+  }
   advance(0.04);
   expect(face.count).toBe(TARGETS.length - 1);
   face.getMatrixAt(0, matrix);
   expect(matrix.elements[12]).toBeCloseTo(TARGETS[1].x);
   expect(clamps.count).toBe(TARGETS.length);
-  meter.getColorAt(0, color);
-  expect(color.getHex()).toBe(0xff4320);
+  expect(bar.hidden).toBe(true);
+  expect(bar.getAttribute("aria-valuenow")).toBe("0");
+  expect(fill.style.transform).toBe("scaleX(0)");
   const chips = debris.children.find((o) => o instanceof BatchedMesh)!;
   expect(chips.instanceCount).toBeGreaterThan(0);
   expect(dust.visible).toBe(true);
@@ -124,23 +146,25 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   now += REPAIR_SECONDS;
   advance(0.06);
   expect(face.count).toBe(TARGETS.length);
+  expect(bar.hidden).toBe(false);
+  expect(fill.style.transform).toBe("scaleX(1)");
   range.start("falcon9", "bronze", now, eye);
   advance(0.08);
   expect(face.count).toBe(0);
-  meter.getColorAt(0, color);
-  expect(color.getHex()).toBe(0xffb134);
+  expect([...bars].every((bar) => bar.hidden)).toBe(true);
   expect(sound).toHaveBeenCalledOnce();
   now += 3;
   advance(0.1);
   expect(face.count).toBe(TARGETS.length);
-  for (let i = 1; i <= 4; i++) {
+  for (let i = 1; i <= 2; i++) {
     now += 0.3;
     range.shoot(eye, downrange, 100, now, "falcon9");
     advance(0.1 + i * 0.02);
-    if (i < 4) expect(meterWidth()).toBeCloseTo(1 - i / 4);
+    if (i === 1) expect(fill.style.transform).toBe("scaleX(0.5)");
   }
   expect(sound).toHaveBeenCalledTimes(2);
   expect(face.count).toBe(TARGETS.length - 1);
+  expect(bar.hidden).toBe(true);
   now += REPAIR_SECONDS;
   advance(0.2);
   expect(face.count).toBe(TARGETS.length - 1);
@@ -148,12 +172,11 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   range.update(now, eye, "falcon9");
   advance(0.22);
   expect(face.count).toBe(TARGETS.length);
-  expect(meterWidth()).toBe(1);
+  expect(bar.hidden).toBe(false);
+  expect(fill.style.transform).toBe("scaleX(1)");
   expect(range.mine?.status).toBe("failed");
-  meter.getColorAt(0, color);
-  expect(color.getHex()).toBe(0x72ffdf);
 
-  // In gold trials the meters rotate and travel with their faces.
+  // Gold faces turn in 3D. Their bars only translate in screen space.
   range.start("falcon9", "gold", now, eye);
   now += 3.5;
   advance(0.24);
@@ -164,11 +187,40 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
     new Vector3().setFromMatrixPosition(matrix).distanceTo(target.point),
   ).toBeLessThan(1e-5);
   expect(matrix.elements[8]).toBeCloseTo(Math.sin(target.angle));
-  const offset = new Vector3(0, 0.856, 0.094).applyMatrix4(matrix);
-  meter.getMatrixAt(0, matrix);
-  expect(
-    new Vector3().setFromMatrixPosition(matrix).distanceTo(offset),
-  ).toBeLessThan(1e-5);
+  const anchor = target.point
+    .clone()
+    .add(new Vector3(0, 0.93, 0))
+    .project(camera);
+  expect(bar.style.transform).toBe(
+    `translate3d(${(1 + anchor.x) * 400}px, ${(1 - anchor.y) * 300}px, 0)`,
+  );
+});
+
+it("tracks a stationary face with the camera and hides bars behind cover or outside the view", async () => {
+  const { advance, camera, health, bars, eye, physics } = await setup();
+  advance(0);
+  const bar = bars[0];
+  const initial = bar.style.transform;
+  expect(health.hidden).toBe(false);
+  expect(bar.hidden).toBe(false);
+  camera.position.x += 1;
+  advance(0.02);
+  expect(bar.style.transform).not.toBe(initial);
+  camera.rotation.y = Math.PI;
+  advance(0.04);
+  expect(bar.hidden).toBe(true);
+  camera.rotation.y = 0;
+  const cover = physics.rapier.ColliderDesc.cuboid(2, 2, 0.5).setTranslation(
+    eye.x,
+    eye.y,
+    eye.z - 3,
+  );
+  physics.world.createCollider(cover);
+  advance(0.06);
+  expect(bar.hidden).toBe(true);
+  camera.position.z = RANGE.entrance + 3;
+  advance(0.08);
+  expect(health.hidden).toBe(true);
 });
 
 it("sprays ceramic dust at a non-breaking bullet strike without losing the target", async () => {
@@ -217,7 +269,7 @@ it("keeps holes fixed to a moving target until it shatters", async () => {
     range.update(now, eye, "falcon9");
     const muzzle = range
       .target(0, now)
-      .point.add(new Vector3(0.09 * i, 0.1, 1));
+      .point.add(new Vector3(0.09 * i, 0.2, 1));
     range.launch("falcon9", String(i), eye, muzzle, downrange, clear);
     now += 0.08;
     range.advanceBullets(now, clear);
@@ -266,9 +318,10 @@ it("keeps six rapid breaks full-size for five seconds each, with little rebound 
         target.y + 0.12,
         eye.z,
       );
-      expect(range.shoot(start, downrange, 100, now, "falcon9")?.index).toBe(
-        index,
-      );
+      for (let shot = 0; shot < 4; shot++)
+        expect(range.shoot(start, downrange, 100, now, "falcon9")?.index).toBe(
+          index,
+        );
     }
     advance(i / 60);
     if (Number.isInteger(index) && index < TARGETS.length) {

@@ -1,0 +1,232 @@
+/* Also embedded in the standalone CLI report, which has no app theme. */
+.benchmark-charts {
+  --line: var(--tk-border, #3d3d3a);
+  --muted: var(--tk-fg-muted, #a8a7a0);
+  --surface: var(--tk-surface-hover, #1c1c1a);
+  --mono: var(--tk-font-mono, ui-monospace, monospace);
+  --good: var(--tk-teal, #77c8c3);
+  --slow: var(--tk-orange, #e89960);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+
+  dl {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    margin: 1rem 0;
+    border-block: 1px solid var(--line);
+  }
+  dl div {
+    padding: 0.8rem 0;
+  }
+  dd {
+    font: 600 clamp(1.25rem, 3vw, 2rem) / 1.25 var(--mono);
+    margin: 0.1rem 0;
+    letter-spacing: -0.05em;
+  }
+  dd small {
+    display: block;
+    letter-spacing: normal;
+    font: 400 0.75rem/1.5 var(--tk-font-sans, system-ui);
+  }
+  dt,
+  .definition,
+  small,
+  figcaption,
+  .caption,
+  thead,
+  .band,
+  .gridline,
+  .budget {
+    color: var(--muted);
+    font-size: 0.75rem;
+  }
+  figure {
+    margin: 1.25rem 0;
+  }
+  figcaption,
+  .caption,
+  .legend,
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1rem;
+  }
+  figcaption strong {
+    font-size: 1rem;
+    color: var(--tk-fg, #efeee8);
+  }
+  .caption {
+    justify-content: space-between;
+    margin-top: 0.6rem;
+  }
+  .filters {
+    margin-left: auto;
+    gap: 0.4rem;
+  }
+  select {
+    color: var(--tk-fg, #efeee8);
+    background: var(--surface);
+    font: inherit;
+    padding: 0.3rem;
+    border: 1px solid var(--line);
+    cursor: pointer;
+  }
+  .legend span::before {
+    content: "";
+    display: inline-block;
+    width: 1rem;
+    margin-right: 0.35rem;
+    vertical-align: middle;
+    border-top: 2px solid currentColor;
+  }
+  .legend span:last-child::before {
+    border-top: 1px dashed;
+  }
+  .mean {
+    color: var(--good);
+  }
+  .peaks,
+  .caption b {
+    color: var(--slow);
+  }
+  .plot {
+    position: relative;
+    display: flex;
+    height: clamp(9rem, 21vh, 14rem);
+    margin: 1rem 0 2rem 3.3rem;
+    font-family: var(--mono);
+  }
+  .gridline,
+  .budget {
+    position: absolute;
+    width: 100%;
+    border-top: 1px solid var(--line);
+    pointer-events: none;
+  }
+  .budget {
+    border-top: 1px dashed currentColor;
+    z-index: 1;
+  }
+  .gridline span,
+  .budget span {
+    position: absolute;
+    right: calc(100% + 0.6rem);
+    transform: translateY(-50%);
+  }
+  .band {
+    position: relative;
+    min-width: 0;
+    box-shadow: inset 1px 0 var(--line);
+    text-align: center;
+  }
+  .band:hover,
+  tbody tr:hover {
+    background: var(--surface);
+  }
+  .band svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin-bottom: 0.25rem;
+    fill: none;
+  }
+  path {
+    stroke: currentColor;
+    vector-effect: non-scaling-stroke;
+  }
+  path.mean {
+    stroke-width: 1.6;
+  }
+  path.clipped {
+    color: var(--tk-red, #ff4a52);
+    stroke-width: 3;
+  }
+  table {
+    table-layout: fixed;
+    width: 100%;
+    margin-top: 0.5rem;
+    border-collapse: collapse;
+    font: inherit;
+    text-align: left;
+  }
+  th,
+  td {
+    padding: 0.28rem 0;
+    border-bottom: 1px solid var(--line);
+    font-weight: 400;
+  }
+  th:first-child {
+    width: 22%;
+  }
+  th span {
+    color: var(--muted);
+    margin-right: 0.75rem;
+    font: 0.75rem var(--mono);
+  }
+  tr > :nth-child(2) {
+    padding-right: 4%;
+  }
+  .reading {
+    display: grid;
+    grid-template-columns: 1fr 5ch;
+    align-items: center;
+    gap: 0.75rem;
+    text-align: right;
+    font: 0.8125rem var(--mono);
+  }
+  .track {
+    position: relative;
+    height: 0.55rem;
+    background: var(--surface);
+  }
+  .track span {
+    display: block;
+    height: 100%;
+    background: var(--good);
+  }
+  .track .behind {
+    background: var(--slow);
+  }
+  .track i {
+    position: absolute;
+    inset-block: -3px;
+    width: 1px;
+    background: currentColor;
+  }
+  @media (max-width: 46rem) {
+    dl {
+      grid-auto-flow: row;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 0.5rem;
+    }
+    .filters {
+      margin: 0;
+    }
+    .plot {
+      margin-left: 2.8rem;
+    }
+    .band,
+    .gridline,
+    .budget {
+      font-size: 0.65rem;
+    }
+    table {
+      font-size: 0.75rem;
+    }
+    th:first-child {
+      width: 33%;
+    }
+    .reading {
+      display: flex;
+      flex-direction: column-reverse;
+      align-items: stretch;
+      gap: 0.25rem;
+    }
+    .track {
+      height: 0.3rem;
+    }
+  }
+}

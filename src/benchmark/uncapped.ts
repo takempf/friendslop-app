@@ -1,6 +1,6 @@
 import type { RootState } from "@react-three/fiber";
 import { distribution } from "./report";
-import { budgetMs, route, setShot, type Segment } from "./route";
+import { budgetMs, route, type RouteFrame, type Segment } from "./route";
 
 type Sample = {
   shot: Segment;
@@ -20,6 +20,7 @@ function summarize(samples: Sample[], elapsedMs: number) {
     meanMs,
     headroomMs,
     headroomPercent: (100 * headroomMs) / budgetMs,
+    submitOverBudget: samples.filter((s) => s.submitMs > budgetMs).length,
     submitMs: distribution(samples.map((s) => s.submitMs))!,
   };
 }
@@ -33,7 +34,7 @@ export async function runUncapped(
     advance,
     gl,
   }: Pick<RootState, "camera" | "clock" | "advance" | "gl">,
-  setTime: (ms: number) => void,
+  prepare: (camera: RootState["camera"], frame: RouteFrame) => void,
   {
     frames,
     signal,
@@ -60,9 +61,8 @@ export async function runUncapped(
   let start = 0;
   let split = 0;
   try {
-    for (const { shot, progress, seconds, skyTime, warmup, last } of route(
-      frames,
-    )) {
+    for (const frame of route(frames)) {
+      const { shot, progress, seconds, warmup, last } = frame;
       await nextTask();
       signal?.throwIfAborted();
       // Bound queued work so a slow GPU cannot leave hundreds of frames
@@ -81,8 +81,7 @@ export async function runUncapped(
       }
       if (!warmup && !samples.length) start = split = performance.now();
       if (!warmup && progress === 0) onView?.(shot);
-      setShot(camera, shot, progress);
-      setTime(skyTime);
+      prepare(camera, frame);
       gl.info.reset();
       const before = performance.now();
       advance(offset + seconds, false);

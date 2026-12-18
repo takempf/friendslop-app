@@ -378,12 +378,10 @@ it.each(
 it.each(["mouse", "touch", "gamepad"])(
   "passes a bronze trial replicated to a peer using %s",
   async (device) => {
-    const keys = [110, 380, 650, 920, 2600, 2870, 3140, 3410].flatMap(
-      (time): Key[] => [
-        [time, "KeyQ", true],
-        [time + 65, "KeyQ", false],
-      ],
-    );
+    const keys = [110, 380, 2600, 2870].flatMap((time): Key[] => [
+      [time, "KeyQ", true],
+      [time + 65, "KeyQ", false],
+    ]);
     const run = await replay("falcon9", keys, 60, false, {
       startMs: -36200,
       secondTarget: 3,
@@ -392,11 +390,11 @@ it.each(["mouse", "touch", "gamepad"])(
     expect(run.result).toMatchObject({
       status: "passed",
       score: 80,
-      shots: 8,
-      hits: 8,
+      shots: 4,
+      hits: 4,
       destroyed: 2,
     });
-    expect(run.effects).toHaveLength(8);
+    expect(run.effects).toHaveLength(4);
   },
 );
 it("rejects a queued press from the countdown when a stall crosses the start", async () => {
@@ -446,7 +444,7 @@ it.each(rates)(
       status: "failed",
       shots: 1,
       hits: 1,
-      score: 10,
+      score: 20,
     });
     expect(accuracy(run.result!)).toBe(100);
   },
@@ -493,7 +491,7 @@ it.each(rates)(
           );
           expect(spectator.winner).toMatchObject({
             owner: 1,
-            score: 10,
+            score: 20,
             shots: 1,
           });
           expect(spectator.mine).toBeUndefined();

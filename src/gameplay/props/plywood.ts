@@ -28,13 +28,11 @@ export function grainOffset(id: number, target: Vector2) {
 // A convex footprint carries the load. Within each triangle from the
 // centre to a crack, tear the silhouette and peel the stained skin back
 // independently. Even narrow wedges keep their torn edges inside the fan.
-export function plywood(
+export function planPlywood(
   face: Sheet,
   polygon = face.outline,
   center = new Vector2(),
-  random?: () => number,
 ) {
-  const half = face.depth / 2;
   const corner = face.outline[2];
   const sides = polygon.map((a, i) => {
     const b = polygon[(i + 1) % polygon.length];
@@ -62,10 +60,33 @@ export function plywood(
     (sum, side) => sum + side.cuts * (18 + side.layers.length * 6),
     0,
   );
-  const xyz = new Float32Array(count * 3);
-  const rgb = new Float32Array(count * 3);
-  const uv = new Float32Array(count * 2);
-  let cursor = 0;
+  return { face, sides, center, count };
+}
+
+export function plywoodBuffer(count: number) {
+  const g = new BufferGeometry();
+  for (const name of ["position", "color", "normal", "uv"]) {
+    const size = name === "uv" ? 2 : 3;
+    g.setAttribute(
+      name,
+      new BufferAttribute(new Float32Array(count * size), size),
+    );
+  }
+  return g;
+}
+
+export function writePlywood(
+  geometry: BufferGeometry,
+  start: number,
+  { face, sides, center }: ReturnType<typeof planPlywood>,
+  random?: () => number,
+) {
+  const half = face.depth / 2;
+  const corner = face.outline[2];
+  const xyz = geometry.attributes.position.array;
+  const rgb = geometry.attributes.color.array;
+  const uv = geometry.attributes.uv.array;
+  let cursor = start;
   function vertex(p: Vector2, z: number, color: Color) {
     xyz[cursor * 3] = p.x - center.x;
     xyz[cursor * 3 + 1] = p.y - center.y;
@@ -126,10 +147,12 @@ export function plywood(
       lip = inner;
     }
   }
-  const g = new BufferGeometry();
-  g.setAttribute("position", new BufferAttribute(xyz, 3));
-  g.setAttribute("color", new BufferAttribute(rgb, 3));
-  g.setAttribute("uv", new BufferAttribute(uv, 2));
+}
+
+export function plywood(face: Sheet) {
+  const plan = planPlywood(face);
+  const g = plywoodBuffer(plan.count);
+  writePlywood(g, 0, plan);
   g.computeVertexNormals();
   return g;
 }

@@ -20,8 +20,8 @@ import {
   crateFaces,
   crateHalf,
   sheetHealth,
-  thickness,
   type PanelState,
+  type Sheet,
 } from "./crate";
 import { plywood, puncture } from "./plywood";
 import { props, type Model } from "./PropWorld";
@@ -33,6 +33,10 @@ const black = 0x22303a,
   steel = 0x99acb4,
   amber = 0xffad32,
   white = 0xeae7d5;
+
+// CPU templates only. Each damaged shell merges its surviving faces and
+// shot-specific punctures into its own disposable geometry.
+const templates = new WeakMap<Sheet, BufferGeometry>();
 
 // One dark countersink, steel washer and hex head per live fixing.
 export function boltBatch(count: number) {
@@ -69,28 +73,74 @@ export function propGeometry(
 ) {
   const parts: BufferGeometry[] = [];
   const [w, h, d] = props[model].size;
-  function add(g: BufferGeometry, hex: number, x = 0, y = 0, z = 0) {
+  function paint(g: BufferGeometry, hex: number) {
     // Keep shared vertices on repeated hardware and the rounded edges.
     const mesh = g.index ? g : mergeVertices(g);
     const color = new Color(hex),
       n = mesh.attributes.position.count;
     const rgb = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) color.toArray(rgb, i * 3);
-    mesh.setAttribute("color", new Float32BufferAttribute(rgb, 3));
-    parts.push(mesh.translate(x, y, z));
+    return mesh.setAttribute("color", new Float32BufferAttribute(rgb, 3));
+  }
+  function add(g: BufferGeometry, hex: number, x = 0, y = 0, z = 0) {
+    parts.push(paint(g, hex).translate(x, y, z));
   }
   function box(a: number, b: number, c: number, r = 0.012) {
     return r ? new RoundedBoxGeometry(a, b, c, 1, r) : new BoxGeometry(a, b, c);
   }
   const tube = (r: number, length: number) =>
     new CylinderGeometry(r, r, length, r < 0.02 ? 8 : r < 0.04 ? 14 : 24);
+  function panelGeometry(face: Sheet) {
+    const cached = templates.get(face);
+    if (cached) return cached;
+    const sheet = plywood(face).translate(0, 0, face.offset);
+    const layers = [mergeVertices(sheet.applyQuaternion(face.rotation))];
+    // The wall bolts are animated separately as their pins give way.
+    if (!face.solid)
+      for (const { x, y } of face.fasteners) {
+        layers.push(
+          paint(
+            tube(0.0056, 0.0008)
+              .rotateX(Math.PI / 2)
+              .translate(x, y, crateHalf)
+              .applyQuaternion(face.rotation),
+            0x47332a,
+          ),
+          paint(
+            tube(0.0045, 0.0014)
+              .rotateX(Math.PI / 2)
+              .translate(x, y, crateHalf)
+              .applyQuaternion(face.rotation),
+            steel,
+          ),
+        );
+      }
+    const geometry = layers.length === 1 ? layers[0] : mergeGeometries(layers);
+    templates.set(face, geometry);
+    return geometry;
+  }
   switch (model) {
     case "plank":
     case "rail":
+    case "decking":
+    case "stopper":
     case "post": {
       const face = wallSheets[model];
-      const board = plywood(face);
-      parts.push(mergeVertices(board.applyQuaternion(face.rotation)));
+      parts.push(panelGeometry(face));
+      // High-visibility paint wrapped around the release timber stays
+      // legible from the floor and goes away with the wood.
+      if (model === "stopper") {
+        for (const side of [-1, 1]) {
+          for (const offset of [0.075, 0.22])
+            add(
+              box(w + 0.004, 0.094, d + 0.004, 0.002),
+              amber,
+              0,
+              side * (h / 2 - offset),
+            );
+        }
+        add(box(w + 0.004, 0.004, d + 0.004, 0), amber, 0, h / 2);
+      }
       panels?.[0].hits.forEach(({ point, damage }, layer) =>
         parts.push(puncture(face, point, damage, layer)),
       );
@@ -104,25 +154,7 @@ export function propGeometry(
         panel?.hits.forEach(({ point, damage }, layer) =>
           parts.push(puncture(face, point, damage, layer)),
         );
-        const sheet = plywood(face).translate(0, 0, crateHalf - thickness / 2);
-        parts.push(mergeVertices(sheet.applyQuaternion(face.rotation)));
-        // Small countersunk heads follow the butt joints on each sheet.
-        for (const { x, y } of face.fasteners) {
-          add(
-            tube(0.0056, 0.0008)
-              .rotateX(Math.PI / 2)
-              .translate(x, y, crateHalf)
-              .applyQuaternion(face.rotation),
-            0x47332a,
-          );
-          add(
-            tube(0.0045, 0.0014)
-              .rotateX(Math.PI / 2)
-              .translate(x, y, crateHalf)
-              .applyQuaternion(face.rotation),
-            steel,
-          );
-        }
+        parts.push(panelGeometry(face));
       }
       break;
     case "drum":

@@ -1,50 +1,66 @@
 import { Button } from "tk-design-system";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { GameCanvas } from "@/components/Game/GameCanvas";
-import { GameScene } from "@/components/Game/GameScene";
+import { BenchmarkScene } from "./BenchmarkScene";
+import { Replay } from "./replay";
 import { RangeHUD } from "@/games/firingRange/RangeHUD";
 import { Reticle } from "@/components/HUD/Reticle/Reticle";
-import { benchmarkHeight, longFrameMs } from "./route";
+import { benchmarkHeight, labels, longFrameMs, type Segment } from "./route";
 import { runUncapped } from "./uncapped";
 import { saveLastRun } from "./lastRun";
 import { playback } from "./playback";
 import type { report } from "./report";
+import { PerformanceCharts } from "./PerformanceCharts";
+import "./PerformanceCharts.css";
 import styles from "./Benchmark.module.css";
 
-type Result = ReturnType<typeof report> & {
+type Delivery = ReturnType<typeof report> & {
   width: number;
   height: number;
   mode: "display";
-  uncapped: Awaited<ReturnType<typeof runUncapped>>;
+  gameplay: Replay["results"];
+};
+type Result = Delivery & {
+  uncapped: Awaited<ReturnType<typeof runUncapped>> & {
+    gameplay: Replay["results"];
+  };
 };
 type Finish = (result: Result | string) => void;
 
 function Run({
   finish,
   progress,
+  delivery,
+  onDelivery,
 }: {
+  delivery?: Delivery;
+  onDelivery: (report: Delivery) => void;
   finish: Finish;
-  progress: RefObject<HTMLOutputElement | null>;
+  progress: (label: string) => void;
 }) {
   const get = useThree((s) => s.get);
-  const time = useRef(0);
+  const [run] = useState(() => new Replay());
   useEffect(() => {
     const state = get();
     const { info, domElement } = state.gl;
     const { width, height } = domElement;
     const previous = info.autoReset;
     info.autoReset = false;
-    const setTime = (ms: number) => {
-      time.current = ms;
-    };
+    function show(view: Segment | "warmup") {
+      const label = view === "warmup" ? view : labels[view];
+      progress(`${delivery ? "Uncapped" : "Frame delivery"} · ${label}`);
+    }
     const controller = new AbortController();
     const { signal } = controller;
-    const step = playback(state, setTime, {
-      context: state.gl.getContext(),
-      signal,
-    });
-    let id: number;
+    const step =
+      !delivery &&
+      playback(state, run.prepare, {
+        onView: show,
+        context: state.gl.getContext(),
+        signal,
+      });
+    let id = 0;
     function abort() {
       cancelAnimationFrame(id);
       controller.abort();
@@ -59,30 +75,40 @@ function Run({
     async function frame(now: number) {
       if (interrupted()) return abort();
       try {
-        const delivery = step(now);
-        if (!delivery) {
-          id = requestAnimationFrame(frame);
+        if (step) {
+          const stats = step(now);
+          if (!stats) {
+            id = requestAnimationFrame(frame);
+            return;
+          }
+          onDelivery({
+            ...stats,
+            width,
+            height,
+            mode: "display",
+            gameplay: run.verify(),
+          });
           return;
         }
-        if (progress.current)
-          progress.current.textContent = "Uncapped · warmup";
-        const uncapped = await runUncapped(state, setTime, {
+        if (!delivery || delivery.width !== width || delivery.height !== height)
+          return abort();
+        const stats = await runUncapped(state, run.prepare, {
           signal,
-          onView(shot) {
-            if (progress.current)
-              progress.current.textContent = `Uncapped · ${shot}`;
-          },
+          onView: show,
         });
         if (signal.aborted) return;
         if (interrupted()) return abort();
+        const uncapped = { ...stats, gameplay: run.verify() };
         saveLastRun(delivery, uncapped.total.fps);
-        finish({ ...delivery, width, height, mode: "display", uncapped });
+        finish({ ...delivery, uncapped });
       } catch (error) {
         if (signal.aborted) return;
         finish(error instanceof Error ? error.message : "Benchmark failed");
       }
     }
-    id = requestAnimationFrame(frame);
+    show("warmup");
+    if (delivery) void frame(0);
+    else id = requestAnimationFrame(frame);
     window.addEventListener("resize", abort);
     document.addEventListener("visibilitychange", abort);
     domElement.addEventListener("webglcontextlost", abort);
@@ -94,15 +120,8 @@ function Run({
       document.removeEventListener("visibilitychange", abort);
       domElement.removeEventListener("webglcontextlost", abort);
     };
-  }, [get, finish, progress]);
-  return (
-    <GameScene
-      active={false}
-      sceneHeight={benchmarkHeight}
-      outputHeight={benchmarkHeight}
-      benchmarkTime={() => time.current}
-    />
-  );
+  }, [get, finish, progress, delivery, onDelivery, run]);
+  return <BenchmarkScene run={run} />;
 }
 
 function download(result: Result) {
@@ -116,28 +135,46 @@ function download(result: Result) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function WoodResults({ gameplay: g }: { gameplay: Replay["results"] }) {
+  return (
+    <p className={styles.note}>
+      Wood destruction · {g.boxRounds} rounds into {g.crates} crates,{" "}
+      {g.plankRounds} into the wall. Broke {g.panels} panels, {g.planks} planks
+      and {g.supports} supports. Peak of {g.peakFragments} moving fragments.
+    </p>
+  );
+}
+
 function UncappedTable({ result }: { result: Result }) {
   const { uncapped, budgetMs } = result;
-  const rows = [...uncapped.segments, { shot: "Overall", ...uncapped.total }];
+  const rows = [
+    ...uncapped.segments,
+    { shot: "Overall" as const, ...uncapped.total },
+  ];
   return (
     <>
       <h2>Uncapped rendering</h2>
+      <WoodResults gameplay={uncapped.gameplay} />
       <div className={styles.scroll}>
         <table aria-label="Uncapped rendering">
           <thead>
             <tr>
-              <th>View</th>
+              <th>Scene</th>
               <th>FPS</th>
               <th>Mean</th>
               <th>Headroom</th>
               <th>Elapsed</th>
-              <th>Submit p95</th>
+              <th>CPU submit p95</th>
+              <th>CPU p99</th>
+              <th>CPU over {budgetMs.toFixed(2)} ms</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((s) => (
               <tr key={s.shot}>
-                <th scope="row">{s.shot}</th>
+                <th scope="row">
+                  {s.shot === "Overall" ? s.shot : labels[s.shot]}
+                </th>
                 <td>
                   <strong>{s.fps.toFixed(1)}</strong>
                 </td>
@@ -147,6 +184,10 @@ function UncappedTable({ result }: { result: Result }) {
                 </td>
                 <td>{(s.elapsedMs / 1000).toFixed(3)} s</td>
                 <td>{s.submitMs.p95.toFixed(2)} ms</td>
+                <td>{s.submitMs.p99.toFixed(2)} ms</td>
+                <td>
+                  {s.submitOverBudget} / {s.frames}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -157,17 +198,17 @@ function UncappedTable({ result }: { result: Result }) {
         {(uncapped.total.elapsedMs / 1000).toFixed(3)} seconds. Headroom
         compares the mean frame time with the {budgetMs.toFixed(2)} ms budget.
       </p>
-      <p className={styles.note}>
-        Rendering runs independently of display refresh. Submission includes
-        simulation and driver calls.
-      </p>
     </>
   );
 }
 
 export default function Benchmark() {
+  const [delivery, onDelivery] = useState<Delivery>();
   const [result, finish] = useState<Result | string>();
-  const progress = useRef<HTMLOutputElement>(null);
+  const output = useRef<HTMLOutputElement>(null);
+  const progress = useCallback((label: string) => {
+    if (output.current) output.current.textContent = label;
+  }, []);
   if (!result)
     return (
       <>
@@ -175,11 +216,18 @@ export default function Benchmark() {
           dpr={(benchmarkHeight + 0.01) / window.innerHeight}
           frameloop="never"
         >
-          <Run finish={finish} progress={progress} />
+          {/* Each pass needs intact targets, fresh gear and an unbroken lab. */}
+          <Run
+            key={delivery ? "uncapped" : "display"}
+            delivery={delivery}
+            onDelivery={onDelivery}
+            finish={finish}
+            progress={progress}
+          />
         </GameCanvas>
         <Reticle />
         <RangeHUD />
-        <output ref={progress} className={styles.progress}>
+        <output ref={output} className={styles.progress}>
           Measuring delivery · {benchmarkHeight}p
         </output>
       </>
@@ -187,68 +235,92 @@ export default function Benchmark() {
   return (
     <main className={styles.page}>
       <section>
-        <h1>Summit benchmark</h1>
+        <header>
+          <div>
+            <h1>Summit benchmark</h1>
+            {typeof result !== "string" && (
+              <p>
+                {result.width} × {result.height} · {result.total.frames} frames
+                per pass · 120 FPS target
+              </p>
+            )}
+          </div>
+          <div>
+            {typeof result !== "string" && (
+              <Button variant="primary" onClick={() => download(result)}>
+                Save JSON
+              </Button>
+            )}
+            <Button onClick={() => window.location.reload()}>Run again</Button>
+          </div>
+        </header>
         {typeof result === "string" ? (
           <p role="alert">{result}</p>
         ) : (
           <>
-            <p>
-              {result.width} × {result.height} · {result.total.frames} frames
-              per pass · 120 FPS target
-            </p>
-            <UncappedTable result={result} />
-            <h2>Frame delivery</h2>
-            <div className={styles.scroll}>
-              <table aria-label="Frame delivery">
-                <thead>
-                  <tr>
-                    <th>View</th>
-                    <th>FPS</th>
-                    <th>p50</th>
-                    <th>p95</th>
-                    <th>p99</th>
-                    {result.total.gpuMs && <th>GPU p95</th>}
-                    <th>Over {result.budgetMs.toFixed(2)} ms</th>
-                    <th>Over {longFrameMs} ms</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[
-                    ...result.segments,
-                    { shot: "Overall", ...result.total },
-                  ].map((s) => (
-                    <tr key={s.shot}>
-                      <th>{s.shot}</th>
-                      <td>{s.fps.toFixed(1)}</td>
-                      <td>{s.frameMs.p50.toFixed(2)}</td>
-                      <td>{s.frameMs.p95.toFixed(2)}</td>
-                      <td>{s.frameMs.p99.toFixed(2)}</td>
-                      {result.total.gpuMs && (
-                        <td>
-                          {s.gpuMs ? `${s.gpuMs.p95.toFixed(2)} ms` : "—"}
-                        </td>
-                      )}
-                      <td>{s.overBudget}</td>
-                      <td>{s.longFrames}</td>
+            <PerformanceCharts result={result} />
+            <details>
+              <summary>Timing tables and gameplay checks</summary>
+              <p className={styles.note}>
+                Both passes verified a miss and a basket,{" "}
+                {result.gameplay.targets} range targets, the load and pool
+                tests, the pendulum, a standing dummy and the pachinko drop (
+                {result.gameplay.dummies} dummies, {result.gameplay.barrels}{" "}
+                barrels).
+              </p>
+              <UncappedTable result={result} />
+              <h2>Frame delivery</h2>
+              <WoodResults gameplay={result.gameplay} />
+              <div className={styles.scroll}>
+                <table aria-label="Frame delivery">
+                  <thead>
+                    <tr>
+                      <th>Scene</th>
+                      <th>FPS</th>
+                      <th>p50</th>
+                      <th>p95</th>
+                      <th>p99</th>
+                      {result.total.gpuMs && <th>GPU p95</th>}
+                      <th>Over {result.budgetMs.toFixed(2)} ms</th>
+                      <th>Over {longFrameMs} ms</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className={styles.note}>
-              Intervals in milliseconds include display refresh and browser
-              scheduling. Small variations around {result.budgetMs.toFixed(2)}{" "}
-              ms can count as over budget.{" "}
-              {result.total.gpuMs
-                ? "GPU p95 uses sampled frames."
-                : "Separate GPU timing is unavailable on this device."}
-            </p>
-            <Button variant="primary" onClick={() => download(result)}>
-              Save JSON
-            </Button>
+                  </thead>
+                  <tbody>
+                    {[
+                      ...result.segments,
+                      { shot: "Overall" as const, ...result.total },
+                    ].map((s) => (
+                      <tr key={s.shot}>
+                        <th>
+                          {s.shot === "Overall" ? s.shot : labels[s.shot]}
+                        </th>
+                        <td>{s.fps.toFixed(1)}</td>
+                        <td>{s.frameMs.p50.toFixed(2)}</td>
+                        <td>{s.frameMs.p95.toFixed(2)}</td>
+                        <td>{s.frameMs.p99.toFixed(2)}</td>
+                        {result.total.gpuMs && (
+                          <td>
+                            {s.gpuMs ? `${s.gpuMs.p95.toFixed(2)} ms` : "—"}
+                          </td>
+                        )}
+                        <td>{s.overBudget}</td>
+                        <td>{s.longFrames}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className={styles.note}>
+                Intervals in milliseconds include display refresh and browser
+                scheduling. Small variations around {result.budgetMs.toFixed(2)}{" "}
+                ms can count as over budget.{" "}
+                {result.total.gpuMs
+                  ? "GPU p95 uses sampled frames."
+                  : "Separate GPU timing is unavailable on this device."}
+              </p>
+            </details>
           </>
         )}
-        <Button onClick={() => window.location.reload()}>Run again</Button>
         {new URLSearchParams(window.location.search).get("benchmark") ===
         "menu" ? (
           <p>Close this tab to return to the game menu.</p>
