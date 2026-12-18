@@ -197,6 +197,49 @@ it("sprays ceramic dust at a non-breaking bullet strike without losing the targe
   expect(group.children.some((o) => o instanceof BatchedMesh)).toBe(false);
 });
 
+it("keeps holes fixed to a moving target until it shatters", async () => {
+  const { range, scene, advance, eye, downrange } = await setup();
+  let now = 103;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  onTestFinished(() => clock.mockRestore());
+  range.start("falcon9", "silver", 100, eye);
+  const holes = scene.getObjectByName("range:bullet-holes") as InstancedMesh;
+  const faces = scene.getObjectByName("range:targets") as InstancedMesh;
+  const clear = () => undefined;
+  const localMark = () => {
+    const pose = new Matrix4(),
+      mark = new Matrix4();
+    faces.getMatrixAt(0, pose);
+    holes.getMatrixAt(0, mark);
+    return pose.invert().multiply(mark);
+  };
+  function shoot(i: number) {
+    range.update(now, eye, "falcon9");
+    const muzzle = range
+      .target(0, now)
+      .point.add(new Vector3(0.09 * i, 0.1, 1));
+    range.launch("falcon9", String(i), eye, muzzle, downrange, clear);
+    now += 0.08;
+    range.advanceBullets(now, clear);
+    advance(i * 0.02);
+  }
+  advance(0);
+  shoot(1);
+  expect(holes.count).toBe(1);
+  const first = localMark();
+  expect(first.elements[12]).toBeCloseTo(0.09, 1);
+  shoot(2);
+  expect(holes.count).toBe(2);
+  localMark().elements.forEach((v, i) =>
+    expect(v).toBeCloseTo(first.elements[i], 5),
+  );
+  shoot(3);
+  expect(holes.count).toBe(3);
+  shoot(4);
+  expect(holes.count).toBe(0);
+  expect(range.target(0, now).visible).toBe(false);
+});
+
 it("keeps six rapid breaks full-size for five seconds each, with little rebound on the range deck", async () => {
   const { range, scene, advance, eye, downrange, physics } = await setup();
   let now = 200;

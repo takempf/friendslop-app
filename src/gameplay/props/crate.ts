@@ -46,5 +46,5 @@ export const sheetHealth = 4;
 export type PanelState = {
   handle: number;
   damage: number;
-  hits: { id: string; point: Vector3 }[];
+  hits: { id: string; point: Vector3; damage: number }[];
 };

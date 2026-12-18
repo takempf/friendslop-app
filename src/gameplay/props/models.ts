@@ -28,7 +28,11 @@ const black = 0x22303a,
   steel = 0x99acb4,
   amber = 0xffad32,
   white = 0xeae7d5;
-export function propGeometry(model: Model, panels?: PanelState[]) {
+export function propGeometry(
+  model: Model,
+  panels?: PanelState[],
+  singleFace?: number,
+) {
   const parts: BufferGeometry[] = [];
   const [w, h, d] = props[model].size;
   function add(g: BufferGeometry, hex: number, x = 0, y = 0, z = 0) {
@@ -49,10 +53,11 @@ export function propGeometry(model: Model, panels?: PanelState[]) {
   switch (model) {
     case "crate":
       for (const [i, face] of crateFaces.entries()) {
+        if (singleFace !== undefined && i !== singleFace) continue;
         const panel = panels?.[i];
         if (panel && panel.damage >= sheetHealth) continue;
-        panel?.hits.forEach(({ point }, layer) =>
-          parts.push(puncture(face, point, panel.damage, layer)),
+        panel?.hits.forEach(({ point, damage }, layer) =>
+          parts.push(puncture(face, point, damage, layer)),
         );
         const sheet = plywood(face).translate(0, 0, crateHalf - thickness / 2);
         parts.push(mergeVertices(sheet.applyQuaternion(face.rotation)));

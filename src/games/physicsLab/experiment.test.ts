@@ -1,6 +1,14 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { Quaternion, Raycaster, Vector3 } from "three";
-import { beforeAll, beforeEach, afterEach, expect, it, vi } from "vitest";
+import { InstancedMesh, Matrix4, Quaternion, Raycaster, Vector3 } from "three";
+import {
+  beforeAll,
+  beforeEach,
+  afterEach,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { LAB, LAB_SCOPE, POOL } from "@/constants/lab";
 import { DEBRIS_COLLISION_GROUPS } from "@/constants/physics";
 import { rooms } from "@/level/layout";
@@ -12,8 +20,14 @@ import { LAB_GUNS, GUNS } from "@/gameplay/equipment";
 import { gunRules } from "@/games/firingRange/projectiles";
 import { IMPACT_SCOPE, RangeSession } from "@/games/firingRange/RangeSession";
 import { rangeCast } from "@/games/firingRange/useRangeRules";
-import { crateFaces, crateHalf, sheetHealth } from "@/gameplay/props/crate";
+import {
+  crateFaces,
+  crateHalf,
+  sheetHealth,
+  thickness,
+} from "@/gameplay/props/crate";
 import { createDisplay } from "@/gameplay/props/display";
+import { propGeometry } from "@/gameplay/props/models";
 import type { RoomProbe } from "@/level/reflections";
 import { PropSession } from "@/gameplay/props/PropSession";
 import { SummitProps } from "@/level/props";
@@ -58,6 +72,286 @@ function step(ticks: number) {
 }
 const get = (kind: Model) => lab.parts.findIndex((p) => p.model === kind);
 const west = new Vector3(-1, 0, 0);
+function breakFace(id: number, face: number) {
+  const { normal } = crateFaces[face];
+  lab.damagePanel(
+    id,
+    face,
+    "break-" + face,
+    normal.clone().multiplyScalar(crateHalf),
+    normal.clone().negate(),
+    sheetHealth,
+    6,
+    false,
+  );
+}
+
+it("lets a cantilever sag under its own weight and bend further under load", () => {
+  const crate = lab.parts
+    .slice(lab.labStart)
+    .filter((p) => p.model === "crate")[5];
+  const id = crate.data.physicsProp;
+  const joints = world.impulseJoints.len();
+  for (const face of [0, 2]) breakFace(id, face);
+  step(90);
+  expect(world.impulseJoints.len()).toBe(joints);
+  const initial = crate.position.y + crateHalf;
+  breakFace(id, 1);
+  expect(world.impulseJoints.len()).toBe(joints + 2);
+  const side = lab.part(lab.sheetId(id, 3))!;
+  const top = lab.part(lab.sheetId(id, 4))!;
+  const at = (part: typeof crate, x: number, y: number) =>
+    new Vector3(x, y, 0).applyQuaternion(part.rotation).add(part.position);
+  const edge = () => at(top, crateHalf, crateHalf);
+  step(240);
+  const rest = edge().y;
+  expect(initial - rest).toBeGreaterThan(0.05);
+  expect(initial - rest).toBeLessThan(0.12);
+  expect(crate.rotation.angleTo(side.rotation)).toBeGreaterThan(0.025);
+  expect(side.rotation.angleTo(top.rotation)).toBeGreaterThan(0.025);
+  expect(top.body.isSleeping()).toBe(true);
+
+  top.body.addForceAtPoint(new Vector3(0, -6, 0), edge(), true);
+  step(180);
+  expect(edge().y).toBeLessThan(rest - 0.03);
+  const joint = crateHalf - thickness / 2;
+  for (const [part, y] of [
+    [crate, -joint],
+    [top, joint],
+  ] as const) {
+    expect(at(side, -joint, y).distanceTo(at(part, -joint, y))).toBeLessThan(
+      0.002,
+    );
+  }
+  top.body.resetForces(true);
+  top.body.resetTorques(true);
+  step(240);
+  expect(edge().y).toBeCloseTo(rest, 2);
+  lab.resetLab();
+  expect(world.impulseJoints.len()).toBe(joints);
+});
+
+it("lets the lid of a sleeping crate fall onto its base when the last side gives way", () => {
+  step(300);
+  const base = lab.parts[0];
+  const above = base.position.clone().add(new Vector3(0, 2, 0));
+  const down = new Vector3(0, -1, 0);
+  expect(base.body.isSleeping()).toBe(true);
+  for (const i of [0, 2, 1]) breakFace(0, i);
+  step(90);
+  const height = () => above.y - lab.pick(above, down)!.distance;
+  expect(height()).toBeLessThan(0.74);
+  expect(height()).toBeGreaterThan(0.65);
+  breakFace(0, 3);
+  step(10);
+  expect(height()).toBeLessThan(0.7);
+  expect(height()).toBeGreaterThan(0.35);
+  step(180);
+  expect(height()).toBeCloseTo(0.036, 2);
+  expect(base.body.numColliders()).toBe(1);
+  expect(lab.pick(above, down)!.id).not.toBe(0);
+});
+
+it("drops the load above disconnected lids in the lab stack and removes the loose sheets on reset", () => {
+  step(300);
+  const n = world.bodies.len();
+  const stack = lab.parts
+    .slice(lab.labStart)
+    .filter((p) => p.model === "crate");
+  const top = stack[5];
+  expect(top.body.isSleeping()).toBe(true);
+  for (const p of stack.slice(3, 5))
+    for (const face of [1, 3, 2, 0]) breakFace(p.data.physicsProp, face);
+  expect(world.bodies.len()).toBe(n + 2);
+  step(240);
+  expect(top.position.y).toBeLessThan(1.25);
+  lab.resetLab();
+  expect(world.bodies.len()).toBe(n);
+});
+
+it.each([
+  [0, 2],
+  [1, 3],
+  [4, 5],
+])(
+  "separates opposing sheets %i and %i with their own mass and tangential velocity",
+  (a, b) => {
+    const crate = lab.parts[0];
+    const cuts = crateFaces.map((_, i) => i).filter((i) => i !== a && i !== b);
+    const last = cuts.pop()!;
+    const brace = cuts.pop()!;
+    for (const i of cuts) breakFace(0, i);
+    crate.body.setTranslation(new Vector3(0, 3, 0), true);
+    crate.body.setRotation(new Quaternion().setFromAxisAngle(west, 0.86), true);
+    crate.body.setLinvel(new Vector3(0.1, -1, 0), true);
+    crate.body.setAngvel(new Vector3(1, 2, 3), true);
+    step(1);
+    const expected = [a, b].map((i) => {
+      const panel = world.getCollider(crate.data.panels![i].handle);
+      return {
+        center: panel.translation(),
+        mass: panel.mass(),
+        velocity: crate.body.velocityAtPoint(panel.translation()),
+      };
+    });
+    breakFace(0, brace);
+    breakFace(0, last);
+    for (const [i, part] of [crate.sheets![0], crate].entries()) {
+      const { center, mass, velocity } = expected[i];
+      expect(part.body.numColliders()).toBe(1);
+      expect(part.body.mass()).toBeCloseTo(mass);
+      expect(
+        new Vector3().copy(part.body.worldCom()).distanceTo(center),
+      ).toBeLessThan(0.001);
+      expect(
+        new Vector3().copy(part.body.linvel()).distanceTo(velocity),
+      ).toBeLessThan(0.001);
+    }
+  },
+);
+
+it("keeps two sheets fastened when they share an edge", () => {
+  const joints = world.impulseJoints.len();
+  for (const face of [0, 1, 4]) breakFace(0, face);
+  const p = lab.parts[0];
+  // A third sheet joining both sides still braces this corner.
+  expect(p.body.numColliders()).toBe(3);
+  expect(world.impulseJoints.len()).toBe(joints);
+  breakFace(0, 2);
+  expect(world.impulseJoints.len()).toBe(joints + 1);
+  expect(p.sheets).toHaveLength(1);
+  step(180);
+  const other = p.sheets![0];
+  expect(other.position.distanceTo(p.position)).toBeLessThan(0.1);
+  breakFace(0, 3);
+  expect(world.impulseJoints.len()).toBe(joints);
+});
+
+it("throws all fastened sheets together and leaves the base behind after the last seam breaks", () => {
+  for (const face of [0, 1, 2]) breakFace(0, face);
+  const base = lab.parts[0].body;
+  const lid = lab.sheetId(0, 4);
+  const top = lab.part(lid)!.body;
+  const up = new Vector3(0, 1, 0);
+  lab.launch(lid, up);
+  expect(top.linvel().y).toBeGreaterThan(9);
+  expect(base.linvel().y).toBe(top.linvel().y);
+  lab.drop(lid);
+  breakFace(0, 3);
+  lab.launch(lid, up);
+  expect(top.linvel().y).toBeGreaterThan(9);
+  expect(base.linvel().y).toBe(0);
+});
+
+it.each(["lid", "base"])(
+  "renders and syncs a carried lid when the %s is shot out",
+  (destroy) => {
+    const doc = new Y.Doc();
+    onTestFinished(() => doc.destroy());
+    const shared = new SharedWorld(doc);
+    session = new PropSession(lab, shared, 1);
+    const range = new RangeSession();
+    range.attach(shared, 1, "Player");
+    const view = createDisplay(lab, {
+      uniforms: {},
+      floor: null,
+    } as unknown as RoomProbe);
+    const crate = lab.parts[0];
+    const above = crate.position.clone().add(new Vector3(0, 2, 0));
+    const down = new Vector3(0, -1, 0);
+    const cast = rangeCast(world, RAPIER);
+    const tick = (n: number, target = above) => {
+      for (let i = 0; i < n; i++) {
+        session!.before(target);
+        world.step();
+        session!.after(PHYSICS_STEP, true);
+      }
+    };
+    const shoot = (from: Vector3, direction: Vector3) => {
+      const contact: { prop?: number; face?: number } = {};
+      const d = cast(from, direction, 4, contact)!;
+      range.effect(
+        from,
+        from.clone().addScaledVector(direction, d),
+        "dragon",
+        1,
+        false,
+        undefined,
+        contact,
+      );
+      return contact;
+    };
+    try {
+      for (const [face, { normal }] of crateFaces.slice(0, 4).entries()) {
+        const from = crate.position
+          .clone()
+          .addScaledVector(normal, crateHalf + 0.02);
+        for (let i = 0; i < 2; i++)
+          expect(shoot(from, normal.clone().negate())).toEqual({
+            prop: face === 3 ? lab.sheetId(0, face) : 0,
+            face,
+          });
+      }
+      tick(360);
+      const lid = lab.pick(above, down)!.id;
+      expect(lid).not.toBe(0);
+      view.draw(lab, 1, -1);
+      view.group.updateMatrixWorld();
+      const ray = new Raycaster(above, down);
+      const visible = ray.intersectObject(
+        view.group.getObjectByName("props:crate:" + lid)!,
+      );
+      expect(visible[0].point.y).toBeCloseTo(0.036, 2);
+      expect(
+        ray.intersectObject(view.group.getObjectByName("props:crate:0")!)[0]
+          .point.y,
+      ).toBeCloseTo(0.018, 2);
+
+      session.grab(lid);
+      const target = above.clone().addScaledVector(down, 0.8);
+      tick(90, target);
+      expect(target.distanceTo(lab.part(lid)!.body.worldCom())).toBeLessThan(
+        0.02,
+      );
+      expect(crate.body.worldCom().y).toBeLessThan(0.02);
+      const replica = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+      const late = new PropSession(new SummitProps(RAPIER, replica), shared, 2);
+      try {
+        expect(
+          target.distanceTo(late.props.part(lid)!.body.worldCom()),
+        ).toBeLessThan(0.02);
+        expect(late.props.wood.group.children).toHaveLength(0);
+        const hit =
+          destroy === "lid" ? { prop: lid, face: 4 } : { prop: 0, face: 5 };
+        const eye =
+          destroy === "lid" ? above : above.clone().addScaledVector(down, 1.9);
+        expect(shoot(eye, down)).toEqual(hit);
+        expect(late.props.parts[0].data.panels![hit.face].damage).toBe(2);
+        expect(shoot(eye, down)).toEqual(hit);
+        expect(session.held).toBe(destroy === "lid" ? -1 : 0);
+        expect(late.props.part(lid)).toBeUndefined();
+        view.draw(lab, 1, -1);
+        expect(
+          view.group.getObjectByName("props:crate:" + lid),
+        ).toBeUndefined();
+        tick(2, target);
+        const remaining = lab.pick(above, down)!;
+        expect(remaining.id).toBe(0);
+        expect(above.y - remaining.distance).toBeCloseTo(
+          destroy === "lid" ? 0.018 : target.y,
+          1,
+        );
+      } finally {
+        late.dispose();
+        replica.free();
+      }
+    } finally {
+      range.attach(null, 1, "");
+      view.dispose();
+    }
+  },
+);
+
 function looseBoards() {
   const boards: RAPIER.RigidBody[] = [];
   world.forEachRigidBody((body) => {
@@ -148,6 +442,46 @@ it("keeps a pistol whip blunt and drops a stack when its supports are shot out",
   }
 });
 
+it("keeps the first plywood puncture unchanged when a stronger shot hits the same sheet", () => {
+  const panels = lab.parts[0].data.panels!;
+  const shoot = (x: number, damage: number) =>
+    lab.damagePanel(
+      0,
+      0,
+      String(x),
+      new Vector3(x, 0, crateHalf),
+      new Vector3(0, 0, -1),
+      damage,
+      6,
+      false,
+    );
+  function firstHole() {
+    const geometry = propGeometry("crate", panels);
+    const positions = geometry.attributes.position;
+    const vertices = [];
+    for (let i = 0; i < positions.count; i++) {
+      const v = new Vector3().fromBufferAttribute(positions, i);
+      if (
+        v.z > crateHalf + 0.0003 &&
+        Math.abs(v.x + 0.13) < 0.06 &&
+        Math.abs(v.y) < 0.1
+      )
+        vertices.push(v);
+    }
+    geometry.dispose();
+    return vertices;
+  }
+  shoot(-0.13, 1);
+  const first = firstHole();
+  expect(first.length).toBeGreaterThan(0);
+  expect(
+    Math.max(...first.map((v) => v.x)) - Math.min(...first.map((v) => v.x)),
+  ).toBeGreaterThan(0.03);
+  shoot(0.18, 2);
+  expect(panels[0].damage).toBe(3);
+  expect(firstHole()).toEqual(first);
+});
+
 it.each(["falcon9", "cmp150", "dragon"] as const)(
   "requires repeated %s hits, opens only one panel and removes the fallen wood after five seconds",
   (weapon) => {
@@ -226,6 +560,7 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
       );
       range.advanceBullets(6.1, cast);
       expect(target.data.panels?.[2].hits).toHaveLength(1);
+      expect(lab.marks.size).toBe(0);
       lab.wood.draw(0.5, PHYSICS_STEP);
       expect(lab.wood.group.children.every((mesh) => mesh.visible)).toBe(true);
       for (let i = 1; i < 299; i++) tick();
@@ -482,6 +817,114 @@ it("comes to rest with a drum and a crate afloat", () => {
       .map((p) => p.model),
   ).toEqual([]);
 });
+it("aligns bullet marks to the surface and carries them with moving props until reset", () => {
+  const doc = new Y.Doc();
+  const shared = new SharedWorld(doc);
+  const range = new RangeSession();
+  range.attach(shared, 1, "Player");
+  session = new PropSession(lab, shared, 1);
+  const view = createDisplay(lab, {
+    uniforms: {},
+    floor: null,
+  } as unknown as RoomProbe);
+  onTestFinished(() => {
+    view.dispose();
+    range.attach(null, 1, "");
+    doc.destroy();
+  });
+  const holes = view.group.getObjectByName(
+    "props:bullet-holes",
+  ) as InstancedMesh;
+  const cast = rangeCast(world, RAPIER);
+  const cue = vi.fn();
+  shared.listen(IMPACT_SCOPE, cue);
+  function fire(time: number, eye: Vector3, direction: Vector3) {
+    range.update(time, eye, "dragon");
+    range.launch(
+      "dragon",
+      String(time),
+      eye,
+      eye.clone().addScaledVector(direction, 0.2),
+      direction,
+      cast,
+    );
+    range.advanceBullets(time + 0.1, cast);
+  }
+  function mark(index: number) {
+    const matrix = new Matrix4();
+    holes.getMatrixAt(index, matrix);
+    return matrix;
+  }
+  const pos = (m: Matrix4) => new Vector3().setFromMatrixPosition(m);
+  const normal = (m: Matrix4) => new Vector3(0, 0, 1).transformDirection(m);
+  fire(1, new Vector3(-8, 3, -27), new Vector3(-0.25, 0.06, -1).normalize());
+  fire(2, new Vector3(6, 2, -37), new Vector3(0, -1, 0));
+  const wall = cue.mock.calls[0][0];
+  shared.receive(IMPACT_SCOPE, wall);
+  shared.receive(IMPACT_SCOPE, { ...wall, id: "melee", kind: "melee" });
+  view.draw(lab, 1, -1);
+  expect(holes.count).toBe(2);
+  expect(pos(mark(0)).z).toBeCloseTo(LAB.z - LAB.halfWidth + 0.2);
+  expect(normal(mark(0)).z).toBeCloseTo(1);
+  expect(pos(mark(1)).y).toBeCloseTo(0);
+  expect(normal(mark(1)).y).toBeCloseTo(1);
+  const floor = mark(1);
+  const version = holes.instanceMatrix.version;
+  view.draw(lab, 1, -1);
+  expect(holes.instanceMatrix.version).toBe(version);
+  const timber = lab.parts[get("timber")];
+  fire(3, timber.position.clone().add(new Vector3(1, 0, 0)), west);
+  view.draw(lab, 1, -1);
+  expect(holes.count).toBe(3);
+  expect(normal(mark(2)).x).toBeCloseTo(1);
+  const local = pos(mark(2)).sub(timber.position);
+  expect(local.x).toBeCloseTo(0.12);
+  timber.body.setTranslation(new Vector3(-8, 2, -21), true);
+  timber.body.setRotation(
+    new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2),
+    true,
+  );
+  step(1);
+  view.draw(lab, 1, -1);
+  expect(
+    pos(mark(2)).distanceTo(
+      local.applyQuaternion(timber.rotation).add(timber.position),
+    ),
+  ).toBeLessThan(0.00001);
+  expect(normal(mark(2)).z).toBeCloseTo(-1);
+  lab.resetLab();
+  view.draw(lab, 1, -1);
+  expect(holes.count).toBe(1);
+  expect(mark(0)).toEqual(floor);
+  // The sloped catch fins sit in front of the flat backstop collider.
+  fire(4, new Vector3(6, 1.8, -99), new Vector3(0, 0, -1));
+  view.draw(lab, 1, -1);
+  expect(holes.count).toBe(2);
+  expect(pos(mark(1)).z).toBeGreaterThan(-101.15);
+  expect(normal(mark(1)).y).toBeLessThan(-0.3);
+});
+
+it("recycles the oldest surface mark without changing any surviving decal", () => {
+  const view = createDisplay(lab, {
+    uniforms: {},
+    floor: null,
+  } as unknown as RoomProbe);
+  onTestFinished(() => view.dispose());
+  const holes = view.group.getObjectByName(
+    "props:bullet-holes",
+  ) as InstancedMesh;
+  const mark = (i: number) =>
+    lab.mark(String(i), new Vector3(6, 0, -45 - i * 0.1), new Vector3(0, 1, 0));
+  for (let i = 0; i < lab.markLimit; i++) mark(i);
+  view.draw(lab, 1, -1);
+  const previous = holes.instanceMatrix.array.slice(16);
+  mark(lab.markLimit);
+  view.draw(lab, 1, -1);
+  expect(lab.marks.has("0")).toBe(false);
+  expect(holes.count).toBe(lab.markLimit);
+  expect(holes.instanceMatrix.array.slice(0, -16)).toEqual(previous);
+});
+
 it("uses the first actual projectile contact, shares the collapse and ignores delayed hits after a reset", () => {
   const doc = new Y.Doc();
   const shared = new SharedWorld(doc);
@@ -530,6 +973,7 @@ it("uses the first actual projectile contact, shares the collapse and ignores de
     peer.before(eye);
     session.before(eye);
     shared.receive(IMPACT_SCOPE, shot);
+    expect(lab.marks.size).toBe(0);
     expect(world.impulseJoints.len()).toBe(joints);
     expect(lab.parts[timber].body.isFixed()).toBe(true);
     expect(peer.props.parts[timber].body.isFixed()).toBe(true);

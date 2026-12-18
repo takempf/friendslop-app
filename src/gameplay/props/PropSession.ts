@@ -48,7 +48,7 @@ function impact(
     return;
   const direction = end.clone().sub(new Vector3(...from));
   if (typeof prop === "number" && Number.isInteger(prop)) {
-    const p = props.parts[prop];
+    const p = props.part(prop);
     if (p?.model === "crate" && kind !== "melee") {
       // Record only confirmed ballistic contacts. The collider identifies
       // the sheet even when the shot entered through an existing hole.
@@ -60,17 +60,20 @@ function impact(
           panel.hits.some((h) => h.id === id)
         )
           return;
+        // Fractures stay keyed to the original crate and face, even after
+        // that sheet acquires an independent pose and interaction ID.
+        const source = props.sourceId(prop);
         const inverse = p.rotation.clone().invert();
         const hit = end.clone().sub(p.position).applyQuaternion(inverse);
         // Reserve up to four slots per sheet per 32-bit Yjs client. Two
         // simultaneous shooters cannot overwrite one another's damage.
         const slot =
-          (prop * crateFaces.length + face) * sheetHealth + panel.hits.length;
+          (source * crateFaces.length + face) * sheetHealth + panel.hits.length;
         shared.setRecord(fractures, slot * 2 ** 32 + me, {
           id,
           owner,
           labEpoch,
-          prop,
+          prop: source,
           face,
           weapon,
           time: Date.now() / 1000,
@@ -101,14 +104,14 @@ function impact(
 // appended. A new arrival can resume a collapse without replaying old shots.
 function snapshot(props: SummitProps) {
   const rows: number[][] = [];
-  for (const [i, p] of props.parts.entries()) {
+  for (const p of props.bodies()) {
     if (p.broken || p.body.isFixed()) continue;
     const v = p.body.linvel(),
       a = p.body.angvel();
     const q = p.rotation;
     rows.push(
       [
-        i,
+        p.data.physicsProp,
         p.position.x,
         p.position.y,
         p.position.z,
@@ -134,20 +137,21 @@ function restore(
   held: number,
   includeLab: boolean,
 ) {
-  if (!Array.isArray(rows) || rows.length > props.parts.length) return;
+  if (!Array.isArray(rows) || rows.length > 3 * props.parts.length) return;
   for (const row of rows) {
     if (
       !Array.isArray(row) ||
       row.length !== 14 ||
-      !row.every((v) => Number.isFinite(v) && Math.abs(v) < 200)
+      !Number.isSafeInteger(row[0]) ||
+      !row.every((v, i) => i === 0 || (Number.isFinite(v) && Math.abs(v) < 200))
     )
       continue;
     const [id, x, y, z, qx, qy, qz, qw, vx, vy, vz, ax, ay, az] = row;
-    const p = props.parts[id];
+    const p = props.part(id);
     if (
       !p ||
       p.broken ||
-      (!includeLab && id >= props.labStart) ||
+      (!includeLab && props.sourceId(id) >= props.labStart) ||
       id === held ||
       Math.abs(Math.hypot(qx, qy, qz, qw) - 1) > 0.01
     )
@@ -224,8 +228,37 @@ export class PropSession {
       }
     };
     const onImpact = (cue: SessionRecord) => {
-      if (cue.labEpoch === this.epoch && !this.resetPending)
+      // Props and lab surfaces are reset together. Fixed surfaces elsewhere
+      // do not carry a lab epoch and have no physical impulse to apply.
+      if (cue.labEpoch !== undefined) {
+        if (cue.labEpoch !== this.epoch || this.resetPending) return;
         impact(this.props, cue, shared, this.me);
+      } else if (cue.prop !== undefined) return;
+      const { id, weapon, normal, prop, localPoint, to } = cue;
+      if (
+        typeof id !== "string" ||
+        cue.explosion ||
+        cue.kind === "melee" ||
+        (weapon !== "falcon9" && weapon !== "dragon" && weapon !== "cmp150") ||
+        !point(normal) ||
+        !point(to)
+      )
+        return;
+      if (prop === undefined) {
+        this.props.mark(id, new Vector3(...to), new Vector3(...normal));
+      } else {
+        if (
+          typeof prop !== "number" ||
+          !Number.isInteger(prop) ||
+          !point(localPoint)
+        )
+          return;
+        const p = this.props.part(prop);
+        const local = new Vector3(...localPoint);
+        if (!p || p.data.panels || local.lengthSq() > 5) return;
+        this.props.mark(id, local, new Vector3(...normal), prop);
+      }
+      this.redraw = true;
     };
     const receiveFractures = (live: boolean) => {
       checkReset();
@@ -256,7 +289,8 @@ export class PropSession {
           !point(direction)
         )
           continue;
-        const panel = this.props.parts[prop]?.data.panels?.[face];
+        const root = this.props.parts[prop];
+        const panel = root?.data.panels?.[face];
         if (
           !panel ||
           panel.damage >= sheetHealth ||
@@ -276,6 +310,8 @@ export class PropSession {
         )
           continue;
         const age = Date.now() / 1000 - time - shared.offsetMs(owner) / 1000;
+        const original = root.body;
+        const struck = root.sheets?.find((s) => s.singleFace === face);
         this.props.damagePanel(
           prop,
           face,
@@ -286,20 +322,24 @@ export class PropSession {
           4 + WEAPONS[weapon].impulse,
           live && Math.abs(age) < 1,
         );
-        if (this.props.parts[prop].broken) {
-          if (prop === this.held) this.hand.current = null;
-          for (const [peer, grip] of this.remote)
-            if (grip.id === prop) this.remote.delete(peer);
+        const promoted = original !== root.body;
+        if (root.broken || promoted) this.moveGrip(prop);
+        if (promoted) {
+          this.moveGrip(this.props.sheetId(prop, root.singleFace!), prop);
+        } else if (struck && panel.damage >= sheetHealth) {
+          this.moveGrip(struck.data.physicsProp);
         }
+        if (panel.damage >= sheetHealth) this.dirty = true;
         this.redraw = true;
       }
     };
-    receive();
+    // Rebuild the colliders before restoring separate panel poses.
     receiveFractures(false);
+    receive();
     this.stop.push(
       shared.subscribe(checkReset, LAB_SCOPE),
-      shared.subscribe(receive, checkpoints),
       shared.subscribe(() => receiveFractures(true), fractures),
+      shared.subscribe(receive, checkpoints),
       shared.listen(IMPACT_SCOPE, onImpact),
       shared.listen(SHOT_SCOPE, (cue) => {
         if (cue.explosion) onImpact(cue);
@@ -311,7 +351,7 @@ export class PropSession {
           typeof prop !== "number" ||
           !Number.isInteger(prop) ||
           !this.props.canCarry(prop) ||
-          (prop >= this.props.labStart &&
+          (this.props.sourceId(prop) >= this.props.labStart &&
             (epoch !== this.epoch || this.resetPending))
         )
           return;
@@ -340,10 +380,24 @@ export class PropSession {
     if (this.shared) this.shared.reset(LAB_SCOPE);
     else this.resetPending = true;
   }
+  // Drop grips on a destroyed sheet and preserve grips on its survivor.
+  private moveGrip(from: number, to?: number) {
+    if (this.held === from) {
+      this.hand.current = null;
+      if (to !== undefined) this.grab(to);
+    }
+    for (const [peer, grip] of this.remote) {
+      if (grip.id !== from) continue;
+      if (to === undefined) this.remote.delete(peer);
+      else grip.id = to;
+    }
+  }
   private rebuild() {
-    if (this.held >= this.props.labStart) this.hand.current = null;
+    if (this.props.sourceId(this.held) >= this.props.labStart)
+      this.hand.current = null;
     for (const [owner, remote] of this.remote)
-      if (remote.id >= this.props.labStart) this.remote.delete(owner);
+      if (this.props.sourceId(remote.id) >= this.props.labStart)
+        this.remote.delete(owner);
     this.props.resetLab();
     this.resetPending = false;
     this.dirty = true;
@@ -368,7 +422,7 @@ export class PropSession {
     if (
       this.hand.current ||
       !this.props.canCarry(id) ||
-      (this.resetPending && id >= this.props.labStart)
+      (this.resetPending && this.props.sourceId(id) >= this.props.labStart)
     )
       return;
     const held: HeldProp = {
@@ -412,7 +466,7 @@ export class PropSession {
       this.shared &&
       leader &&
       this.dirty &&
-      (this.ticks % 90 === 0 || (!moving && this.moving))
+      (this.ticks % 90 === 0 || !moving)
     ) {
       this.shared.setRecord(checkpoints, 0, {
         labEpoch: this.epoch,

@@ -3,7 +3,14 @@ import { GRAVITY } from "@/constants/physics";
 import type { WeaponId } from "./weapons";
 
 export const MAX_DISTANCE = 100;
-export type Contact = { prop?: number; face?: number };
+export type Contact = {
+  prop?: number;
+  face?: number;
+  // Fixed surfaces use the world hit point. A prop carries its own
+  // local point and normal so delayed packets still mark the right spot.
+  normal?: [number, number, number];
+  localPoint?: [number, number, number];
+};
 export type Cast = (
   from: Vector3,
   direction: Vector3,

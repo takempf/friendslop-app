@@ -16,6 +16,7 @@ import {
   GROUND_RAY_COLLISION_GROUPS,
 } from "@/constants/physics";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { inLab } from "@/constants/lab";
 
 type Spec = Buoyancy & {
   shape?: "cylinder" | "sphere" | "capsule";
@@ -49,6 +50,10 @@ export function propData(body: Rapier.RigidBody | null) {
 type Part = {
   data: PropData;
   body: Rapier.RigidBody;
+  // An unbraced shell has one body per sheet. The highest surviving
+  // face keeps the original prop ID and owns the other sheets.
+  singleFace?: number;
+  sheets?: Part[];
   model: Model;
   anchor?: Anchor;
   position: Vector3;
@@ -71,6 +76,19 @@ const sheetBuoyancy: Buoyancy[] = crateFaces.map(({ area, outline }) => ({
   lift: 1.65,
 }));
 
+function sheetCollider(r: typeof Rapier, index: number) {
+  const { normal, rotation, outline } = crateFaces[index];
+  const { x, y, z } = normal.clone().multiplyScalar(crateHalf - thickness / 2);
+  return r.ColliderDesc.cuboid(outline[2].x, outline[2].y, thickness / 2)
+    .setTranslation(x, y, z)
+    .setRotation(rotation)
+    .setCollisionGroups(CRATE_COLLISION_GROUPS);
+}
+
+function shareEdge(a: number, b: number) {
+  return Math.abs(crateFaces[a].normal.dot(crateFaces[b].normal)) < 0.5;
+}
+
 function floatProp(p: Part, dt: number) {
   const panels = p.data.panels;
   if (!panels || p.body.numColliders() === panels.length)
@@ -79,6 +97,7 @@ function floatProp(p: Part, dt: number) {
   // each panel's actual centre, so an asymmetric shell can tip over.
   let wet = false;
   for (const [index, panel] of panels.entries()) {
+    if (p.singleFace !== undefined && p.singleFace !== index) continue;
     if (panel.damage >= sheetHealth) continue;
     const face = crateFaces[index];
     sheetCenter
@@ -103,6 +122,11 @@ function floatProp(p: Part, dt: number) {
 export class PropWorld {
   readonly parts: Part[] = [];
   readonly wood: WoodDebris;
+  readonly marks = new Map<
+    string,
+    { point: Vector3; normal: Vector3; prop?: number }
+  >();
+  readonly markLimit = 128;
   onSplinter?: (hit: Vector3) => void;
   readonly rapier: typeof Rapier;
   readonly world: Rapier.World;
@@ -115,6 +139,63 @@ export class PropWorld {
     this.ray = new rapier.Ray(new Vector3(), new Vector3());
   }
 
+  // Extra IDs are keyed to the original face, independent of hit order.
+  sheetId(id: number, face: number) {
+    return id + (face + 1) * this.parts.length;
+  }
+  sourceId(id: number) {
+    return id % this.parts.length;
+  }
+  part(id: number): Part | undefined {
+    return (
+      this.parts[id] ??
+      this.parts[this.sourceId(id)]?.sheets?.find(
+        (p) => p.data.physicsProp === id,
+      )
+    );
+  }
+  *bodies() {
+    for (const p of this.parts) {
+      yield p;
+      if (p.sheets) yield* p.sheets;
+    }
+  }
+
+  mark(id: string, point: Vector3, normal: Vector3, prop?: number) {
+    if (this.marks.has(id) || normal.lengthSq() < 0.5) return;
+    if (this.marks.size >= this.markLimit)
+      this.marks.delete(this.marks.keys().next().value!);
+    this.marks.set(id, { point, normal: normal.normalize(), prop });
+  }
+
+  private makeBody(
+    data: PropData,
+    x: number,
+    y: number,
+    z: number,
+    fixed = false,
+  ) {
+    const desc = this.rapier.RigidBodyDesc;
+    return this.world.createRigidBody(
+      (fixed ? desc.fixed() : desc.dynamic())
+        .setTranslation(x, y, z)
+        .setUserData(data)
+        .setLinearDamping(0.09)
+        .setAngularDamping(0.37)
+        .setCcdEnabled(true),
+    );
+  }
+  private attach(
+    body: Rapier.RigidBody,
+    collider: Rapier.ColliderDesc,
+    mass: number,
+  ) {
+    return this.world.createCollider(
+      collider.setMass(mass).setFriction(0.67).setRestitution(0.095),
+      body,
+    );
+  }
+
   readonly add = (
     model: Model,
     x: number,
@@ -124,36 +205,12 @@ export class PropWorld {
   ) => {
     const spec: Spec = props[model];
     const [w, h, d] = spec.size;
-    const r = this.rapier;
-    const desc = anchor ? r.RigidBodyDesc.fixed() : r.RigidBodyDesc.dynamic();
     const data: PropData = { physicsProp: this.parts.length };
-    const body = this.world.createRigidBody(
-      desc
-        .setTranslation(x, y, z)
-        .setUserData(data)
-        .setLinearDamping(0.09)
-        .setAngularDamping(0.37)
-        .setCcdEnabled(true),
-    );
-    const shape = r.ColliderDesc;
-    const attach = (collider: Rapier.ColliderDesc, mass: number) =>
-      this.world.createCollider(
-        collider.setMass(mass).setFriction(0.67).setRestitution(0.095),
-        body,
-      );
+    const body = this.makeBody(data, x, y, z, !!anchor);
+    const shape = this.rapier.ColliderDesc;
     if (model === "crate") {
-      // One rigid body keeps the surviving shell connected. Every sheet
-      // has its own collider, so an opening works from either side.
-      data.panels = crateFaces.map(({ normal, rotation, outline, area }) => {
-        const { x, y, z } = normal
-          .clone()
-          .multiplyScalar(crateHalf - thickness / 2);
-        const panel = shape
-          .cuboid(outline[2].x, outline[2].y, thickness / 2)
-          .setTranslation(x, y, z)
-          .setRotation(rotation)
-          .setCollisionGroups(CRATE_COLLISION_GROUPS);
-        const collider = attach(panel, (spec.mass * area) / shellArea);
+      data.panels = sheetBuoyancy.map(({ mass }, i) => {
+        const collider = this.attach(body, sheetCollider(this.rapier, i), mass);
         return { handle: collider.handle, damage: 0, hits: [] };
       });
     } else {
@@ -165,7 +222,7 @@ export class PropWorld {
             : spec.shape === "capsule"
               ? shape.capsule((h - w) / 2, w / 2)
               : shape.cuboid(w / 2, h / 2, d / 2);
-      attach(collider, spec.mass);
+      this.attach(body, collider, spec.mass);
     }
     const position = new Vector3(x, y, z);
     this.parts.push({
@@ -192,6 +249,78 @@ export class PropWorld {
         p.body.wakeUp();
       }
   }
+
+  private freeSheet(p: Part, panel: PanelState, face: number): Part {
+    // Keep the same crate-local frame for both sheets. Existing bullet
+    // holes, the veneer and future impacts then need no coordinate change.
+    const data = {
+      ...p.data,
+      physicsProp: this.sheetId(p.data.physicsProp, face),
+    };
+    const { x, y, z } = p.body.translation();
+    const body = this.makeBody(data, x, y, z);
+    body.setRotation(p.body.rotation(), true);
+    this.world.removeCollider(this.world.getCollider(panel.handle), true);
+    panel.handle = this.attach(
+      body,
+      sheetCollider(this.rapier, face),
+      sheetBuoyancy[face].mass,
+    ).handle;
+    return {
+      ...p,
+      data,
+      body,
+      singleFace: face,
+      position: p.position.clone(),
+      previous: p.previous.clone(),
+      rotation: p.rotation.clone(),
+      before: p.before.clone(),
+      sleeping: false,
+    };
+  }
+
+  private articulate(p: Part, panels: PanelState[]) {
+    if (p.body.numColliders() > 3) return;
+    const faces = panels.flatMap((panel, i) =>
+      panel.damage < sheetHealth ? [i] : [],
+    );
+    const edges: [number, number][] = [];
+    for (const [i, a] of faces.entries()) {
+      for (let j = i + 1; j < faces.length; j++) {
+        if (shareEdge(a, faces[j])) edges.push([i, j]);
+      }
+    }
+    // Three mutually perpendicular sheets form a stiff corner. A C or L
+    // has no return to stop the unsupported edges rotating under load.
+    if (edges.length === 3) return;
+    p.singleFace = faces.at(-1);
+    p.sheets = faces
+      .slice(0, -1)
+      .map((face) => this.freeSheet(p, panels[face], face));
+    const parts = [...p.sheets, p];
+    for (const [i, j] of edges) {
+      const a = crateFaces[faces[i]].normal;
+      const b = crateFaces[faces[j]].normal;
+      const anchor = a
+        .clone()
+        .add(b)
+        .multiplyScalar(crateHalf - thickness / 2);
+      const axis = a.clone().cross(b).normalize();
+      const joint = this.world.createImpulseJoint(
+        this.rapier.JointData.revolute(anchor, anchor, axis),
+        parts[i].body,
+        parts[j].body,
+        true,
+      ) as Rapier.RevoluteImpulseJoint;
+      joint.setContactsEnabled(false);
+      // Model the fasteners as a damped torsion spring at the seam.
+      // Resist actual torque so a loaded lid bends more than an empty one.
+      joint.configureMotorModel(this.rapier.MotorModel.ForceBased);
+      joint.configureMotorPosition(0, 165, 14);
+      joint.setLimits(-0.27, 0.27);
+    }
+  }
+
   damagePanel(
     id: number,
     face: number,
@@ -202,20 +331,23 @@ export class PropWorld {
     strength: number,
     live = true,
   ) {
-    const p = this.parts[id];
-    const panel = p?.data.panels?.[face];
+    const source = this.sourceId(id);
+    const root = this.parts[source];
+    const panels = root?.data.panels;
+    const panel = panels?.[face];
     if (
       !panel ||
       panel.damage >= sheetHealth ||
       panel.hits.some((h) => h.id === shotId)
     )
       return false;
-    panel.hits.push({ id: shotId, point: localHit });
+    const p = root.sheets?.find((s) => s.singleFace === face) ?? root;
+    panel.hits.push({ id: shotId, point: localHit, damage });
     panel.damage += damage;
     if (panel.damage < sheetHealth) {
       if (live)
         this.strike(
-          id,
+          p.data.physicsProp,
           localHit.clone().applyQuaternion(p.rotation).add(p.position),
           localDirection.clone().applyQuaternion(p.rotation),
           strength * 0.2,
@@ -226,7 +358,7 @@ export class PropWorld {
     const collider = this.world.getCollider(panel.handle);
     const hit = live
       ? this.wood.break(
-          id,
+          source,
           p.body,
           crateFaces[face],
           collider.mass(),
@@ -235,18 +367,47 @@ export class PropWorld {
           strength,
         )
       : undefined;
+    const com = p.body.worldCom();
+    const linear = p.body.linvel();
+    const spin = p.body.angvel();
     this.world.removeCollider(collider, true);
-    p.broken = p.body.numColliders() === 0;
-    if (p.broken) p.body.setEnabled(false);
-    else {
-      p.body.recomputeMassPropertiesFromColliders();
-      p.body.wakeUp();
+    if (p.body.numColliders() > 0) {
+      this.articulate(p, panels);
+      // Each new centre of mass inherits its velocity on the old rotating
+      // shell. Changing the mass must not kick a falling sheet sideways.
+      const inherit = (body: Rapier.RigidBody) => {
+        body.recomputeMassPropertiesFromColliders();
+        velocity.copy(body.worldCom()).sub(com);
+        velocity.crossVectors(spin, velocity).add(linear);
+        body.setLinvel(velocity, true);
+        body.setAngvel(spin, true);
+        body.wakeUp();
+      };
+      inherit(p.body);
+      if (p.sheets) for (const sheet of p.sheets) inherit(sheet.body);
+    } else if (root.sheets?.length) {
+      // Rapier removes just the joints on the broken sheet. The remaining
+      // edges retain their deflection, even if the original slot changes.
+      const sheets = root.sheets;
+      this.world.removeRigidBody(p.body);
+      if (p === root) {
+        Object.assign(root, sheets.pop()!);
+        root.data.physicsProp = source;
+      } else {
+        sheets.splice(sheets.indexOf(p), 1);
+      }
+      root.sheets = sheets.length ? sheets : undefined;
+      root.body.wakeUp();
+      for (const sheet of sheets) sheet.body.wakeUp();
+    } else {
+      p.broken = true;
+      p.body.setEnabled(false);
     }
     if (hit) this.onSplinter?.(hit);
     return true;
   }
   strike(id: number, contact: Vector3, direction: Vector3, strength: number) {
-    const p = this.parts[id];
+    const p = this.part(id);
     if (!p || p.broken || contact.distanceToSquared(p.position) > 6) return;
     const pinned = p.body.isFixed();
     if (p.anchor) this.release(p.anchor);
@@ -267,16 +428,25 @@ export class PropWorld {
     }
   }
   blast(origin: Vector3) {
-    for (const [id, p] of this.parts.entries()) {
-      const ray = point.copy(p.position).sub(origin);
+    for (const p of this.bodies()) {
+      if (p.broken) continue;
+      const center =
+        p.singleFace === undefined
+          ? p.position
+          : sheetCenter.copy(p.body.worldCom());
+      const ray = point.copy(center).sub(origin);
       const d = ray.length();
       if (d > 4) continue;
       ray.y += 0.6;
       this.strike(
-        id,
-        p.position,
+        p.data.physicsProp,
+        center,
         ray,
-        Math.min(170, props[p.model].mass * 13) * (1 - d / 4),
+        Math.min(
+          170,
+          (p.data.panels ? p.body.mass() : props[p.model].mass) * 13,
+        ) *
+          (1 - d / 4),
       );
     }
   }
@@ -297,12 +467,23 @@ export class PropWorld {
     return { id, distance: hit.timeOfImpact };
   }
   canCarry(id: number) {
-    const p = this.parts[id];
+    const p = this.part(id);
     return !!p && !p.broken && props[p.model].mass <= 15;
   }
+  private connectedParts(p: Part) {
+    const root = this.parts[this.sourceId(p.data.physicsProp)];
+    const sheets = root.sheets;
+    if (
+      !sheets ||
+      (sheets.length === 1 &&
+        !shareEdge(root.singleFace!, sheets[0].singleFace!))
+    )
+      return [p];
+    return [root, ...sheets];
+  }
   pull(id: number, target: Vector3) {
-    const p = this.parts[id];
-    if (!this.canCarry(id)) return;
+    const p = this.part(id);
+    if (!p || !this.canCarry(id)) return;
     if (p.body.isFixed() && p.anchor) this.release(p.anchor);
     p.data.thrower = undefined;
     // A damped spring respects obstructions, weight and articulated joints.
@@ -310,7 +491,7 @@ export class PropWorld {
     const rate = 18 / Math.sqrt(1 + mass * 0.08);
     impulse
       .copy(target)
-      .sub(p.position)
+      .sub(p.singleFace === undefined ? p.position : p.body.worldCom())
       .multiplyScalar(rate * rate)
       .addScaledVector(p.body.linvel(), -2 * rate);
     impulse.y -= GRAVITY;
@@ -324,11 +505,13 @@ export class PropWorld {
     );
   }
   drop(id: number) {
-    const p = this.parts[id];
+    const p = this.part(id);
     if (!p?.body.isDynamic()) return;
-    p.data.thrower = undefined;
     // Cancel the pull spring's velocity, including an in-flight pickup.
-    p.body.setLinvel(velocity.set(0, 0, 0), true);
+    for (const part of this.connectedParts(p)) {
+      part.data.thrower = undefined;
+      part.body.setLinvel(velocity.set(0, 0, 0), true);
+    }
   }
   launch(
     id: number,
@@ -336,25 +519,27 @@ export class PropWorld {
     charge: number | null = null,
     thrower?: number,
   ) {
-    const p = this.parts[id];
-    if (!this.canCarry(id)) return;
+    const p = this.part(id);
+    if (!p || !this.canCarry(id)) return;
     if (p.body.isFixed() && p.anchor) this.release(p.anchor);
-    p.data.thrower = thrower;
-    // A fixed energy budget sends heavy drums less far than crates. Cap
-    // the boost for light jointed pieces. Gravity takes over immediately.
+    // Launch the whole connected mass so the first frame of a throw
+    // doesn't yank the fasteners by accelerating just one sheet.
+    const parts = this.connectedParts(p);
+    const mass = parts.reduce((sum, part) => sum + part.body.mass(), 0);
     const speed =
       (charge === null ? 9 : 6 + 10 * charge) *
-      Math.sqrt(8 / Math.max(3, p.body.mass()));
-    p.body.setLinvel(
-      velocity.copy(direction).normalize().multiplyScalar(speed),
-      true,
-    );
+      Math.sqrt(8 / Math.max(3, mass));
+    velocity.copy(direction).normalize().multiplyScalar(speed);
+    for (const part of parts) {
+      part.data.thrower = thrower;
+      part.body.setLinvel(velocity, true);
+    }
   }
   step(dt: number) {
     // Debris shares the simulation clock but never dirties network snapshots.
     this.wood.step(dt);
     let changed = false;
-    for (const p of this.parts) {
+    for (const p of this.bodies()) {
       if (p.broken || p.body.isFixed()) continue;
       if (p.body.isSleeping()) {
         // Stop replaying the final motion every time another object moves.
@@ -384,8 +569,19 @@ export class PropWorld {
 
   protected removeFrom(start: number) {
     this.wood.clearFrom(start);
-    for (const { body } of this.parts.splice(start)) {
+    for (const [id, mark] of this.marks) {
+      if (
+        !start ||
+        (mark.prop === undefined
+          ? inLab(mark.point)
+          : this.sourceId(mark.prop) >= start)
+      )
+        this.marks.delete(id);
+    }
+    for (const { body, sheets } of this.parts.splice(start)) {
       this.world.removeRigidBody(body);
+      if (sheets)
+        for (const sheet of sheets) this.world.removeRigidBody(sheet.body);
     }
   }
 }

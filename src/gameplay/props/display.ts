@@ -3,10 +3,12 @@ import {
   CylinderGeometry,
   Group,
   InstancedMesh,
+  Matrix4,
   Mesh,
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
+  Raycaster,
   ShaderMaterial,
   Vector3,
   Vector4,
@@ -14,9 +16,12 @@ import {
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { LAB, POOL } from "@/constants/lab";
 import { roomProjection, type RoomProbe } from "@/level/reflections";
+import { rooms } from "@/level/layout";
+import { trimQuery } from "@/level/geometry";
 import { props, type PropWorld, type Model } from "./PropWorld";
-import type { PanelState } from "./crate";
+import { crateFaces, crateHalf, thickness, type PanelState } from "./crate";
 import { propGeometry } from "./models";
+import { holeBatch, holePose } from "@/games/firingRange/bulletHoles";
 
 function waterSurface(probe: RoomProbe) {
   const waves = Array.from({ length: 6 }, () => new Vector4(0, 0, -10, 0));
@@ -139,7 +144,7 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
     item.mesh.dispose();
     damaged.delete(id);
   }
-  function crateMesh(id: number, panels: PanelState[]) {
+  function crateMesh(id: number, panels: PanelState[], singleFace?: number) {
     const revision = panels.reduce((n, sheet) => n + sheet.damage, 0);
     const item = damaged.get(id);
     if (!revision) {
@@ -149,8 +154,8 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
     if (item?.revision === revision && item.panels === panels) return item.mesh;
     if (item) clearDamage(id);
     const mesh = new InstancedMesh(
-      propGeometry("crate", panels),
-      slots[id].material,
+      propGeometry("crate", panels, singleFace),
+      slots[propsWorld.sourceId(id)].material,
       1,
     );
     mesh.name = "props:crate:" + id;
@@ -188,15 +193,65 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
       gl_FragColor=vec4(.01,.018,.025,.48*pow(max(0.,1.-dot(coord,coord)),2.));
     }`,
     }),
-    propsWorld.parts.length,
+    propsWorld.parts.length +
+      2 * propsWorld.parts.filter((p) => p.data.panels).length,
   );
   shadows.frustumCulled = false;
-  group.add(cable, shadows, water.mesh, propsWorld.wood.group);
+  const holes = holeBatch(propsWorld.markLimit);
+  holes.name = "props:bullet-holes";
+  const localMarks = new WeakMap<Vector3, Matrix4>();
+  const trim = trimQuery(rooms, holes.material);
+  const fixed: (Matrix4 | undefined)[] = [];
+  const indices = new Uint32Array(slots.length);
+  const matrix = new Matrix4();
+  function drawMarks(state: PropWorld) {
+    let dirty = false;
+    holes.count = 0;
+    for (const { point, normal, prop } of state.marks.values()) {
+      let local = localMarks.get(point);
+      if (!local) {
+        // Snap once to room trim or to details omitted by the prop collider.
+        const reach = prop === undefined ? 0.4 : 0.08;
+        const ray = new Raycaster(
+          point.clone().addScaledVector(normal, reach),
+          normal.clone().negate(),
+          0,
+          prop === undefined ? reach : 2 * reach,
+        );
+        const surface =
+          prop === undefined
+            ? trim(ray)
+            : ray.intersectObject(
+                new Mesh(slots[prop].geometry, slots[prop].material),
+              )[0];
+        local = surface?.face
+          ? holePose(surface.point, surface.face.normal)
+          : holePose(point, normal);
+        localMarks.set(point, local);
+      }
+      const index = holes.count++;
+      if (prop === undefined) {
+        if (fixed[index] === local) continue;
+        fixed[index] = local;
+        holes.setMatrixAt(index, local);
+      } else {
+        fixed[index] = undefined;
+        slots[prop].getMatrixAt(indices[prop], matrix);
+        holes.setMatrixAt(index, matrix.multiply(local));
+      }
+      dirty = true;
+    }
+    fixed.length = holes.count;
+    if (dirty) holes.instanceMatrix.needsUpdate = true;
+    holes.visible = holes.count > 0;
+  }
+  group.add(cable, shadows, holes, water.mesh, propsWorld.wood.group);
   function draw(state: PropWorld, alpha: number, held: number) {
     state.wood.draw(alpha, PHYSICS_STEP);
     shadows.count = 0;
     for (const mesh of batches.values()) mesh.count = 0;
-    for (const [i, p] of state.parts.entries()) {
+    for (const p of state.bodies()) {
+      const i = p.data.physicsProp;
       if (p.broken) {
         clearDamage(i);
         continue;
@@ -205,9 +260,12 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
       pose.quaternion.slerpQuaternions(p.before, p.rotation, alpha);
       pose.scale.setScalar(1);
       pose.updateMatrix();
-      const mesh = p.data.panels ? crateMesh(i, p.data.panels) : slots[i];
+      const mesh = p.data.panels
+        ? crateMesh(i, p.data.panels, p.singleFace)
+        : slots[i];
       if (mesh !== slots[i]) mesh.count = 0;
       const index = mesh.count++;
+      if (!p.data.panels) indices[i] = index;
       mesh.setMatrixAt(index, pose.matrix);
       mesh.setColorAt(index, i === held ? selected : white);
       if (p.model === "pendulum") {
@@ -217,6 +275,12 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
         cable.quaternion.setFromUnitVectors(up, axis.normalize());
       }
       const [w, h, d] = props[p.model].size;
+      if (p.singleFace !== undefined) {
+        axis
+          .copy(crateFaces[p.singleFace].normal)
+          .applyQuaternion(pose.quaternion);
+        pos.addScaledVector(axis, crateHalf - thickness / 2);
+      }
       if (
         pos.y > h * 0.5 + 0.32 ||
         pos.y < 0 ||
@@ -231,8 +295,12 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
       pose.updateMatrix();
       shadows.setMatrixAt(shadows.count++, pose.matrix);
     }
-    for (const { mesh } of damaged.values()) refresh(mesh);
+    for (const [id, { mesh }] of damaged) {
+      if (state.part(id)) refresh(mesh);
+      else clearDamage(id);
+    }
     for (const mesh of batches.values()) refresh(mesh);
+    drawMarks(state);
     shadows.instanceMatrix.needsUpdate = true;
   }
   return {
@@ -244,11 +312,18 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
     },
     dispose() {
       for (const id of damaged.keys()) clearDamage(id);
-      for (const mesh of [water.mesh, cable, shadows, ...batches.values()]) {
+      for (const mesh of [
+        water.mesh,
+        cable,
+        shadows,
+        holes,
+        ...batches.values(),
+      ]) {
         mesh.geometry.dispose();
         mesh.material.dispose();
       }
       for (const mesh of batches.values()) mesh.dispose();
+      holes.dispose();
       shadows.dispose();
     },
   };

@@ -31,8 +31,16 @@ export interface Trial extends SessionRecord {
   destroyed: number;
   damage: number[];
   // Relative times survive the clock offset applied to a spectator's trial.
-  impacts?: ((Contact & { elapsed: number }) | null)[];
+  impacts?: ((Contact & { elapsed: number; holes?: Contact[] }) | null)[];
   pendingMines: string[];
+}
+function onTarget(p: Contact) {
+  return (
+    !!p &&
+    Number.isFinite(p.x) &&
+    Number.isFinite(p.y) &&
+    Math.hypot(p.x, p.y) <= TARGET_RADIUS + 0.001
+  );
 }
 export function isTrial(t: Trial) {
   return (
@@ -60,13 +68,14 @@ export function isTrial(t: Trial) {
         t.impacts.every(
           (p) =>
             p === null ||
-            (p &&
+            (onTarget(p) &&
               Number.isFinite(p.elapsed) &&
               p.elapsed >= 0 &&
               p.elapsed <= t.end - t.start + 0.001 &&
-              Number.isFinite(p.x) &&
-              Number.isFinite(p.y) &&
-              Math.hypot(p.x, p.y) <= TARGET_RADIUS + 0.001),
+              (p.holes === undefined ||
+                (Array.isArray(p.holes) &&
+                  p.holes.length < HITS_TO_BREAK &&
+                  p.holes.every(onTarget)))),
         ))) &&
     Array.isArray(t.pendingMines) &&
     t.pendingMines.every((id) => typeof id === "string")
@@ -183,6 +192,7 @@ export interface TargetHit {
   distance: number;
   point: Vector3;
   contact: Contact;
+  bullet?: boolean;
 }
 /** Intersect the actual rotating target plane, not a generous invisible hit sphere. */
 export function hitTarget(
@@ -241,7 +251,14 @@ export function recordShot(
     credited.add(hit.index);
     if (!next.impacts || next.impacts === trial.impacts)
       next.impacts = trial.impacts?.slice() ?? TARGETS.map(() => null);
-    next.impacts[hit.index] = { ...hit.contact, elapsed: now - trial.start };
+    const previous = next.impacts[hit.index]?.holes ?? [];
+    const holes = hit.bullet ? [...previous, hit.contact] : previous;
+    next.impacts[hit.index] = {
+      ...hit.contact,
+      elapsed: now - trial.start,
+      ...(holes.length &&
+        next.damage[hit.index] + 1 < HITS_TO_BREAK && { holes }),
+    };
     next.score += hit.points;
     next.damage[hit.index]++;
     if (next.damage[hit.index] === HITS_TO_BREAK) next.destroyed++;

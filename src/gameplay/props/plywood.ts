@@ -141,7 +141,7 @@ export function puncture(
   const random = randomStream(
     Math.round(at.x * 1000) ^ Math.round(at.y * 500000),
   );
-  const radius = 0.006 + damage * 0.003;
+  const radius = 0.01 + damage * 0.002;
   const xyz: number[] = [],
     rgb: number[] = [],
     indices: number[] = [];
@@ -163,11 +163,11 @@ export function puncture(
       y = Math.sin(angle);
     const r = radius * (0.72 + random() * 0.42);
     const peel = r * (1.18 + random() * 0.8);
-    const split = i % (n / 2) === 0;
+    const split = i % (n / 2) === n / 4;
     vertex(x * r, y * r, hole);
     vertex(
       x * peel,
-      y * peel * (split ? 4 + damage : 1 + random()),
+      y * peel * (split ? 2.2 : 1 + random()),
       split ? hole : fibres,
     );
     const a = 1 + i * 2,

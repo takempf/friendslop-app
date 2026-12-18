@@ -1,7 +1,7 @@
 import { useRapier } from "@react-three/rapier";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import type { Cast } from "./ballistics";
-import type { Vector3Like } from "three";
+import { Quaternion, Vector3, type Vector3Like } from "three";
 import { propData } from "@/gameplay/props/PropWorld";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { EQUIPMENT, GUNS } from "@/gameplay/equipment";
@@ -19,20 +19,44 @@ export function rangeCast(
   rapier: Physics["rapier"],
 ): Cast {
   return (origin, direction, limit, contact) => {
-    const hit = world.castRay(
-      new rapier.Ray(origin, direction),
+    const ray = new rapier.Ray(origin, direction);
+    if (!contact)
+      return world.castRay(
+        ray,
+        limit,
+        true,
+        undefined,
+        GROUND_RAY_COLLISION_GROUPS,
+      )?.timeOfImpact;
+    const hit = world.castRayAndGetNormal(
+      ray,
       limit,
       true,
       undefined,
       GROUND_RAY_COLLISION_GROUPS,
     );
-    if (hit && contact) {
-      const data = propData(hit.collider.parent());
+    if (hit) {
+      const body = hit.collider.parent();
+      const data = propData(body);
       contact.prop = data?.physicsProp;
-      if (data?.panels)
+      if (data?.panels) {
         contact.face = data.panels.findIndex(
           (panel) => panel.handle === hit.collider.handle,
         );
+      } else if (body && data) {
+        const inverse = new Quaternion().copy(body.rotation()).invert();
+        contact.localPoint = new Vector3()
+          .copy(ray.pointAt(hit.timeOfImpact))
+          .sub(body.translation())
+          .applyQuaternion(inverse)
+          .toArray();
+        contact.normal = new Vector3()
+          .copy(hit.normal)
+          .applyQuaternion(inverse)
+          .toArray();
+      } else if (!body || body.isFixed()) {
+        contact.normal = [hit.normal.x, hit.normal.y, hit.normal.z];
+      }
     }
     return hit?.timeOfImpact;
   };

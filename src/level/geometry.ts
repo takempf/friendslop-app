@@ -1,9 +1,13 @@
 import {
+  Box3,
   BoxGeometry,
   BufferGeometry,
   CylinderGeometry,
+  type Material,
+  Mesh,
   PlaneGeometry,
   Quaternion,
+  type Raycaster,
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -141,6 +145,50 @@ function shape(piece: Piece) {
     new Quaternion().setFromUnitVectors(up, axis.normalize()),
   );
   return projectUVs(geometry.translate(center.x, center.y, center.z));
+}
+
+// Slats, fluting and other trim share a collider with their backing.
+// Only reconstruct the few pieces touched by a short surface probe.
+export function trimQuery(rooms: Room[], material: Material) {
+  const trim: { box: Box3; piece: Piece; mesh?: Mesh }[] = [];
+  for (const room of rooms) {
+    // Room.solid and Room.windows share the centre tuple with their collider.
+    const solid = new Set(room.colliders.map(({ center }) => center));
+    for (const piece of room.pieces) {
+      if ("geometry" in piece) continue;
+      const box = new Box3();
+      if ("center" in piece) {
+        if (solid.has(piece.center)) continue;
+        box.setFromCenterAndSize(
+          new Vector3(...piece.center),
+          new Vector3(...piece.size),
+        );
+      } else {
+        box.setFromPoints([
+          new Vector3(...piece.from),
+          new Vector3(...piece.to),
+        ]);
+        box.expandByScalar(
+          "sides" in piece
+            ? Math.max(piece.tip, piece.base)
+            : Math.max(piece.width, piece.depth) / 2,
+        );
+      }
+      trim.push({ box, piece });
+    }
+  }
+  return (ray: Raycaster) => {
+    const area = new Box3().setFromPoints([
+      ray.ray.origin,
+      ray.ray.at(ray.far, new Vector3()),
+    ]);
+    const nearby = [];
+    for (const part of trim) {
+      if (!part.box.intersectsBox(area)) continue;
+      nearby.push((part.mesh ??= new Mesh(shape(part.piece), material)));
+    }
+    return ray.intersectObjects(nearby, false)[0];
+  };
 }
 
 // Project once at build time. A tile always covers two metres even when

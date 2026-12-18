@@ -411,7 +411,10 @@ export class RangeSession {
         if (travel === undefined) continue;
         const at = time + age + travel * secondsPerMetre;
         const point = hit?.point ?? direction.multiplyScalar(travel).add(start);
-        if (hit) this.credit(hit, at, bullet.scoring && this.canScore(at));
+        if (hit) {
+          hit.bullet = true;
+          this.credit(hit, at, bullet.scoring && this.canScore(at));
+        }
         this.effect(
           origin,
           point,
@@ -486,7 +489,7 @@ export class RangeSession {
     now: number,
     explosion = false,
     id = `${this.myId}:${++this.effectSequence}:${now}`,
-    { prop, face }: Contact = {},
+    { prop, face, normal, localPoint }: Contact = {},
     kind?: "melee",
   ) {
     strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0);
@@ -501,6 +504,9 @@ export class RangeSession {
       ...(kind && { kind }),
       ...(prop === undefined ? {} : { prop }),
       ...(face === undefined ? {} : { face }),
+      ...(normal &&
+        !kind &&
+        !explosion && { normal, ...(localPoint && { localPoint }) }),
       ...(explosion || prop !== undefined || inLab(to)
         ? { labEpoch: this.world.epoch(LAB_SCOPE) }
         : {}),

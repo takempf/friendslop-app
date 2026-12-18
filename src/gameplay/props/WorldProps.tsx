@@ -66,13 +66,20 @@ export function WorldProps({
     const point = new Vector3();
     // Capture a stable interaction ID. A queued press can span multiple
     // display frames before the next physics tick consumes it.
-    const ids = state.props.parts.map((_, i) => {
+    const ids = new Map<number, string>();
+    function register(i: number) {
       const id = "prop:pull:" + i;
       actions.set(id, () => {
         if (active && heldEntityRef.current < 0) state.grab(i);
       });
-      return id;
-    });
+      ids.set(i, id);
+    }
+    for (const [i, p] of state.props.parts.entries()) {
+      register(i);
+      p.data.panels?.forEach((_, face) =>
+        register(state.props.sheetId(i, face)),
+      );
+    }
     const unregister = targetingSystem.registerProvider({
       kind: "world-action",
       isActive: (ctx) => active && !ctx.isHoldingEquipment,
@@ -84,7 +91,7 @@ export function WorldProps({
           .copy(ctx.cameraPosition)
           .addScaledVector(heading, Math.max(0.1, hit.distance - 0.015));
         out.push({
-          id: ids[hit.id],
+          id: ids.get(hit.id)!,
           kind: "world-action",
           point,
         });
@@ -92,7 +99,7 @@ export function WorldProps({
     });
     return () => {
       unregister();
-      for (const id of ids) actions.delete(id);
+      for (const id of ids.values()) actions.delete(id);
     };
   }, [active, heldEntityRef, worldActions, rapier, world, probe, sync, myId]);
 

@@ -1,6 +1,6 @@
 import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Color, InstancedMesh, Object3D } from "three";
+import { Color, InstancedMesh, Matrix4, Object3D, Vector3 } from "three";
 import { audioManager } from "@/audio/AudioManager";
 import { RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
 import { useCeramic } from "@/level/debris";
@@ -8,6 +8,7 @@ import { targetInk } from "@/level/markings";
 import { useRangeSession } from "./FiringRangeProvider";
 import { clamp, suspension, trolley } from "./models";
 import { HITS_TO_BREAK, type RangeTarget } from "./trials";
+import { holeBatch, holePose } from "./bulletHoles";
 
 function geometry() {
   return {
@@ -19,6 +20,11 @@ function geometry() {
 
 export function Targets() {
   const [parts] = useState(geometry);
+  const [holeMesh] = useState(() =>
+    holeBatch(TARGETS.length * (HITS_TO_BREAK - 1)),
+  );
+  const [marks] = useState(() => new WeakMap<object, Matrix4>());
+  const [matrix] = useState(() => new Matrix4());
   const ceramic = useCeramic(TARGET_RADIUS, 0.018, targetInk);
   const range = useRangeSession();
   const carrier = useRef<InstancedMesh>(null);
@@ -26,6 +32,7 @@ export function Targets() {
   const head = useRef<InstancedMesh>(null);
   const face = useRef<InstancedMesh>(null);
   const meter = useRef<InstancedMesh>(null);
+  const holeRef = useRef<InstancedMesh>(null);
   const previous = useRef<RangeTarget[]>([]);
   const transform = useRef<Object3D>(null);
   const tint = useRef<Color>(null);
@@ -64,8 +71,10 @@ export function Targets() {
       rods = rod.current!,
       heads = head.current!,
       faces = face.current!,
+      holes = holeRef.current!,
       meters = meter.current!;
     faces.count = 0;
+    holes.count = 0;
     const top = RANGE.railHeight - 0.16;
     for (const target of targets) {
       const { index, point, angle, visible, damage } = target;
@@ -85,7 +94,23 @@ export function Targets() {
       pose.rotation.y = angle;
       pose.updateMatrix();
       heads.setMatrixAt(index, pose.matrix);
-      if (visible) faces.setMatrixAt(faces.count++, pose.matrix);
+      if (visible) {
+        faces.setMatrixAt(faces.count++, pose.matrix);
+        for (const hit of range.winner?.impacts?.[index]?.holes ?? []) {
+          let local = marks.get(hit);
+          if (!local) {
+            local = holePose(
+              new Vector3(hit.x, hit.y, 0),
+              new Vector3(0, 0, 1),
+            );
+            marks.set(hit, local);
+          }
+          holes.setMatrixAt(
+            holes.count++,
+            matrix.multiplyMatrices(pose.matrix, local),
+          );
+        }
+      }
 
       const remaining = visible ? 1 - damage / HITS_TO_BREAK : 1;
       pose.scale.x = remaining;
@@ -103,6 +128,8 @@ export function Targets() {
       );
     }
     meters.instanceColor!.needsUpdate = true;
+    holes.visible = holes.count > 0;
+    if (holes.visible) holes.instanceMatrix.needsUpdate = true;
     for (const batch of [carriers, rods, heads, faces, meters]) {
       batch.instanceMatrix.needsUpdate = true;
       batch.computeBoundingSphere();
@@ -111,8 +138,11 @@ export function Targets() {
   useLayoutEffect(
     () => () => {
       for (const shape of Object.values(parts)) shape.dispose();
+      holeMesh.geometry.dispose();
+      holeMesh.material.dispose();
+      holeMesh.dispose();
     },
-    [parts],
+    [parts, holeMesh],
   );
   return (
     <>
@@ -147,6 +177,7 @@ export function Targets() {
         receiveShadow
       />
       <primitive name="range:chips" object={ceramic.group} />
+      <primitive ref={holeRef} name="range:bullet-holes" object={holeMesh} />
     </>
   );
 }
