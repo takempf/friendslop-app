@@ -134,6 +134,7 @@ export const panelBanks = {
   },
 } as const;
 export const panelPitch = 1.5;
+export const panelSeam = 0.045;
 export function ceilingPanels(room: Room) {
   if (room.zone === "range") return;
   const { centers, columns, rows, height } = panelBanks[room.zone];
@@ -145,16 +146,7 @@ export function ceilingPanels(room: Room) {
   } of room.slabs)
     room.solid("concrete", [x, height + 0.2, z], [w + 2 * overlap, 0.4, d]);
   for (const [u, v] of centers)
-    lightTray(
-      room,
-      u,
-      height + 0.08,
-      v,
-      columns * panelPitch,
-      rows * panelPitch,
-      columns,
-      rows,
-    );
+    lightTray(room, u, height + 0.08, v, columns, rows);
 }
 
 export function lightTray(
@@ -162,11 +154,11 @@ export function lightTray(
   x: number,
   y: number,
   z: number,
-  w: number,
-  d: number,
   columns: number,
   rows: number,
 ) {
+  const w = columns * panelPitch,
+    d = rows * panelPitch;
   // Thin dark reveal around the diffusers, cast into the ceiling slab.
   room.trim("steel", [x, y, z], [w + 0.19, 0.23, d + 0.19]);
   for (const side of [-1, 1]) {
@@ -189,19 +181,18 @@ export function lightTray(
       restitution: 0.5,
     });
   }
-  // One downward emitter covers the lit area inside the aluminium reveal.
+  // One continuous face keeps subpixel seams from disappearing between
+  // separate panels. Match the emitter and leave the outer reveal intact.
+  const width = w - panelSeam,
+    depth = d - panelSeam;
   room.diffusers.push({
     center: [x, y - 0.14, z],
-    size: [w - 0.045, 0, d - 0.045],
+    size: [width, 0, depth],
   });
-  const dx = w / columns,
-    dz = d / rows;
-  for (let i = 0; i < columns; i++)
-    for (let j = 0; j < rows; j++) {
-      room.trim(
-        "cool",
-        [x - w / 2 + (i + 0.5) * dx, y - 0.12, z - d / 2 + (j + 0.5) * dz],
-        [dx - 0.045, 0.04, dz - 0.045],
-      );
-    }
+  room.pieces.push({
+    finish: "cool",
+    grid: true,
+    center: [x, y - 0.12, z],
+    size: [width, 0.04, depth],
+  });
 }

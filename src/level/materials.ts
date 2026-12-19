@@ -8,6 +8,32 @@ import { signal } from "./markings";
 import { applySpill } from "./lighting";
 import { rooms, type Finish, type Room, type Zone } from "./layout";
 import { randomStream } from "./geometry";
+import { panelPitch, panelSeam } from "./fixtures";
+
+function diffuserMaterial() {
+  const material = new THREE.MeshBasicMaterial({
+    color: "#f8fbff",
+    toneMapped: false,
+  });
+  material.defines = { USE_UV: "", SEAM: panelSeam / panelPitch };
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <color_fragment>",
+      /* glsl */ `
+        // Differentiate before wrapping. Subtract the two filtered edges
+        // so seams narrower than a pixel contribute fractional coverage.
+        vec2 pixel = max(fwidth(vUv), vec2(.00001));
+        vec2 edge = abs(fract(vUv + .5) - .5);
+        vec2 cover = smoothstep(-.75, .75, (.5 * SEAM - edge) / pixel)
+                   - smoothstep(-.75, .75, (-.5 * SEAM - edge) / pixel);
+        cover = mix(cover, vec2(SEAM), smoothstep(.5, 1., pixel));
+        float lit = (1. - cover.x) * (1. - cover.y);
+        diffuseColor.rgb = mix(vec3(.025, .033, .044), diffuseColor.rgb, lit);
+      `,
+    );
+  };
+  return material;
+}
 
 // Two alternating yarns in a twill weave. The mip chain integrates them
 // into the base colour at distance so there is no sparkling on the seats.
@@ -247,7 +273,7 @@ export function makePalette() {
     blue: pbr(signal.blue, 0.32, 0.09),
     orange: pbr(signal.orange, 0.31, 0.08),
     warm: new THREE.MeshBasicMaterial({ color: "#fff8e8", toneMapped: false }),
-    cool: new THREE.MeshBasicMaterial({ color: "#f8fbff", toneMapped: false }),
+    cool: diffuserMaterial(),
     obsidian: pbr("#292c30", 0.31, 0.13, obsidian),
   };
   for (const material of Object.values(materials)) {

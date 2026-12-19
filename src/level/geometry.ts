@@ -13,6 +13,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Box, Finish, Piece, Room } from "./layout";
 import { bakeSpill, shadeConcrete } from "./lighting";
+import { panelPitch, panelSeam } from "./fixtures";
 
 const up = new Vector3(0, 1, 0);
 
@@ -54,6 +55,22 @@ function shape(piece: Piece) {
       : piece.geometry;
   if ("center" in piece) {
     const [x, y, z] = piece.size;
+    if (piece.finish === "cool") {
+      const light = new BoxGeometry(x, y, z);
+      const { uv, normal } = light.attributes;
+      // Interpolate unwrapped cell coordinates only on the emitting face.
+      // The edges and all other strip lights sample a solid cell centre.
+      for (let i = 0; i < uv.count; i++) {
+        if ("grid" in piece && normal.getY(i) < 0)
+          uv.setXY(
+            i,
+            (uv.getX(i) * x + panelSeam / 2) / panelPitch,
+            (uv.getY(i) * z + panelSeam / 2) / panelPitch,
+          );
+        else uv.setXY(i, 0.5, 0.5);
+      }
+      return light.translate(...piece.center);
+    }
     if ("bays" in piece) {
       const window = new BoxGeometry(x, y, z);
       const { uv, normal } = window.attributes;
@@ -100,18 +117,20 @@ function shape(piece: Piece) {
         position.setZ(i, x * (0.5 - profile[column % 6]));
       }
       panel.computeVertexNormals();
-      return projectUVs(
-        panel.rotateY((-piece.end * Math.PI) / 2).translate(...piece.center),
-      );
+      panel.rotateY((-piece.end * Math.PI) / 2).translate(...piece.center);
+      // Keep a continuous texture projection across the steep sides of
+      // the folds. Switching projection axis there stretches each texel.
+      const { uv } = panel.attributes;
+      for (let i = 0; i < position.count; i++)
+        uv.setXY(i, position.getZ(i) / 2, position.getY(i) / 2);
+      return panel;
     }
     // Long, thin rails also need intermediate samples for ceiling reflections.
-    const detailed = !["warm", "cool", "glass"].includes(piece.finish);
+    const detailed = !["warm", "glass"].includes(piece.finish);
     const thickness = Math.min(x, y, z);
     if (
       thickness >= 0.05 &&
-      !["court", "tile", "deck", "lab", "glass", "cool", "warm"].includes(
-        piece.finish,
-      )
+      !["court", "tile", "deck", "lab", "glass", "warm"].includes(piece.finish)
     ) {
       const radius = Math.min(
         piece.finish === "obsidian" ? 0.026 : 0.018,

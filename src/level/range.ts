@@ -59,8 +59,6 @@ function shell(room: Room) {
         center + s * 5.5,
         ceiling + 0.075,
         z,
-        9,
-        z > firingLine ? 9 : 4.5,
         6,
         z > firingLine ? 6 : 3,
       );

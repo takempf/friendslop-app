@@ -6,6 +6,7 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   Vector2,
+  Vector4,
 } from "three";
 import { randomStream } from "./geometry";
 
@@ -134,7 +135,13 @@ const formwork = /* glsl */ `
   // preserve the width of a hairline in the distance and at grazing angles.
   float shutterFinish(vec4 form){
     vec2 footprint=max(fwidth(form.xy),vec2(.0001));
-    if(form.z<=0.)return 1.;
+    if(form.z<=0.) {
+      if(form.w<=0.)return 1.;
+      // Only the fundamental survives at a distance. Fade to the mean
+      // before one period shrinks below two pixels.
+      float contrast = 1. - smoothstep(.17, .5, footprint.x);
+      return 1. + .31 * form.w * contrast * cos(PI2 * form.x);
+    }
     vec2 panel=form.xy/form.zw;
     vec2 folded=(fract(panel+.5)-.5)*form.zw;
     vec2 edge=abs(folded);
@@ -166,16 +173,36 @@ export function castConcrete({
     normalScale: new Vector2(0.78, 0.78),
     roughness: 0.78,
   });
+  const viewport = new Vector4();
+  material.onBeforeRender = (renderer) => renderer.getCurrentViewport(viewport);
   material.customProgramCacheKey = () => "cast-concrete";
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.sceneViewport = { value: viewport };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 form;\nvarying vec4 vForm;",
+        "#include <common>\nattribute vec4 form;\nvarying vec4 vForm;\nuniform vec4 sceneViewport;",
+      )
+      .replace(
+        "#include <beginnormal_vertex>",
+        /* glsl */ `#include <beginnormal_vertex>
+        vForm = form;
+        float flatten = 0.;
+        if (form.z == 0. && form.w > 0.) {
+          // Six facets per rib. Blend out the actual relief as each facet
+          // approaches a pixel, accounting for zoom and the viewing angle.
+          vec3 eye = cameraPosition - vec3(form.y, position.yz);
+          float focal = .5 * sceneViewport.w * projectionMatrix[1][1];
+          float pixels = focal * form.w * abs(eye.x) / max(dot(eye, eye), .001);
+          flatten = 1. - smoothstep(7., 15., pixels);
+          objectNormal = normalize(mix(normal, vec3(sign(normal.x), 0., 0.), flatten));
+          vColor.rgb = mix(vColor.rgb, vec3(.73), flatten);
+          vForm.w = flatten;
+        }`,
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvForm=form;",
+        "#include <begin_vertex>\ntransformed.x = mix(position.x, form.y, flatten);",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\n" + formwork)

@@ -68,6 +68,16 @@ export function shadeConcrete(
       form.setXYZW(i, along + width / 2, y - cy + h / 2, pitch, rise);
     let light = 1;
     if (fluted) {
+      // No form joints here. Reuse their attribute for the unwrapped
+      // groove coordinate, crest plane and repeat distance in metres.
+      const pitch = d / piece.flutes;
+      form.setXYZW(
+        i,
+        (along + d / 2) / pitch,
+        cx - (piece.end * w) / 2,
+        0,
+        pitch,
+      );
       const depth = 0.5 + (piece.end * (x - cx)) / w;
       light -= 0.45 * Math.max(0, depth) + 0.09 * Math.abs(normal.getZ(i));
     } else if (h > 1.9 && face > 0.99) {
