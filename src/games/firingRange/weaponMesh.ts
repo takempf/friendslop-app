@@ -23,7 +23,11 @@ const surfaces = {
   iron: ["#30353c", 0.42, 0.72, 0.16],
   steel: ["#616b77", 0.32, 0.8, 0.12],
   bronze: ["#756650", 0.4, 0.76, 0.18],
-  chrome: ["#eff5ff", 0.16, 1, 0.07],
+  silver: ["#d7dad9", 0.335, 0.88, 0.039],
+  chamber: ["#c2c7ca", 0.32, 0.9, 0.036],
+  obsidian: ["#1b3339", 0.49, 0.12, 0.95],
+  graphite: ["#25393e", 0.42, 0.43, 0.24],
+  gold: ["#e9af4c", 0.28, 0.82, 0.1],
   satin: ["#a1acba", 0.29, 0.88, 0.12],
   paint: ["#ff7031", 0.5, 0.09, 0],
   sight: ["#deffe7", 0.4, 0, 0],
@@ -42,8 +46,39 @@ export function finishMap() {
     for (let j = 0; j < width * rows; j++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       const noise = (seed / 4294967296 - 0.5) * grain;
+      let relief = noise,
+        polish = rough + noise * 0.26;
+      const x = j % width,
+        y = Math.floor(j / width);
+      if (key === "obsidian") {
+        // Uneven, broken ripples beneath the fine stipple of the grip.
+        const ripple =
+          Math.sin(x * 0.26 + Math.sin(y * 0.51)) *
+          Math.sin(y * 0.37 - x * 0.16);
+        relief = noise * 0.72 + ripple * 0.18;
+        polish += ripple * 0.1;
+      }
+      if (key === "silver") {
+        // Lengthwise brush marks. Group tiny pits along contact edges and
+        // at the mouth of the port, leaving the broad flats clean.
+        polish += 0.007 * Math.sin(128 * y);
+        const edge = Math.min(
+          Math.abs(y - 13),
+          Math.abs(y - 83),
+          Math.abs(x - 16),
+          Math.abs(x - 218),
+        );
+        if (
+          edge < 2.2 &&
+          Math.sin(x * 0.32 + y * 0.29) > 0.42 &&
+          noise > 0.009
+        ) {
+          relief -= 0.18;
+          polish += 0.18;
+        }
+      }
       pixels.set(
-        [128 + noise * 220, 255 * (rough + noise * 0.26), 255 * metal, 255],
+        [128 + relief * 220, 255 * polish, 255 * metal, 255],
         (i * width * rows + j) * 4,
       );
     }
@@ -111,7 +146,7 @@ function section([, w, b, t, r]: Station) {
 
 export class WeaponMesh {
   private batch = new Assembly();
-  private add(surface: Surface, geometry: BufferGeometry) {
+  add(surface: Surface, geometry: BufferGeometry, wrappedU?: number[]) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
     const { position: p, normal: n } = g.attributes;
     const uv = new Float32BufferAttribute(new Float32Array(p.count * 2), 2);
@@ -123,22 +158,62 @@ export class WeaponMesh {
       for (let j = i; j < i + 3; j++) {
         const u = end ? p.getX(j) * 4 : p.getZ(j);
         const v = top ? p.getX(j) * 3 : p.getY(j);
-        uv.setXY(j, 0.61 + u / 960, (band + 0.67 + v / 350) / finishes.length);
+        if (wrappedU) {
+          uv.setXY(
+            j,
+            0.04 - p.getY(j) / 160,
+            (band + wrappedU[j]) / finishes.length,
+          );
+        } else if (surface === "silver") {
+          const x = end ? 190 + p.getX(j) * 2 : 154 + p.getZ(j);
+          // Wrap the metal continuously over the arch. Switching planar
+          // projections on individual triangles breaks the highlight.
+          const side = p.getX(j);
+          const y = end
+            ? 30 + p.getY(j)
+            : 48 +
+              Math.max(
+                -44,
+                Math.min(
+                  44,
+                  side + Math.sign(side) * Math.max(0, 21 - p.getY(j)),
+                ),
+              );
+          uv.setXY(j, x / 256, (band + y / 96) / finishes.length);
+        } else if (surface === "obsidian") {
+          uv.setXY(
+            j,
+            0.5 + u / 225,
+            (band + (top ? 0.5 : 0.89) + v / 180) / finishes.length,
+          );
+        } else {
+          uv.setXY(
+            j,
+            0.61 + u / 960,
+            (band + 0.67 + v / 350) / finishes.length,
+          );
+        }
       }
     }
     g.setAttribute("uv", uv);
     this.batch.part(surfaces[surface][0], g);
   }
 
-  shell(surface: Surface, stations: Station[], profile = section) {
+  shell(
+    surface: Surface,
+    stations: Station[],
+    profile = section,
+    axis: "z" | "-y" = "z",
+  ) {
     const positions: number[] = [],
-      indices: number[] = [];
+      indices: number[] = [],
+      caps: number[] = [];
     stations.forEach((station, i) => {
       const contour = profile(station);
       const size = contour.length,
         first = i * size;
-      contour.forEach(([x, y], j) => {
-        positions.push(x, y, station[0]);
+      contour.forEach(([x, y, z = station[0]], j) => {
+        positions.push(x, y, z);
         if (!i) return;
         const a = first + j,
           b = first + ((j + 1) % size);
@@ -150,13 +225,32 @@ export class WeaponMesh {
           [],
         );
         for (const [a, b, c] of cap)
-          indices.push(first + a, first + (i ? b : c), first + (i ? c : b));
+          caps.push(first + a, first + (i ? b : c), first + (i ? c : b));
       }
     });
     const skin = new BufferGeometry();
     skin.setAttribute("position", new Float32BufferAttribute(positions, 3));
-    skin.setIndex(indices);
-    this.add(surface, toCreasedNormals(skin, 0.66));
+    if (axis === "-y") {
+      // The grip is one continuous wrap. Isolate the end caps so their
+      // normals never bleed into the sloping shoulders of the grip.
+      skin.rotateX(Math.PI / 2);
+      skin.setIndex(indices);
+      skin.computeVertexNormals();
+      const size = positions.length / (3 * stations.length);
+      const wrapped = indices.map((i) => {
+        const { position: p } = skin.attributes;
+        const [, , lo, hi] = stations[Math.floor(i / size)];
+        const a = Math.atan2(Math.abs(p.getX(i)), p.getZ(i) - (lo + hi) / 2);
+        return 0.04 + (0.92 * a) / Math.PI;
+      });
+      this.add(surface, skin, wrapped);
+      skin.setIndex(caps);
+      skin.computeVertexNormals();
+      this.add(surface, skin);
+    } else {
+      skin.setIndex([...indices, ...caps]);
+      this.add(surface, toCreasedNormals(skin, 0.66));
+    }
   }
 
   // The path describes the flat face. The bevel grows around that path.
@@ -196,10 +290,12 @@ export class WeaponMesh {
     y: number,
     profile: [z: number, radius: number][],
     x = 0,
+    sides?: number,
   ) {
     // Terminate at the axis with a fan. Revolving a zero-radius ring would
     // leave collapsed triangles with undefined normals on the end face.
-    const segments = Math.max(...profile.map(([, r]) => r)) < 5 ? 12 : 24;
+    const segments =
+      sides ?? (Math.max(...profile.map(([, r]) => r)) < 5 ? 12 : 24);
     if (profile[0][1] === 0) {
       this.add(
         surface,

@@ -5,6 +5,7 @@ import {
   type MovementSample,
 } from "@/input/actions";
 import { MAX_PHYSICS_DELTA, PHYSICS_STEP } from "./frameOrder";
+import type { FrameTrace } from "./frameTrace";
 
 // Room for the manager's full 128-edge burst plus intervening motion samples.
 const CAPACITY = 256;
@@ -139,8 +140,9 @@ export class InputTimeline<T = unknown> {
     this.cancelled = true;
   }
 
-  consume() {
+  consume(trace?: FrameTrace | null) {
     const tick = ++this.tick;
+    if (trace) trace.frame.steps++;
     const deadlineMs = (this.originMs ?? 0) + tick * STEP_MS;
     let cursor = deadlineMs - STEP_MS;
     let lookYaw = 0,
@@ -154,13 +156,17 @@ export class InputTimeline<T = unknown> {
       if ("action" in entry) {
         // After cancellation an eventual release can arrive without a press.
         if (this.buttons[entry.action] !== entry.down) {
+          trace?.edge("button", entry.time, deadlineMs, performance.now());
           this.buttons[entry.action] = entry.down;
           transitions.push(entry);
         }
       } else {
         this.moveX = entry.moveX;
         this.moveY = entry.moveY;
-        if (!("lookYaw" in entry)) continue;
+        if (!("lookYaw" in entry)) {
+          trace?.edge("movement", entry.time, deadlineMs, performance.now());
+          continue;
+        }
         if (entry === this.latestMotion) this.latestMotion = undefined;
         this.view = entry.view;
         if (entry.viewYaw !== undefined) this.viewYaw = entry.viewYaw;

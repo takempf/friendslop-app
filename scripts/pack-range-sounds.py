@@ -1,5 +1,6 @@
 """Pack the dry mixes for positional playback. Run from the game repo with
 
+../friendslop-audio/.venv/bin/python scripts/generate-impact-sounds.py
 ../friendslop-audio/.venv/bin/python scripts/pack-range-sounds.py ../friendslop-audio/v2/sounds
 
 Only needed when updating the audio. The game build uses the packed files.
@@ -25,11 +26,16 @@ chunks = [gap]
 cursor = len(gap)
 cues = {}
 
-# Keep the categories in sync with the game mix, even if a take goes missing.
-for name in sorted(json.loads(sheet.read_text())):
-    takes = sorted(source.glob(f"{name}-*.wav"))
-    if len(takes) < 2:
-        parser.error(f"Expected at least two takes for {name} in {source}")
+impacts = root / "bench/results/impact-audio/sounds"
+# Append new categories so a rebuild preserves all existing weapon offsets.
+original = "bolt brass ceramic concrete pistol plywood rifle shatter slide smg steel".split()
+extra = "clatter drum glass metal padded soft splash splinter stone timber tink".split()
+for name in original + extra:
+    folder = source if name in original else impacts
+    takes = sorted(folder.glob(f"{name}-*.wav"))
+    expected = 8 if name in ("pistol", "smg", "rifle") else 3
+    if len(takes) != expected:
+        parser.error(f"Expected {expected} takes for {name} in {folder}")
     cues[name] = []
     for path in takes:
         samples, hz = sf.read(path, always_2d=True)

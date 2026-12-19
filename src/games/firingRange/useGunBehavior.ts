@@ -253,6 +253,9 @@ export function useGunBehavior(): EquipmentBehavior {
             pose.muzzle,
             pose.forward,
             cast,
+            weapon === "falcon9"
+              ? ray.set(1, 0, 0).applyQuaternion(pose.rotation)
+              : undefined,
           );
           applyRecoil(ctx.handling, ctx.camera.quaternion, def, state.shots);
         }

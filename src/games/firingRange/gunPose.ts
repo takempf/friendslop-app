@@ -31,6 +31,11 @@ function pulse(t: number, center: number, width: number) {
   return 1 - MathUtils.smoothstep(Math.abs(t - center), 0, width);
 }
 
+export function recoilTravel(def: WeaponDefinition, age: number) {
+  const stroke = age < 0.16 ? age * 55 : 0;
+  return (0.01 + 0.002 * def.impulse) * stroke * Math.exp(1 - stroke);
+}
+
 /** A lock may request a lead, never rotate the barrel directly. The delay
  * is the spring's tracking lag at constant angular speed. */
 export function leadTarget(
@@ -127,9 +132,7 @@ export class GunPose {
     pivot.applyQuaternion(view.quaternion).add(view.position);
 
     const age = now - (state?.lastShot ?? -Infinity);
-    const stroke = age < 0.16 ? age * 55 : 0;
-    const setback =
-      (0.01 + 0.002 * def.impulse) * stroke * Math.exp(1 - stroke);
+    const setback = recoilTravel(def, age);
     if (ready > 0) {
       // Zero the bore for parallax and drop at the handled ray's depth.
       const eye = view.position;

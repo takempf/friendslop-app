@@ -4,7 +4,7 @@ import { RANGE } from "@/constants/range";
 import { LAB, POOL } from "@/constants/lab";
 import { fitLab } from "./lab";
 import { fitRange } from "./range";
-import { entryWall, entryWindowStart, courtHeight, goalWall } from "./court";
+import { entryWall, courtHeight, goalWall } from "./court";
 import { ceilingPanels, panelBanks, entryFrame, gates } from "./fixtures";
 import { type Plate } from "./plates";
 import { windowBench } from "./seating";
@@ -137,7 +137,7 @@ export class Room {
     );
     const size = along(span, height, GLASS_DEPTH);
     this.pieces.push({ finish: "glass", center, size, bays });
-    this.colliders.push({ center, size, restitution: 0.68 });
+    this.colliders.push({ center, size, restitution: 0.68, finish: "glass" });
     // Thin matching jaws pinch the seam from opposite faces.
     const clipDepth = 0.007;
     const clips = Math.max(1, Math.floor(height / 2));
@@ -199,7 +199,7 @@ export function atriumSpawn(
 }
 
 function court() {
-  const { x, z, halfLength, halfWidth, entryZ } = COURT;
+  const { x, z, halfLength, halfWidth } = COURT;
   const room = new Room(
     "court",
     "court",
@@ -212,7 +212,7 @@ function court() {
   const { width, clearance, height } = gates.court;
   entryWall(room, width, clearance + height);
   entryFrame(room, "court");
-  // Only the far sideline and the exposed east corner face outdoors.
+  // Only the far sideline faces outdoors.
   room.windows(
     "z",
     z + halfWidth,
@@ -221,7 +221,6 @@ function court() {
     courtHeight,
     18,
   );
-  room.windows("z", entryZ, entryWindowStart, x + halfLength, courtHeight, 5);
   return room;
 }
 

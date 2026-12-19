@@ -22,6 +22,7 @@ import { targetingSystem } from "@/targeting/TargetingSystem";
 import type { TargetProvider } from "@/targeting/types";
 import { useRangeSession } from "./FiringRangeProvider";
 import { Guns } from "./Guns";
+import { gunEnvironment } from "./gunModels";
 import { RangeEffects } from "./RangeEffects";
 import {
   accuracy,
@@ -107,6 +108,8 @@ function updateText(node: HTMLElement | null, text: string) {
 
 export function FiringRange({ active }: { active: boolean }) {
   const range = useRangeSession();
+  const [environment] = useState(gunEnvironment);
+  useEffect(() => () => environment.dispose(), [environment]);
   const { sync, myId, getPlayers } = useGameSync();
   const { heldEntityRef, heldPropRef } = useEquipment();
   const hud = useRef<HTMLElement | null>(null);
@@ -264,8 +267,8 @@ export function FiringRange({ active }: { active: boolean }) {
           </group>
         </group>
       ))}
-      <Guns />
-      <RangeEffects />
+      <Guns environment={environment} />
+      <RangeEffects environment={environment} />
     </group>
   );
 }

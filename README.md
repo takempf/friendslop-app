@@ -29,6 +29,16 @@ Vite serves the game over HTTPS and proxies signaling requests to the local Part
 
 Pull requests run validation and the Pages build. Pushes to main validate before deployment. Follow [AGENTS.md](AGENTS.md) and use CLI tests only. Separate claims about simulated inputs or peers from observations on real hardware.
 
+## Camera interpolation
+
+Run `npm run benchmark -- camera` after `npm ci`. This CLI check drives the first-person player across a flat floor with 60 Hz physics, including a startup frame before physics callbacks subscribe. It runs at 120 Hz, 144 Hz and uneven intervals with stalls. The same cases run in `npm run validate` and fail on any frozen frame between ticks or a per-frame travel error of 0.2 mm or more. The reported CPU p95 covers the headless frame with a stub renderer. It varies by machine and is informational.
+
+To replay the frame intervals from [saved timing captures](docs/first-person-games.md#compare-input-and-frame-timing-across-browsers), pass their paths in `CAMERA_TRACES`. The player walks straight at a steady speed regardless of the original inputs. Intervals are capped at the 500 ms physics limit.
+
+```sh
+CAMERA_TRACES="$HOME/Downloads/one.json:$HOME/Downloads/two.json" npm run benchmark -- camera
+```
+
 ## Summit frame benchmark
 
 The 120 FPS target gives each frame 8.33 ms. Use the same Node 24 environment as the app. After `npm ci`, install the native WebGL and canvas bindings once for that checkout. They live in `node_modules/.benchmark` and stay out of the browser bundle and app lockfile.

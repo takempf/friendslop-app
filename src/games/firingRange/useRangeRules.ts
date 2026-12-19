@@ -39,7 +39,8 @@ export function rangeCast(
     if (hit) {
       const body = hit.collider.parent();
       const data = propData(body);
-      contact.surface = data?.surface ?? fixedSurfaces.get(hit.collider);
+      contact.surface =
+        data?.surface ?? fixedSurfaces.get(hit.collider) ?? "concrete";
       contact.prop = data?.physicsProp;
       if (data || (body && !body.isFixed()))
         contact.worldNormal = [hit.normal.x, hit.normal.y, hit.normal.z];

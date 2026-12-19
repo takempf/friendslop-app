@@ -201,6 +201,19 @@ it("leaves synthesis available if the sample bank fails to decode", async () => 
   expect(sources).toHaveLength(0);
 });
 
+it("keeps a busy collapse from taking voices reserved for shots and bullet hits", async () => {
+  const { bank, sources } = fixture();
+  await bank.load();
+  for (let i = 0; i < 80; i++) bank.play("timber", position, 0.85, 0.6);
+  expect(sources).toHaveLength(8);
+  bank.play("rifle", position);
+  bank.play("glass", position);
+  expect(sources).toHaveLength(10);
+  sources[0].value.onended!();
+  bank.play("clatter", position);
+  expect(sources).toHaveLength(11);
+});
+
 it("spatializes speech and world sounds through the same room while preserving peer mute", async () => {
   const { ctx, sources } = fixture();
   vi.stubGlobal(
@@ -233,6 +246,9 @@ it("spatializes speech and world sounds through the same room while preserving p
   audioManager.playImpact(position, "plywood");
   audioManager.playTargetHit(position, true);
   audioManager.playCeramicSound(position);
+  audioManager.playWoodBreak(position);
+  audioManager.playBump(position, "clatter", 0.6, 0.9);
+  audioManager.playImpact(position, "soft");
   const order = sources.map(({ value }) => {
     const [, offset] = value.start.mock.calls[0];
     return Object.keys(clips).find((k) =>
@@ -248,6 +264,9 @@ it("spatializes speech and world sounds through the same room while preserving p
     "plywood",
     "ceramic",
     "shatter",
+    "splinter",
+    "clatter",
+    "soft",
   ]);
   expect(sources[1].value.playbackRate.value).toBe(1.3);
   expect(sources[6].value.playbackRate.value).toBeGreaterThan(1);

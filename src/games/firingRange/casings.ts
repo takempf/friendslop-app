@@ -1,30 +1,83 @@
 import type { Ray, World } from "@dimforge/rapier3d-compat";
-import { Vector3 } from "three";
+import {
+  Matrix4,
+  Object3D,
+  Quaternion,
+  Vector3,
+  type InstancedMesh,
+} from "three";
 import { GRAVITY, GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
+import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { flightPosition } from "./ballistics";
+import { profile } from "./falconSlide";
+import { ejectionTime, slideTravel } from "./gunModels";
+import { recoilTravel } from "./gunPose";
 import { WEAPONS, type WeaponId } from "./weapons";
+import { WeaponMesh } from "./weaponMesh";
+
+export const casingCapacity = 48;
+
+// A rolled mouth, hollow interior, extractor groove and recessed primer.
+// The long axis is local Z, with the open end facing the muzzle.
+export function brassGeometry() {
+  const kit = new WeaponMesh();
+  kit.turned("gold", 0, [
+    [-8.8, 4],
+    [-9.6, 4],
+    [-9.6, 4.6],
+    [-9.3, 4.8],
+    [6.7, 4.8],
+    [7.3, 4.1],
+    [8.3, 4.1],
+    [8.3, 4.95],
+    [9.4, 4.95],
+    [9.6, 4.6],
+    [9.6, 2.2],
+    [9.3, 2.2],
+  ]);
+  kit.turned("bronze", 0, [
+    [9.4, 2.2],
+    [9.4, 0],
+  ]);
+  kit.turned("recess", 0, [
+    [4, 0],
+    [4, 4],
+    [-8.8, 4],
+  ]);
+  return kit.finish();
+}
 
 type Casing = {
   point: Vector3;
   velocity: Vector3;
+  rotation?: Quaternion;
+  tumble: Vector3;
+  spin: number;
   pitch: number;
   time: number;
   expires: number;
   contacts: number;
+  resting: boolean;
+  // Cache the next swept interval so rendering at 144 Hz doesn't require
+  // more queries or advance past a contact before its sound plays.
+  until: number;
+  normal?: Vector3;
 };
 type Clink = (
   position: [number, number, number],
   speed: number,
   pitch: number,
 ) => void;
-const step = 1 / 60;
+const axis = new Vector3(0, 0, 1);
+const radius = 0.005;
 
-// A swept point is sufficient for a casing's audible contacts. No replicated
-// bodies, and no dependence on the listener's position or current heading.
 export class Casings {
   private readonly world: World;
   private readonly ray: Ray;
   private readonly active: Casing[] = [];
   private readonly delta = new Vector3();
+  private readonly transform = new Object3D();
+  private readonly spin = new Quaternion();
 
   constructor(world: World, RayClass: typeof Ray) {
     this.world = world;
@@ -37,83 +90,153 @@ export class Casings {
     weapon: WeaponId,
     muzzle: Vector3,
     flight: Vector3,
+    shotRight?: [number, number, number],
+    shooterVelocity?: [number, number, number],
   ) {
     const forward = flight.clone().normalize();
-    const right = new Vector3(-forward.z, 0, forward.x).normalize();
-    if (!right.lengthSq()) return;
-    // Seed the ejection from the shared shot so peers hear the same trajectory.
+    if (!forward.lengthSq()) return;
+    // Older shots only supplied the barrel axis. A new pistol shot also
+    // carries its right vector so steep and rolled shots keep the same port.
+    const right = shotRight
+      ? new Vector3(...shotRight)
+      : new Vector3(-forward.z, 0, forward.x);
+    const up = new Vector3().crossVectors(right, forward).normalize();
+    if (!up.lengthSq()) return;
+    right.crossVectors(forward, up);
     let seed = 0;
     for (let i = 0; i < id.length; i++)
       seed = Math.imul(seed, 31) + id.charCodeAt(i);
     const random = () =>
       (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-    const point = muzzle
-      .clone()
-      .addScaledVector(forward, WEAPONS[weapon].muzzleZ + 0.05)
-      .addScaledVector(right, 0.035);
+
+    const pistol = weapon === "falcon9";
+    const def = WEAPONS[weapon];
+    const point = muzzle.clone();
+    let rotation;
+    if (pistol) {
+      time += ejectionTime;
+      const z =
+        profile.release.z +
+        slideTravel(ejectionTime) +
+        recoilTravel(def, ejectionTime);
+      point
+        .addScaledVector(forward, def.muzzleZ - z)
+        .addScaledVector(right, profile.release.x)
+        .addScaledVector(up, profile.release.y);
+      rotation = new Quaternion().setFromRotationMatrix(
+        new Matrix4().makeBasis(right, up, forward.clone().negate()),
+      );
+    } else {
+      point
+        .addScaledVector(forward, def.muzzleZ + 0.05)
+        .addScaledVector(right, 0.035);
+    }
     const velocity = right
       .multiplyScalar(1.9 + random() * 0.95)
       .addScaledVector(forward, -0.7 + random() * 0.55);
-    velocity.y = 1.15 + random() * 0.65;
-    if (this.active.length >= 48) this.active.shift();
+    const lift = 1.15 + random() * 0.65;
+    if (pistol) {
+      velocity.addScaledVector(up, lift);
+      if (shooterVelocity) {
+        const motion = this.delta.fromArray(shooterVelocity);
+        if (motion.lengthSq() <= 16 ** 2) {
+          point.addScaledVector(motion, ejectionTime);
+          velocity.add(motion);
+        }
+      }
+    } else velocity.y = lift;
+    if (this.active.length >= casingCapacity) this.active.shift();
     this.active.push({
       point,
       velocity,
+      rotation,
       time,
-      expires: time + 2,
+      until: time,
+      expires: time + (pistol ? 6 : 2),
       pitch: 1.26 + random() * 0.16,
+      tumble: new Vector3(random() - 0.5, 1, random() - 0.5).normalize(),
+      spin: 33 + random() * 24,
       contacts: 0,
+      resting: false,
     });
   }
 
-  advance(now: number, clink: Clink) {
+  private sweep(casing: Casing) {
     const { ray, delta } = this;
+    delta.copy(casing.velocity).multiplyScalar(PHYSICS_STEP);
+    delta.y += (GRAVITY * PHYSICS_STEP * PHYSICS_STEP) / 2;
+    ray.origin = casing.point;
+    ray.dir = delta;
+    const hit = this.world.castRayAndGetNormal(
+      ray,
+      1,
+      false,
+      undefined,
+      GROUND_RAY_COLLISION_GROUPS,
+    );
+    casing.until = casing.time + PHYSICS_STEP * (hit?.timeOfImpact ?? 1);
+    casing.normal = hit ? new Vector3().copy(hit.normal) : undefined;
+  }
+
+  private bounce(casing: Casing, normal: Vector3, now: number, clink: Clink) {
+    const { point, velocity, rotation } = casing;
+    const speed = -velocity.dot(normal);
+    point.addScaledVector(normal, radius);
+    if (speed >= 0.45 && now - casing.time < 0.1)
+      clink(point.toArray(), speed, casing.pitch);
+    casing.contacts++;
+    velocity.addScaledVector(normal, speed).multiplyScalar(0.58);
+    if (normal.y > 0.55 && (speed < 0.45 || casing.contacts >= 3)) {
+      // Lay the long axis along the surface, in the direction of the skid.
+      if (velocity.lengthSq())
+        rotation?.setFromUnitVectors(axis, velocity.normalize());
+      casing.resting = true;
+      return;
+    }
+    velocity.addScaledVector(normal, 0.34 * speed);
+    casing.spin *= -0.52;
+  }
+
+  advance(now: number, clink: Clink, brass?: InstancedMesh) {
+    if (brass) brass.count = 0;
     for (let i = this.active.length - 1; i >= 0; i--) {
       const casing = this.active[i];
-      const { point, velocity } = casing;
-      while (
-        casing.time + step <= now &&
-        now < casing.expires &&
-        casing.contacts < 3
-      ) {
-        casing.time += step;
-        delta.copy(velocity).multiplyScalar(step);
-        delta.y += (GRAVITY * step * step) / 2;
-        velocity.y += GRAVITY * step;
-        // Rapier accepts a non-unit direction. One ray unit sweeps this step.
-        ray.origin = point;
-        ray.dir = delta;
-        const hit = this.world.castRayAndGetNormal(
-          ray,
-          1,
-          false,
-          undefined,
-          GROUND_RAY_COLLISION_GROUPS,
-        );
-        if (!hit) {
-          point.add(delta);
-          continue;
-        }
-        const normal = hit.normal;
-        const speed = -velocity.dot(normal);
-        point
-          .addScaledVector(delta, hit.timeOfImpact)
-          .addScaledVector(normal, 0.006);
-        if (speed < 0.45) {
-          casing.contacts = 3;
-          break;
-        }
-        if (now - casing.time < 0.1)
-          clink(point.toArray(), speed, casing.pitch);
-        // Tangential friction and low restitution rapidly bleed off energy.
-        velocity
-          .addScaledVector(normal, speed)
-          .multiplyScalar(0.58)
-          .addScaledVector(normal, 0.34 * speed);
-        casing.contacts++;
-      }
-      if (now >= casing.expires || casing.contacts >= 3)
+      const { point, velocity, rotation, tumble } = casing;
+      if (now >= casing.expires) {
         this.active.splice(i, 1);
+        continue;
+      }
+      if (now < casing.time) continue;
+      while (!casing.resting && casing.time < now) {
+        if (casing.until <= casing.time) this.sweep(casing);
+        if (now < casing.until) break;
+        const dt = casing.until - casing.time;
+        flightPosition(point, velocity, dt, point);
+        velocity.y += GRAVITY * dt;
+        rotation?.multiply(
+          this.spin.setFromAxisAngle(tumble, casing.spin * dt),
+        );
+        casing.time = casing.until;
+        if (casing.normal) {
+          // The ray hits on the chord between the two ballistic endpoints.
+          // Seat the case on that exact surface before starting the bounce.
+          point.y += (GRAVITY * dt * (PHYSICS_STEP - dt)) / 2;
+          this.bounce(casing, casing.normal, now, clink);
+        }
+        // Bound work even when caught between intersecting colliders.
+        if (casing.contacts >= 8) casing.resting = true;
+      }
+      if (!rotation && casing.resting) this.active.splice(i, 1);
+      if (!brass || !rotation) continue;
+      const dt = casing.resting ? 0 : now - casing.time;
+      const { transform } = this;
+      flightPosition(point, velocity, dt, transform.position);
+      transform.quaternion
+        .copy(rotation)
+        .multiply(this.spin.setFromAxisAngle(tumble, casing.spin * dt));
+      transform.updateMatrix();
+      brass.setMatrixAt(brass.count++, transform.matrix);
     }
+    if (brass?.count) brass.instanceMatrix.needsUpdate = true;
   }
 }

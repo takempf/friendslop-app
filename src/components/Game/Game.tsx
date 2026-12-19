@@ -21,8 +21,9 @@ import { useEquipment } from "@/gameplay/EquipmentContext";
 import { GameMenu } from "@/components/GameMenu/GameMenu";
 import { ChatOverlay } from "@/components/ChatOverlay/ChatOverlay";
 import { Reticle } from "@/components/HUD/Reticle/Reticle";
-import { usePointerLock } from "@/hooks/usePointerLock";
-import { Diagnostics } from "./Diagnostics";
+import { usePointerLock, type PointerLockMode } from "@/hooks/usePointerLock";
+import { Diagnostics, type TimingCapture } from "./Diagnostics";
+import { metrics } from "@/gameplay/metrics";
 import { gameConfig } from "@/config";
 import { useRenderResolution } from "@/hooks/useRenderResolution";
 import { useActiveDevice, inputManager } from "@/input/useInput";
@@ -40,10 +41,12 @@ const IDLE_CURSOR_TIMEOUT_MS = 3000;
 
 /** Sample once before look and targeting. Rapier consumes movement later. */
 function InputTicker({
+  readLockMode,
   onMenu,
   onButton,
   onHeld,
 }: {
+  readLockMode: () => PointerLockMode;
   onMenu: () => void;
   onButton: (button: number) => void;
   onHeld: (held: string | undefined) => void;
@@ -53,6 +56,11 @@ function InputTicker({
   const previous = useRef<string | undefined>(undefined);
   useFrame((_, delta) => {
     inputManager.update(delta);
+    metrics.trace?.sample(
+      inputManager.getFrame(),
+      readLockMode(),
+      performance.now(),
+    );
     const button = gameConfig.gamepadEnabled ? pad.poll() : undefined;
     if (button !== undefined) {
       inputManager.setActiveDevice("gamepad");
@@ -85,8 +93,10 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
     gameContainerRef.current = node;
     setCanvas(node);
   }, []);
-  const { locked, setPointerLockOnElement } = usePointerLock();
+  const { locked, readLockMode, setPointerLockOnElement } = usePointerLock();
   const [mode, setMode] = useState<UiMode>("menu");
+  const [capture, setCapture] = useState<TimingCapture>();
+  const measuring = gameConfig.diagnostics && mode === "playing";
   const modeRef = useRef<UiMode>(mode);
   const activeDevice = useActiveDevice();
   const [isCursorHidden, setIsCursorHidden] = useState(false);
@@ -288,7 +298,9 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
         dpr={dpr}
         onSceneReady={sceneReady || lost ? undefined : onSceneReady}
       >
-        {gameConfig.diagnostics && <Diagnostics sceneHeight={sceneHeight} />}
+        {measuring && (
+          <Diagnostics sceneHeight={sceneHeight} onCapture={setCapture} />
+        )}
         <GameScene
           active={mode === "playing"}
           sceneHeight={sceneHeight}
@@ -296,6 +308,7 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
           generation={generation}
         >
           <InputTicker
+            readLockMode={readLockMode}
             onHeld={setHeld}
             onMenu={handleMenuAction}
             onButton={(button) => {
@@ -322,9 +335,11 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
       </GameCanvas>
 
       <Reticle />
-      {gameConfig.diagnostics && (
+      {measuring && (
         <Panel as="aside" aria-label="Performance" className={css.diagnostics}>
-          <output id="diagnostics">Collecting frame data…</output>
+          <output id="diagnostics" aria-live="off">
+            Collecting frame data…
+          </output>
         </Panel>
       )}
       <RangeHUD />
@@ -382,6 +397,7 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
       />
 
       <GameMenu
+        capture={capture}
         lost={lost}
         loading={!sceneReady || lost}
         open={mode === "menu" && (sceneReady || lost)}

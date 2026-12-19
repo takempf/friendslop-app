@@ -1,9 +1,9 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { Vector3 } from "three";
+import { InstancedMesh, Matrix4, Vector3 } from "three";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { GRAVITY } from "@/constants/physics";
 import { rooms } from "@/level/layout";
-import { Casings } from "./casings";
+import { casingCapacity, Casings } from "./casings";
 
 let world: RAPIER.World;
 beforeAll(async () => {
@@ -77,4 +77,40 @@ it("hits a raised surface before the floor and deflects off a wall", () => {
   expect(wall.point[0]).toBeCloseTo(6.6, 1);
   expect(wall.at).toBeLessThan(bench.at);
   expect(next.point[0]).toBeLessThan(wall.point[0]);
+});
+
+it("keeps the same pistol trajectory and clinks across render rates and delayed delivery", () => {
+  function replay(fps: number, delay: number) {
+    const sim = new Casings(world, RAPIER.Ray);
+    const mesh = new InstancedMesh(undefined, undefined, casingCapacity);
+    const contacts: number[][] = [];
+    const poses: number[][] = [];
+    const matrix = new Matrix4();
+    sim.eject(
+      "roll",
+      0,
+      "falcon9",
+      new Vector3(6, 1.5, -56),
+      new Vector3(0, 0, -180),
+      [0, 1, 0],
+    );
+    for (let frame = Math.ceil(delay * fps); frame <= 2 * fps; frame++) {
+      sim.advance(
+        frame / fps,
+        (point, speed) => contacts.push([...point, speed]),
+        mesh,
+      );
+      if (frame > 0 && frame % (fps / 6) === 0) {
+        mesh.getMatrixAt(0, matrix);
+        poses.push(matrix.toArray());
+      }
+    }
+    return { contacts, poses };
+  }
+  const slow = replay(30, 0);
+  // Rolled 90 degrees, the port faces up and the gun's top faces -X.
+  expect(slow.poses[0][12]).toBeLessThan(6);
+  expect(slow.poses[0][13]).toBeGreaterThan(1.6);
+  expect(slow.contacts).toHaveLength(3);
+  expect(replay(144, 0.1)).toEqual(slow);
 });

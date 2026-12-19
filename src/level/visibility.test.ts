@@ -20,13 +20,13 @@ it("skips the sky behind the gallery wall but keeps both actual sightlines", () 
   expect(exteriorVisible(camera)).toBe(false);
 });
 
-it("only sees sky through the exposed end of the gym entrance wall", () => {
+it("sees no sky through either end of the gym entrance wall", () => {
   const camera = new PerspectiveCamera(15, 1, 0.1, 2600);
   for (const end of [-1, 1]) {
     const x = COURT.x + end * (COURT.halfLength - 4);
     camera.position.set(x, 1.83, COURT.z);
     camera.lookAt(x, 5, COURT.entryZ);
-    expect(exteriorVisible(camera)).toBe(end === 1);
+    expect(exteriorVisible(camera)).toBe(false);
   }
 });
 

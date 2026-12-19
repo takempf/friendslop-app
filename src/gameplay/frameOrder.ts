@@ -2,6 +2,16 @@ export const PHYSICS_STEP = 1 / 60;
 /** Maximum time accepted by react-three-rapier's fixed-step accumulator. */
 export const MAX_PHYSICS_DELTA = 0.5;
 
+/** Match Rapier's fixed-step remainder for previews that need fractional
+ * time. Fiber can run a whole frame before passive step hooks subscribe.
+ * Account for the complete delta here, even on that first frame. Subtract
+ * in the same order as Rapier to agree at floating point tick boundaries. */
+export function physicsRemainder(previous: number, delta: number) {
+  let elapsed = previous + Math.max(0, Math.min(delta, MAX_PHYSICS_DELTA));
+  while (elapsed >= PHYSICS_STEP) elapsed -= PHYSICS_STEP;
+  return elapsed;
+}
+
 /** Resolve look and targeting (-0.6) before capturing action context.
  * Each Rapier tick consumes one command for movement and equipment.
  * Publish the completed state after refreshing the local held pose. */

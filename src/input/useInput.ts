@@ -11,6 +11,7 @@ import { aimModulation } from "./aimModulation";
 import { aimState } from "@/targeting/aimState";
 import { resolveSlowdown } from "@/targeting/assistPolicy";
 import { gameConfig } from "@/config";
+import { metrics } from "@/gameplay/metrics";
 
 // Composition root: This is the ONLY place where input and targeting meet.
 // GamepadSource queries the aim assist layer's slowdown via this injected accessor,
@@ -34,7 +35,11 @@ dualSenseHidSource.setGamepadApiActiveAccessor(() =>
 );
 
 export const inputManager: InputManager = new InputManager([
-  new KeyboardMouseSource({ bindings: keyboard }),
+  new KeyboardMouseSource({
+    bindings: keyboard,
+    observeMouse: (event, accepted) =>
+      metrics.trace?.mouse(event, accepted, performance.now()),
+  }),
   touchSource,
   gamepadSource,
   dualSenseHidSource,

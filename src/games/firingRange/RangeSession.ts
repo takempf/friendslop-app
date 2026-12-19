@@ -68,6 +68,7 @@ export class RangeSession {
   private readonly segmentDirection = new Vector3();
   stepTime = 0;
   readonly playerPosition = new Vector3();
+  private readonly playerVelocity = new Vector3();
   private stop?: () => void;
   private cache?: Map<number, Trial>;
   private offsets = new Map<number, number>();
@@ -132,6 +133,14 @@ export class RangeSession {
     heldWeapon: WeaponId | undefined,
     armed = false,
   ) {
+    // The case rides with the shooter until the port opens, then carries
+    // that momentum. Ignore discontinuities such as respawns and cuts.
+    const dt = now - this.stepTime;
+    if (this.stepTime && Math.abs(dt - PHYSICS_STEP) < 1e-5)
+      this.playerVelocity
+        .subVectors(position, this.playerPosition)
+        .divideScalar(dt);
+    else this.playerVelocity.setScalar(0);
     this.stepTime = now;
     this.playerPosition.copy(position);
     if (!this.world) return;
@@ -349,7 +358,7 @@ export class RangeSession {
     const contact: Contact = {};
     const wall = cast?.(origin, direction, limit, contact);
     const hit = this.trace(origin, direction, wall ?? limit, now);
-    if (!hit && wall !== undefined && contact.prop !== undefined) {
+    if (!hit && wall !== undefined) {
       this.effect(
         origin,
         origin.clone().addScaledVector(direction, wall),
@@ -385,6 +394,7 @@ export class RangeSession {
     muzzle: Vector3,
     direction: Vector3,
     cast: Cast,
+    right?: Vector3,
   ) {
     const time = this.stepTime;
     const scoring = this.attempt(weapon, time, shotId);
@@ -398,6 +408,10 @@ export class RangeSession {
       weapon,
       from: muzzle.toArray(),
       velocity: velocity.toArray(),
+      ...(right && {
+        right: right.toArray(),
+        shooterVelocity: this.playerVelocity.toArray(),
+      }),
     });
     // The model can protrude through thin cover at point blank range.
     const reach = muzzle.clone().sub(eye);
@@ -559,7 +573,8 @@ export class RangeSession {
     }: Contact = {},
     kind?: "melee" | "target" | "bullseye",
   ) {
-    strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0, incoming);
+    if (kind !== "melee")
+      strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0, incoming);
     this.world?.emit(explosion ? SHOT_SCOPE : IMPACT_SCOPE, {
       id,
       owner: this.myId,

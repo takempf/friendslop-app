@@ -26,6 +26,7 @@ import {
   BOARD_Y,
   COURT,
   HOOPS,
+  RACK_CENTERS,
   RESET_BUTTON_POS,
 } from "@/constants/basketball";
 import { courtHeight } from "./court";
@@ -377,33 +378,41 @@ it("gives the atrium and court one inch of glass with matching solid walls", () 
         center: pane.center,
         size: pane.size,
         restitution: 0.68,
+        finish: "glass",
       });
     }
   }
 });
 
-it("continues the concrete entry wall across the side backed by the physics lab", () => {
+it("runs the concrete entry wall along the whole near sideline", () => {
   const west = COURT.x - COURT.halfLength;
-  for (const x of [west + 0.5, (west + LAB.entrance) / 2, LAB.entrance - 0.5]) {
+  const east = COURT.x + COURT.halfLength;
+  const rackEdge = RACK_CENTERS[1] + 1;
+  for (const x of [
+    west + 0.5,
+    (west + LAB.entrance) / 2,
+    LAB.entrance - 0.5,
+    rackEdge,
+    (rackEdge + east) / 2,
+    east - 0.5,
+  ]) {
     for (const y of [0.3, 6, courtHeight - 0.3]) {
       const hit = ray([x, y, COURT.entryZ + 1], [x, y, COURT.entryZ - 1]);
       expect(hit?.timeOfImpact).toBeCloseTo(1, 4);
       expect(hit?.collider.restitution()).toBeCloseTo(0.5);
     }
   }
-  const alongLab = court.pieces.filter(
+  const nearSide = court.pieces.filter(
     (piece) =>
-      ("bays" in piece || "clip" in piece) &&
-      piece.center[2] < COURT.z &&
-      piece.center[0] < LAB.entrance,
+      ("bays" in piece || "clip" in piece) && piece.center[2] < COURT.z,
   );
-  expect(alongLab).toHaveLength(0);
+  expect(nearSide).toHaveLength(0);
 });
 
-it("keeps glass on the exposed sidelines with slim clips every two metres", () => {
+it("keeps glass on the exposed far sideline with slim clips every two metres", () => {
   const clips = court.pieces.filter((piece) => "clip" in piece);
   const glass = court.pieces.filter((piece) => "bays" in piece);
-  expect(glass).toHaveLength(2);
+  expect(glass).toHaveLength(1);
   for (const {
     center: [x, , z],
     size: [span, , thickness],

@@ -12,6 +12,7 @@ import { BASKET_CUE } from "@/games/basketball/scoring";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { getPlayerLightColor } from "@/utils/colors";
 import { gameConfig } from "@/config";
+import { impactRef } from "@/level/impactSurface";
 import { BasketballNet } from "@/components/3d/BasketballNet/BasketballNet";
 import {
   type Hoop,
@@ -225,6 +226,7 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
         restitution={gameConfig.backboardRestitution}
       >
         <CuboidCollider
+          ref={impactRef("enamel")}
           args={[BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BOARD_THICKNESS / 2]}
         />
         <mesh
@@ -294,8 +296,9 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
         restitution={gameConfig.rimRestitution}
       >
         {/* A smooth play surface keeps small fasteners out of the ball physics. */}
-        <TrimeshCollider args={ringCollider} />
+        <TrimeshCollider ref={impactRef("steel")} args={ringCollider} />
         <CuboidCollider
+          ref={impactRef("steel")}
           args={[0.048, 0.026, (RIM_BRACKET_LENGTH - 0.01) / 2]}
           position={[0, -0.03, RIM_RADIUS + (RIM_BRACKET_LENGTH + 0.01) / 2]}
         />

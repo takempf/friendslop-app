@@ -116,6 +116,57 @@ it("keeps the banner in sync with Rapier across fast, slow and uneven frames", a
   expect(height()).toBeCloseTo(particle.y, 6);
 });
 
+it("keeps fractional animation time after a whole tick before step subscriptions", async () => {
+  const mount = await createPhysicsScene(1.25 * PHYSICS_STEP);
+  const solve = vi.fn(() => true);
+  const draw = vi.fn();
+  function Fixture() {
+    usePhysicsAnimation(solve, draw);
+    return null;
+  }
+  const { advance } = await mount(<Fixture />);
+  expect(solve).not.toHaveBeenCalled();
+  expect(draw).toHaveBeenCalledTimes(1);
+  advance(2.25 * PHYSICS_STEP);
+  expect(draw).toHaveBeenLastCalledWith(expect.closeTo(0.25, 6));
+  advance(2.75 * PHYSICS_STEP);
+  expect(draw).toHaveBeenLastCalledWith(expect.closeTo(0.75, 6));
+  expect(solve).toHaveBeenCalledTimes(1);
+});
+
+it("snaps to the new eye on respawn and skips the old pose between ticks", async () => {
+  const mount = await createPhysicsScene();
+  let eyeY = 0;
+  function FallingPlayer() {
+    const { completedEye } = useEquipment();
+    useFrame(() => {
+      eyeY = completedEye.current?.y ?? 0;
+    });
+    return <FirstPersonPlayer spawn={{ position: [0, 1, 0], yaw: 0 }} active />;
+  }
+  const { advance, camera } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider>
+        <FallingPlayer />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  let frame = 0;
+  function render() {
+    advance(++frame / 120 + 1e-6);
+  }
+  // With no floor, the next tick after falling below -8 resets the body.
+  while (eyeY >= -8 + 0.83 && frame < 240) render();
+  expect(eyeY).toBeLessThan(-8 + 0.83);
+  render();
+  render();
+  expect(eyeY).toBeCloseTo(1.83, 2);
+  expect(camera.position.y).toBeCloseTo(eyeY, 6);
+  const spawnEye = eyeY;
+  render();
+  expect(camera.position.y).toBeCloseTo(spawnEye, 6);
+});
+
 it("holds the view steady in the menu while remote equipment advances on every tick", async () => {
   const mount = await createPhysicsScene();
   let ball: RapierRigidBody;
@@ -230,20 +281,19 @@ it.each([EQUIPMENT[0], GUNS[0]])(
         </>
       );
     }
-    const mount = await createPhysicsScene();
-    const { camera, advance, gl } = await mount(
+    const mount = await createPhysicsScene(PHYSICS_STEP);
+    const { camera, advance } = await mount(
       <EquipmentProvider>
         <FiringRangeProvider>
           <Fixture />
         </FiringRangeProvider>
       </EquipmentProvider>,
     );
-    Object.assign(gl, { getRenderTarget: () => ({ width: 800, height: 600 }) });
     const mesh = api.visualRefs.current[id]!;
     const body = api.bodyRefs.current[id]!;
     const samples = [];
     for (frame = 0; frame <= 86; frame++) {
-      advance(frame / 120 + 1e-7);
+      advance(PHYSICS_STEP + frame / 120 + 1e-7);
       const pos = mesh.getWorldPosition(new Vector3());
       samples.push({
         bodyY: body.translation().y,

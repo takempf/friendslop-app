@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
-import { useEffect } from "react";
+import { createRef, useEffect } from "react";
 import { extend } from "@react-three/fiber";
+import {
+  CuboidCollider,
+  RigidBody,
+  useRapier,
+  type RapierCollider,
+} from "@react-three/rapier";
 import {
   ConeGeometry,
   Group,
@@ -8,21 +14,121 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
+  Raycaster,
   Vector3,
 } from "three";
 import { it, expect, onTestFinished, vi } from "vitest";
 import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
-import { GUNS } from "@/gameplay/equipment";
+import { GUNS, LAB_GUNS } from "@/gameplay/equipment";
+import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { FiringRangeProvider } from "./FiringRangeProvider";
 import { Guns } from "./Guns";
 import { useGunBehavior } from "./useGunBehavior";
 import { updateFieldOfView } from "@/components/3d/PlayerController/fieldOfView";
 import { WEAPONS } from "./weapons";
+import { gunModel } from "./gunModels";
 
 extend({ ConeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
 
-it("seats each model on the rack and cycles only the firing pistol's slide", async () => {
+it.each(["drop", "level throw", "downward throw"])(
+  "settles each gun on the basketball court after a %s",
+  async (mode) => {
+    let equipment!: ReturnType<typeof useEquipment>;
+    let physics!: ReturnType<typeof useRapier>;
+    const floor = createRef<RapierCollider>();
+    function Fixture() {
+      equipment = useEquipment();
+      physics = useRapier();
+      return (
+        <>
+          <RigidBody type="fixed" colliders={false}>
+            <CuboidCollider
+              ref={floor}
+              args={[10, 0.25, 30]}
+              position={[0, -0.25, 0]}
+              restitution={0.84}
+            />
+          </RigidBody>
+          <Guns />
+        </>
+      );
+    }
+    const mount = await createPhysicsScene();
+    const { advance } = await mount(
+      <EquipmentProvider>
+        <FiringRangeProvider>
+          <Fixture />
+        </FiringRangeProvider>
+      </EquipmentProvider>,
+    );
+    advance(0);
+    const rotation = new Quaternion().setFromAxisAngle(
+      new Vector3(1, 0, 0),
+      mode === "downward throw" ? -0.23 : 0,
+    );
+    // Match the Dragon's launch speed and lift, or release from rest.
+    const velocity = new Vector3(0, 0, -13).applyQuaternion(rotation);
+    velocity.y += 2.5;
+    const guns = LAB_GUNS.map(({ id, variant }, i) => {
+      const body = equipment.bodyRefs.current[id]!;
+      body.setBodyType(physics.rapier.RigidBodyType.Dynamic, true);
+      body.setTranslation({ x: (i - 1) * 4, y: 1.5, z: 0 }, true);
+      body.setRotation(rotation, true);
+      if (mode !== "drop") body.setLinvel(velocity, true);
+      return { body, variant, landingZ: null as number | null, bounce: 0 };
+    });
+    for (let step = 0; step < 4 / PHYSICS_STEP; step++) {
+      physics.step(PHYSICS_STEP);
+      for (const gun of guns) {
+        // Measure clearance under the rotating collider, so tipping onto
+        // a different face doesn't count as a bounce.
+        const gap =
+          gun.body.collider(0).contactCollider(floor.current!, 0.1)?.distance ??
+          Infinity;
+        if (gap <= 0.001) gun.landingZ ??= gun.body.translation().z;
+        if (gun.landingZ !== null) gun.bounce = Math.max(gun.bounce, gap);
+      }
+    }
+    for (const { variant, landingZ, body, bounce } of guns) {
+      expect(landingZ, variant).not.toBeNull();
+      expect(bounce, variant).toBeLessThan(0.025);
+      expect(Math.abs(landingZ! - body.translation().z), variant).toBeLessThan(
+        3.5,
+      );
+      expect(body.isSleeping(), variant).toBe(true);
+    }
+  },
+);
+
+it("keeps the curved crown intact left of the port and widens the grip below the thumb", () => {
+  const model = gunModel("falcon9");
+  const slide = new Mesh(model.slide);
+  const body = new Mesh(model.body);
+  const ray = new Raycaster();
+  const height = (x: number, z: number) => {
+    ray.set(new Vector3(x, 0.05, z), new Vector3(0, -1, 0));
+    return ray.intersectObject(slide)[0].point.y;
+  };
+  const peak = height(0, -0.08);
+  // Nothing protrudes from the curved top, including at either old sight.
+  expect(model.slide!.boundingBox!.max.y).toBeCloseTo(peak, 6);
+  for (const z of [-0.121, 0.054])
+    expect(height(-0.005, z)).toBeCloseTo(height(-0.005, -0.08), 6);
+  expect(height(0.006, -0.08)).toBeLessThan(peak - 0.0007);
+  expect(height(0.012, -0.08)).toBeLessThan(peak - 0.004);
+  expect(height(-0.003, -0.029)).toBeCloseTo(peak, 3);
+  expect(height(0.003, -0.029)).toBeLessThan(0.014);
+  const back = (y: number) => {
+    ray.set(new Vector3(0, y, 0.15), new Vector3(0, 0, -1));
+    return ray.intersectObject(body)[0].point.z;
+  };
+  expect(back(-0.11) - back(-0.034)).toBeGreaterThan(0.03);
+  expect(back(-0.11)).toBeGreaterThan(back(-0.13));
+  expect(model.halfSize[0]).toBeGreaterThan(0.019);
+});
+
+it("seats each model on the rack and cycles only the firing pistol's slide and hammer", async () => {
   let equipment!: ReturnType<typeof useEquipment>;
   function Fixture() {
     const api = useEquipment();
@@ -58,6 +164,9 @@ it("seats each model on the rack and cycles only the firing pistol's slide", asy
   }
   const slide = scene.getObjectByName("falcon-slide-16") as Mesh;
   const other = scene.getObjectByName("falcon-slide-17") as Mesh;
+  const hammer = scene.getObjectByName("falcon-hammer-16") as Mesh;
+  const idle = scene.getObjectByName("falcon-hammer-17") as Mesh;
+  expect(hammer.geometry).toBe(idle.geometry);
   expect(slide.geometry).toBe(other.geometry);
   expect(slide.material).toMatchObject({ metalness: 0.96 });
   for (const start of [100, 100.14]) {
@@ -66,13 +175,19 @@ it("seats each model on the rack and cycles only the firing pistol's slide", asy
       time = start + age;
       advance(0.02 + time - 100);
       expect(other.position.z).toBe(0);
+      expect(idle.rotation.x).toBe(0);
       return slide.position.z;
     };
     expect(sample(0)).toBe(0);
+    expect(hammer.rotation.x).toBe(0);
     expect(sample(0.017)).toBeCloseTo(0.038, 4);
+    expect(hammer.rotation.x).toBeGreaterThan(1.5);
     expect(sample(0.033)).toBeGreaterThan(0.035);
     expect(sample(0.075)).toBeLessThan(0.02);
+    expect(hammer.rotation.x).toBeGreaterThan(0);
+    expect(hammer.rotation.x).toBeLessThan(1.5);
     expect(sample(WEAPONS.falcon9.interval)).toBe(0);
+    expect(hammer.rotation.x).toBe(0);
   }
 });
 
@@ -111,7 +226,7 @@ it("keeps the gun alone at the bottom of the view across aspect ratios, sprint a
     equipment.visualRefs.current[id]!.traverseVisible((obj) => {
       if (obj instanceof Mesh) meshes.push(obj);
     });
-    expect(meshes).toHaveLength(variant === "falcon9" ? 2 : 1);
+    expect(meshes).toHaveLength(variant === "falcon9" ? 3 : 1);
     for (const aspect of [16 / 9, 9 / 16]) {
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
@@ -140,6 +255,7 @@ it("keeps the gun alone at the bottom of the view across aspect ratios, sprint a
           for (let i = 0; i < vertices.count; i++) {
             point
               .fromBufferAttribute(vertices, i)
+              .applyMatrix4(mesh.matrix)
               .applyQuaternion(rotation)
               .add(position)
               .project(camera);

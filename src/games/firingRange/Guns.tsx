@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { CuboidCollider, RigidBody } from "@react-three/rapier";
-import { Group, Mesh, MeshStandardMaterial } from "three";
+import {
+  CoefficientCombineRule,
+  CuboidCollider,
+  RigidBody,
+} from "@react-three/rapier";
+import { Group, Mesh, MeshStandardMaterial, type Texture } from "three";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { GUNS } from "@/gameplay/equipment";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import { WEAPONS, type WeaponId } from "./weapons";
-import { gunModel, gunEnvironment, boreY, slideTravel } from "./gunModels";
+import { gunModel, boreY, slideTravel, hammerAngle } from "./gunModels";
+import { hammerPivot } from "./falcon";
 import { finishMap } from "./weaponMesh";
 import { useRangeSession } from "./FiringRangeProvider";
 
 function createParts() {
   return {
-    environment: gunEnvironment(),
     finish: finishMap(),
     falcon9: gunModel("falcon9"),
     dragon: gunModel("dragon"),
@@ -25,8 +29,10 @@ function Gun({
   weapon,
   spawn,
   parts,
+  environment,
 }: {
   parts: ReturnType<typeof createParts>;
+  environment?: Texture;
   id: number;
   weapon: WeaponId;
   spawn: [number, number, number];
@@ -41,6 +47,7 @@ function Gun({
   const range = useRangeSession();
   const model = parts[weapon];
   const slide = useRef<Mesh>(null);
+  const hammer = useRef<Mesh>(null);
   const flash = useRef<Group>(null);
   const metal = useRef<MeshStandardMaterial>(null);
   useFrame(() => {
@@ -56,7 +63,11 @@ function Gun({
         ? now - data.lastFire - correction
         : Infinity;
     if (flash.current) flash.current.visible = age >= 0 && age < 0.042;
-    if (slide.current) slide.current.position.z = slideTravel(age);
+    if (slide.current && hammer.current) {
+      const travel = slideTravel(age);
+      slide.current.position.z = travel;
+      hammer.current.rotation.x = hammerAngle(travel);
+    }
     if (metal.current) {
       const armed = data?.mine === true;
       metal.current.emissive.setHex(armed ? 0xff4618 : 0x39caff);
@@ -76,13 +87,18 @@ function Gun({
       type="kinematicPosition"
       colliders={false}
       ccd
-      restitution={0.1}
-      friction={1}
+      angularDamping={2.5}
+      userData={{ material: "gun" }}
     >
+      {/* Keep the court's basketball rebound out of gun impacts. */}
       <CuboidCollider
         position={model.center}
         args={model.halfSize}
         mass={WEAPONS[weapon].massKg}
+        friction={1}
+        frictionCombineRule={CoefficientCombineRule.Max}
+        restitution={0}
+        restitutionCombineRule={CoefficientCombineRule.Min}
         collisionGroups={BALL_COLLISION_GROUPS}
       />
       <group
@@ -94,12 +110,12 @@ function Gun({
           <meshStandardMaterial
             ref={metal}
             vertexColors
-            envMap={parts.environment}
+            envMap={environment}
             metalness={1}
             metalnessMap={parts.finish}
             roughnessMap={parts.finish}
             bumpMap={parts.finish}
-            bumpScale={0.035}
+            bumpScale={model.slide ? 0.24 : 0.035}
           />
         </mesh>
         {model.slide && (
@@ -114,10 +130,27 @@ function Gun({
               roughnessMap={parts.finish}
               metalnessMap={parts.finish}
               bumpMap={parts.finish}
-              bumpScale={0.035}
+              bumpScale={0.18}
               metalness={0.96}
-              envMap={parts.environment}
-              envMapIntensity={1.4}
+              envMap={environment}
+              envMapIntensity={1.1}
+            />
+          </mesh>
+        )}
+        {model.hammer && (
+          <mesh
+            name={`falcon-hammer-${id}`}
+            ref={hammer}
+            geometry={model.hammer}
+            position={hammerPivot}
+            castShadow
+          >
+            <meshStandardMaterial
+              vertexColors
+              roughnessMap={parts.finish}
+              metalnessMap={parts.finish}
+              metalness={1}
+              envMap={environment}
             />
           </mesh>
         )}
@@ -135,15 +168,15 @@ function Gun({
     </RigidBody>
   );
 }
-export function Guns() {
+export function Guns({ environment }: { environment?: Texture }) {
   const [parts] = useState(createParts);
   useEffect(
     () => () => {
-      parts.environment.dispose();
       parts.finish.dispose();
       for (const model of [parts.falcon9, parts.dragon, parts.cmp150]) {
         model.body.dispose();
         model.slide?.dispose();
+        model.hammer?.dispose();
       }
     },
     [parts],
@@ -153,6 +186,7 @@ export function Guns() {
       {GUNS.map((g) => (
         <Gun
           parts={parts}
+          environment={environment}
           key={g.id}
           id={g.id}
           weapon={g.variant!}

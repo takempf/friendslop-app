@@ -13,7 +13,7 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["bench/*.bench.{ts,tsx}"],
+    include: ["bench/*.bench.{ts,tsx}", "bench/camera.test.tsx"],
     fileParallelism: false,
     environment: "happy-dom",
     silent: false,

@@ -11,6 +11,7 @@ const voices = {
   hits: 18,
   brass: 16,
   actions: 4,
+  bumps: 8,
 };
 type Mix = [group: keyof typeof voices, gain: number];
 const mix: Record<Clip, Mix> = {
@@ -25,6 +26,17 @@ const mix: Record<Clip, Mix> = {
   steel: ["hits", 0.21],
   ceramic: ["hits", 0.31],
   shatter: ["hits", 0.31],
+  glass: ["hits", 0.215],
+  soft: ["hits", 0.25],
+  splinter: ["hits", 0.28],
+  clatter: ["bumps", 0.29],
+  drum: ["bumps", 0.31],
+  metal: ["bumps", 0.24],
+  padded: ["bumps", 0.32],
+  splash: ["bumps", 0.34],
+  stone: ["bumps", 0.27],
+  timber: ["bumps", 0.28],
+  tink: ["bumps", 0.22],
 };
 
 /** One shared, decoded mono WAV. The cue sheet uses seconds so the browser
@@ -34,7 +46,13 @@ export class RangeSounds {
   private readonly room: RoomAcoustics;
   private buffer?: AudioBuffer;
   private readonly last: Partial<Record<Clip, number>> = {};
-  private readonly active = { shots: 0, hits: 0, brass: 0, actions: 0 };
+  private readonly active = {
+    shots: 0,
+    hits: 0,
+    brass: 0,
+    actions: 0,
+    bumps: 0,
+  };
 
   constructor(ctx: AudioContext, room: RoomAcoustics) {
     this.ctx = ctx;

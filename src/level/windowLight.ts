@@ -72,18 +72,6 @@ function gate(key: keyof typeof gates) {
     ? aperture(z, width / 2, clearance, x)
     : aperture(x, width / 2, clearance, z);
 }
-// Other wings can obscure the sky through the short court window.
-const wings = rooms
-  .filter((room) => room.zone !== "court")
-  .flatMap((room) =>
-    room.slabs.map(({ center: [x, , z], size: [w, , d] }) => {
-      const extents = [x - w / 2, z - d / 2, x + w / 2, z + d / 2].map(
-        glslFloat,
-      );
-      return `hitsWing(p, ray, vec4(${extents.join(",")}), ${glslFloat(room.ceiling)})`;
-    }),
-  )
-  .join("\n          || ");
 const paneTests = glazing
   .map((pane) => {
     const { x, z } = pane.getCenter(new Vector3());
@@ -93,8 +81,6 @@ const paneTests = glazing
       return `(ray.x > 0. && (!inCourt || crossesCourt) && through(p.zyx, ray.zyx, ${east}))`;
     }
     const window = aperture(x, w / 2, pane.max.y, z);
-    if (z < COURT.z)
-      return `(inCourt && ray.z < 0. && through(p, ray, ${window}))`;
     return `(ray.z > 0. && (inCourt || crossesCourt) && through(p, ray, ${window}))`;
   })
   .join("\n        || ");
@@ -125,15 +111,6 @@ const daylight = /* glsl */ `
         && hit.y >= 0. && hit.y <= opening.z;
     }
 
-    bool hitsWing(vec3 p, vec3 ray, vec4 footprint, float height) {
-      vec2 inv = 1. / vec2(abs(ray.x) < 1e-5 ? 1e-5 : ray.x, ray.z);
-      vec2 a = (footprint.xy - p.xz) * inv;
-      vec2 b = (footprint.zw - p.xz) * inv;
-      vec2 nearEdge = min(a, b), farEdge = max(a, b);
-      float t = max(nearEdge.x, nearEdge.y);
-      return t > 0. && t <= min(farEdge.x, farEdge.y) && p.y + ray.y * t <= height;
-    }
-
     bool seesDaylight(vec3 p, vec3 ray) {
       if (p.y >= ${glslFloat(bounds.max.y)}) return false;
       bool inCourt = onCourt(p);
@@ -147,9 +124,6 @@ const daylight = /* glsl */ `
       }
 
       bool crossesCourt = through(p, ray, ${gate("court")});
-      if (inCourt && ray.z < -1e-5 && !crossesCourt) {
-        if (${wings}) return false;
-      }
       return ${paneTests};
     }
 

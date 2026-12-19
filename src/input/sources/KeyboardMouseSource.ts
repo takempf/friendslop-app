@@ -10,6 +10,7 @@ const DEFAULT_MOUSE_SENSITIVITY = 0.002;
 export interface KeyboardMouseSourceOptions {
   bindings?: KeyBindings;
   mouseSensitivity?: number;
+  observeMouse?: (event: MouseEvent, accepted: boolean) => void;
 }
 
 export class KeyboardMouseSource implements InputSource {
@@ -17,6 +18,7 @@ export class KeyboardMouseSource implements InputSource {
 
   private readonly bindings: KeyBindings;
   private readonly mouseSensitivity: number;
+  private readonly observeMouse: KeyboardMouseSourceOptions["observeMouse"];
   private readonly heldKeys = new Set<string>();
 
   private moveX = 0;
@@ -27,6 +29,7 @@ export class KeyboardMouseSource implements InputSource {
   private isSafari = false;
 
   constructor(options: KeyboardMouseSourceOptions = {}) {
+    this.observeMouse = options.observeMouse;
     this.bindings = options.bindings ?? DEFAULT_KEYBOARD_BINDINGS;
     this.mouseSensitivity =
       options.mouseSensitivity ?? DEFAULT_MOUSE_SENSITIVITY;
@@ -110,17 +113,13 @@ export class KeyboardMouseSource implements InputSource {
       }
       if (isTextInputActive()) return;
 
-      if (this.isFirstMoveAfterLock) {
-        this.isFirstMoveAfterLock = false;
-        return;
-      }
-
-      if (
+      const filtered =
+        this.isFirstMoveAfterLock ||
         Math.abs(event.movementX) > MAX_DELTA_THRESHOLD ||
-        Math.abs(event.movementY) > MAX_DELTA_THRESHOLD
-      ) {
-        return;
-      }
+        Math.abs(event.movementY) > MAX_DELTA_THRESHOLD;
+      this.isFirstMoveAfterLock = false;
+      this.observeMouse?.(event, !filtered);
+      if (filtered) return;
 
       const multiplier = this.isSafari ? 2.5 : 1;
       this.mouseDeltaX += (event.movementX || 0) * multiplier;

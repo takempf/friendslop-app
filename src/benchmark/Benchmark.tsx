@@ -1,3 +1,4 @@
+import { downloadJson } from "@/utils/downloadJson";
 import { Button } from "tk-design-system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
@@ -124,17 +125,6 @@ function Run({
   return <BenchmarkScene run={run} />;
 }
 
-function download(result: Result) {
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(result)], { type: "application/json" }),
-  );
-  link.href = url;
-  link.download = "summit-benchmark.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function WoodResults({ gameplay: g }: { gameplay: Replay["results"] }) {
   return (
     <p className={styles.note}>
@@ -247,7 +237,10 @@ export default function Benchmark() {
           </div>
           <div>
             {typeof result !== "string" && (
-              <Button variant="primary" onClick={() => download(result)}>
+              <Button
+                variant="primary"
+                onClick={() => downloadJson("summit-benchmark.json", result)}
+              >
                 Save JSON
               </Button>
             )}

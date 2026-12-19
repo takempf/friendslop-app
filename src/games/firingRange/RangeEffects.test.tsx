@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { useEffect } from "react";
 import { extend } from "@react-three/fiber";
+import { CuboidCollider } from "@react-three/rapier";
 import {
   CylinderGeometry,
   IcosahedronGeometry,
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   Quaternion,
   Vector3,
 } from "three";
@@ -22,9 +24,9 @@ import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import { useGunBehavior } from "./useGunBehavior";
 import { RangeEffects } from "./RangeEffects";
 import { impactSpray, type ImpactParticles } from "./ImpactParticles";
-import { IMPACT_SCOPE, SHOT_SCOPE, type RangeSession } from "./RangeSession";
+import { IMPACT_SCOPE, SHOT_SCOPE, RangeSession } from "./RangeSession";
 import { flightPosition } from "./ballistics";
-import { boreY } from "./gunModels";
+import { boreY, ejectionTime } from "./gunModels";
 import { WEAPONS } from "./weapons";
 import { audioManager } from "@/audio/AudioManager";
 
@@ -33,6 +35,7 @@ extend({
   IcosahedronGeometry,
   InstancedMesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
 });
 const doc = new Y.Doc();
 const sync = { world: new SharedWorld(doc) };
@@ -42,6 +45,7 @@ vi.mock("@/audio/AudioManager", () => ({
     playWeaponSound: vi.fn(),
     playTargetHit: vi.fn(),
     playImpact: vi.fn(),
+    playBump: vi.fn(),
     playCasing: vi.fn(),
     playReload: vi.fn(),
   },
@@ -62,6 +66,78 @@ it("reflects the spray at the angle of incidence, even from inside a sheet", () 
   expect(floor.reflected.y).toBeCloseTo(Math.SQRT1_2);
   expect(floor.reflected.z).toBeCloseTo(-Math.SQRT1_2);
   expect(impactSpray("e", [0, 0, 0], normal, "steel")).toBeUndefined();
+});
+
+it("ejects a single spinning case through the open port and rings where it lands", async () => {
+  let now = 1;
+  const mount = await createPhysicsScene();
+  const { scene, advance } = await mount(
+    <FiringRangeProvider now={() => now}>
+      <CuboidCollider args={[12, 0.1, 5]} position={[0, -0.1, 0]} />
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  const mesh = scene.getObjectByName("range:brass") as InstancedMesh;
+  const clink = vi.mocked(audioManager.playCasing);
+  onTestFinished(() => {
+    vi.clearAllMocks();
+  });
+  const m = new Matrix4();
+  const sample = (age: number) => {
+    now = 1 + age;
+    advance(age);
+    mesh.getMatrixAt(0, m);
+    return new Vector3().setFromMatrixPosition(m);
+  };
+  sample(0);
+  const shooter = new RangeSession(() => now);
+  shooter.attach(sync.world, 1, "Player");
+  const eye = new Vector3(0, 1.65, 0);
+  // A rightward strafe is faster than the casing's own lateral speed.
+  const speed = 5;
+  shooter.update(
+    now - PHYSICS_STEP,
+    eye.clone().setX(-speed * PHYSICS_STEP),
+    "falcon9",
+  );
+  shooter.update(now, eye, "falcon9");
+  const shots = vi.fn();
+  const stop = sync.world.listen(SHOT_SCOPE, shots);
+  shooter.launch(
+    "falcon9",
+    "first",
+    eye,
+    new Vector3(0, 1.5 + boreY, WEAPONS.falcon9.muzzleZ),
+    new Vector3(0, 0, -1),
+    () => undefined,
+    new Vector3(1, 0, 0),
+  );
+  stop();
+  shooter.attach(null, 1, "Player");
+  sync.world.receive(SHOT_SCOPE, shots.mock.calls[0][0]);
+  sample(0.01);
+  expect(mesh.count).toBe(0);
+  const port = sample(ejectionTime);
+  expect(mesh.count).toBe(1);
+  expect(port.x - speed * ejectionTime).toBeCloseTo(0.011, 5);
+  expect(port.y).toBeCloseTo(1.521, 5);
+  expect(port.z).toBeCloseTo(0.0225, 4);
+  const moving = sample(ejectionTime + 1 / 144);
+  expect(moving.x - port.x).toBeGreaterThan(speed / 144);
+  expect(moving.y).toBeGreaterThan(port.y);
+  expect(Math.abs(m.elements[8])).toBeGreaterThan(0.1);
+  sample(0.45);
+  expect(clink).not.toHaveBeenCalled();
+  for (let i = 46; i <= 160; i++) sample(i / 100);
+  expect(clink).toHaveBeenCalledTimes(3);
+  const settled = sample(2);
+  const [contact] = clink.mock.calls.at(-1)!;
+  expect(settled.x).toBeGreaterThan(1);
+  expect(settled.y).toBeCloseTo(0.005, 4);
+  expect(settled.distanceTo(new Vector3(...contact))).toBeLessThan(1e-6);
+  expect(sample(4)).toEqual(settled);
+  sample(7);
+  expect(mesh.count).toBe(0);
 });
 
 it("aligns launch and moving tracers with the held barrel, including recoil on the next shot", async () => {
@@ -219,7 +295,27 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     expect.any(Array),
     "rifle",
   );
-  expect(audioManager.playImpact).not.toHaveBeenCalled();
+  expect(audioManager.playImpact).toHaveBeenCalledExactlyOnceWith(
+    to,
+    "concrete",
+  );
+  for (const surface of ["glass", "soft"]) {
+    sync.world.receive(IMPACT_SCOPE, { id: surface, time: now, to, surface });
+    expect(audioManager.playImpact).toHaveBeenLastCalledWith(to, surface);
+  }
+  sync.world.receive(IMPACT_SCOPE, {
+    id: "whip",
+    time: now,
+    to,
+    kind: "melee",
+    surface: "steel",
+  });
+  expect(audioManager.playBump).toHaveBeenCalledExactlyOnceWith(
+    to,
+    "clatter",
+    0.85,
+    1,
+  );
   for (const surface of ["concrete", "plywood", "steel"]) {
     const contact = {
       id: surface,
@@ -249,7 +345,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     to,
     surface: "rifle",
   });
-  expect(audioManager.playImpact).toHaveBeenCalledTimes(3);
+  expect(audioManager.playImpact).toHaveBeenCalledTimes(6);
   advance(6 * PHYSICS_STEP + frame);
   const particles = scene.getObjectByName("range:particles") as ImpactParticles;
   const reflection = particles.geometry.attributes.reflectionMaterial;

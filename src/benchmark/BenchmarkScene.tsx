@@ -19,7 +19,7 @@ import type { PlayerController } from "@/components/3d/PlayerController/PlayerCo
 import { PLAYER_COLLISION_GROUPS } from "@/constants/physics";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { useEquipmentController } from "@/gameplay/EquipmentController";
-import { PHYSICS_STEP, PLAYER_VIEW_PRIORITY } from "@/gameplay/frameOrder";
+import { physicsRemainder, PLAYER_VIEW_PRIORITY } from "@/gameplay/frameOrder";
 import { GameSyncProvider, useGameSync } from "@/sync/GameSyncProvider";
 import { benchmarkHeight } from "./route";
 import type { Replay } from "./replay";
@@ -49,11 +49,10 @@ function ReplayPlayer({
     replayFrame: run.input,
   });
   useFrame((_, dt) => {
-    phase.current = Math.max(0, phase.current) + dt;
+    phase.current = physicsRemainder(phase.current, dt);
     (completedEye.current ??= new Vector3()).copy(camera.position);
   }, PLAYER_VIEW_PRIORITY);
   useBeforePhysicsStep(() => {
-    phase.current -= PHYSICS_STEP;
     const { x, y, z } = camera.position;
     const position = { x, y: y - 0.83, z };
     body.current!.setTranslation(position, true);

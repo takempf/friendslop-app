@@ -56,7 +56,8 @@ export type Model = keyof typeof props;
 type Anchor = "pendulum" | RagdollAnchor;
 type PropData = {
   physicsProp: number;
-  surface?: ImpactSurface;
+  surface: ImpactSurface;
+  material?: "drum";
   thrower?: number;
   panels?: PanelState[];
 };
@@ -238,11 +239,12 @@ export class PropWorld {
   ) => {
     const spec: Spec = props[model];
     const [w, h, d] = spec.size;
-    const data: PropData = { physicsProp: this.parts.length };
+    const data: PropData = { physicsProp: this.parts.length, surface: "soft" };
     if (model === "crate" || isLumber(model)) data.surface = "plywood";
     else if (spec.shape === "cylinder" || model === "pendulum")
       data.surface = "steel";
     else if (model === "brick") data.surface = "concrete";
+    if (spec.shape === "cylinder") data.material = "drum";
     const body = this.makeBody(
       data,
       x,

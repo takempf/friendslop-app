@@ -1,9 +1,11 @@
 import { useRapier } from "@react-three/rapier";
-import { Casings } from "./casings";
+import { brassGeometry, casingCapacity, Casings } from "./casings";
 import { audioManager } from "@/audio/AudioManager";
+import { isImpactSurface } from "@/level/impactSurface";
+import { bumpSound } from "@/audio/CollisionSounds";
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { InstancedMesh, Object3D, Vector3 } from "three";
+import { InstancedMesh, Object3D, Vector3, type Texture } from "three";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { IMPACT_SCOPE, RELOAD_SCOPE, SHOT_SCOPE } from "./RangeSession";
 import { flightPosition, MAX_DISTANCE } from "./ballistics";
@@ -33,7 +35,7 @@ const head = new Vector3(),
   up = new Vector3(0, 1, 0);
 const transform = new Object3D();
 
-export function RangeEffects() {
+export function RangeEffects({ environment }: { environment?: Texture }) {
   const range = useRangeSession();
   const { world: physics, rapier } = useRapier();
   const casings = useMemo(
@@ -43,6 +45,9 @@ export function RangeEffects() {
   const { sync } = useGameSync();
   const effects = useRef(new Map<string, Effect>());
   const trails = useRef<InstancedMesh>(null);
+  const brass = useRef<InstancedMesh>(null);
+  const shell = useMemo(() => brassGeometry(), []);
+  useEffect(() => () => shell.dispose(), [shell]);
   const flashes = useRef<InstancedMesh>(null);
   const particles = useMemo(() => new ImpactParticles(capacity), []);
   useEffect(() => () => particles.dispose(), [particles]);
@@ -67,7 +72,16 @@ export function RangeEffects() {
     }
     const start = world.listen(
       SHOT_SCOPE,
-      ({ id, time, from, velocity, weapon, explosion }) => {
+      ({
+        id,
+        time,
+        from,
+        velocity,
+        right,
+        shooterVelocity,
+        weapon,
+        explosion,
+      }) => {
         if (
           typeof id !== "string" ||
           typeof time !== "number" ||
@@ -92,7 +106,15 @@ export function RangeEffects() {
         } else if (point(velocity)) {
           item.velocity.fromArray(velocity);
           if (item.origin.distanceToSquared(cameraPosition.current) <= 400)
-            casings.eject(id, time, weapon, item.origin, item.velocity);
+            casings.eject(
+              id,
+              time,
+              weapon,
+              item.origin,
+              item.velocity,
+              point(right) ? right : undefined,
+              point(shooterVelocity) ? shooterVelocity : undefined,
+            );
           item.stop = Math.min(
             item.stop,
             time + MAX_DISTANCE / WEAPONS[weapon].speed,
@@ -151,12 +173,15 @@ export function RangeEffects() {
         if (kind === "target" || kind === "bullseye") {
           audioManager.playTargetHit(to, kind === "bullseye");
         } else if (
-          (surface === "concrete" ||
-            surface === "plywood" ||
-            surface === "steel") &&
-          cameraPosition.current.distanceToSquared(head.fromArray(to)) <= 2500
-        )
-          audioManager.playImpact(to, surface);
+          (surface === undefined || isImpactSurface(surface)) &&
+          cameraPosition.current.distanceToSquared(head.fromArray(to)) <=
+            MAX_DISTANCE ** 2
+        ) {
+          const material = surface ?? "concrete";
+          if (kind === "melee")
+            audioManager.playBump(to, bumpSound(material, "gun"), 0.85, 1);
+          else audioManager.playImpact(to, material);
+        }
         item.stop = time;
         item.impact = new Vector3(...to);
         const outward = worldNormal ?? (localPoint ? undefined : normal);
@@ -182,8 +207,10 @@ export function RangeEffects() {
     // Sample the same clock as the muzzle flash and slide, including the
     // partial frame immediately after launch, before the barrel kicks up.
     const now = range.now();
-    casings.advance(now, (point, speed, pitch) =>
-      audioManager.playCasing(point, speed, pitch),
+    casings.advance(
+      now,
+      (point, speed, pitch) => audioManager.playCasing(point, speed, pitch),
+      brass.current ?? undefined,
     );
     for (const [id, fx] of effects.current) {
       const duration = fx.spray ? sprayLifetime : fx.explosion ? 0.45 : 0.105;
@@ -237,6 +264,20 @@ export function RangeEffects() {
   return (
     <>
       <primitive object={particles} />
+      <instancedMesh
+        name="range:brass"
+        ref={brass}
+        args={[shell, undefined, casingCapacity]}
+        frustumCulled={false}
+      >
+        <meshStandardMaterial
+          vertexColors
+          envMap={environment}
+          envMapIntensity={1.6}
+          metalness={0.85}
+          roughness={0.24}
+        />
+      </instancedMesh>
       <instancedMesh
         name="range:trails"
         ref={trails}

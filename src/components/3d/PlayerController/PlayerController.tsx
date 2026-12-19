@@ -21,7 +21,7 @@ import { aimCursor } from "@/input/aimCursor";
 import { updateFieldOfView } from "./fieldOfView";
 import { InputTimeline } from "@/gameplay/InputTimeline";
 import {
-  MAX_PHYSICS_DELTA,
+  physicsRemainder,
   PHYSICS_STEP,
   PLAYER_VIEW_PRIORITY,
   PLAYER_PRESENTATION_PRIORITY,
@@ -60,6 +60,7 @@ export function PlayerController({
   active: boolean;
 }) {
   const ref = useRef<RapierRigidBody>(null);
+  const visual = useRef<THREE.Object3D>(null);
   const input = useInput();
   const { heldEntityRef, completedEye } = useEquipment();
 
@@ -95,11 +96,7 @@ export function PlayerController({
   // Keep the subscription and clock alive across menu, chat and resume.
   useEffect(() => input.observe(timeline), [input, timeline]);
   useBeforePhysicsStep((world) => {
-    phase.current -= PHYSICS_STEP;
-    const command = timeline.consume();
-    if (metrics.enabled)
-      for (const edge of command.transitions)
-        metrics.delay.add(command.deadlineMs - edge.time);
+    const command = timeline.consume(metrics.trace);
     const body = ref.current;
     if (!body) return;
     const pos = body.translation();
@@ -150,22 +147,12 @@ export function PlayerController({
     if (!ref.current) return;
     const eye = (completedEye.current ??= new THREE.Vector3());
     eye.copy(ref.current.translation());
+    metrics.trace?.bodyStep(previousPosition.current, eye);
     eye.y += eyeHeight();
   });
-  function positionEye(eye: THREE.Vector3) {
-    if (!ref.current || !active) return;
-    const pos = ref.current.translation();
-    const previous = previousPosition.current;
-    if (previous)
-      eye
-        .copy(previous)
-        .lerp(pos, THREE.MathUtils.clamp(phase.current / PHYSICS_STEP, 0, 1));
-    else eye.copy(pos);
-    eye.y += eyeHeight();
-  }
   useFrame((state, delta) => {
-    phase.current =
-      Math.max(0, phase.current) + Math.min(delta, MAX_PHYSICS_DELTA);
+    const elapsed = phase.current + delta;
+    phase.current = physicsRemainder(phase.current, delta);
     if (!ref.current || !active) return;
 
     // Look has already resolved manual aim. Keep it visible
@@ -177,8 +164,14 @@ export function PlayerController({
     crouchRef.current +=
       (crouchTarget - crouchRef.current) *
       (1 - (1 - 10 * PHYSICS_STEP) ** (delta / PHYSICS_STEP));
-    // Targeting samples the latest available pose before consuming input.
-    positionEye(state.camera.position);
+    // Targeting precedes physics. Preview the current pair only as far as
+    // the latest completed pose, without predicting movement through walls.
+    const eye = state.camera.position;
+    const pos = ref.current.translation();
+    if (previousPosition.current && elapsed < PHYSICS_STEP)
+      eye.copy(previousPosition.current).lerp(pos, elapsed / PHYSICS_STEP);
+    else eye.copy(pos);
+    eye.y += eyeHeight();
 
     const heldId = heldEntityRef.current;
     const item = EQUIPMENT[heldId];
@@ -194,11 +187,16 @@ export function PlayerController({
     );
   }, PLAYER_VIEW_PRIORITY);
 
-  // A frame can complete zero, one or several steps. Render the camera
-  // against the same final pair of poses and remainder as the dynamic world.
+  // Rapier updates the body's scene transform even on zero-step frames.
+  // Follow it directly, keeping look independent and skipping the stale
+  // pre-teleport pose until a new pair exists after a respawn.
   useFrame((state) => {
-    if (!active) return;
-    positionEye(state.camera.position);
+    if (!active || !ref.current) return;
+    const eye = state.camera.position;
+    if (visual.current && previousPosition.current)
+      visual.current.getWorldPosition(eye);
+    else eye.copy(ref.current.translation());
+    eye.y += eyeHeight();
     state.camera.updateMatrixWorld();
   }, PLAYER_PRESENTATION_PRIORITY);
 
@@ -210,9 +208,11 @@ export function PlayerController({
         position={spawn.position}
         colliders={false}
         mass={PLAYER_MASS}
+        userData={{ material: "player" }}
         type="dynamic"
         enabledRotations={[false, false, false]}
       >
+        <object3D ref={visual} />
         <CapsuleCollider
           args={[0.5, 0.5]}
           collisionGroups={PLAYER_COLLISION_GROUPS}

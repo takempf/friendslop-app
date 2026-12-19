@@ -17,8 +17,6 @@ import type { Finish, Point, Room } from "./layout";
 
 const relief = 0.09;
 export const courtHeight = 12;
-// The lab backs onto the west end. Only the span east of the atrium is open.
-export const entryWindowStart = COURT.x + 8;
 
 // Recess the ball stands into the partition to leave the entire run-off clear.
 export function entryWall(room: Room, opening: number, top: number) {
@@ -36,7 +34,7 @@ export function entryWall(room: Room, opening: number, top: number) {
     const left = rack - niche / 2;
     const right = rack + niche / 2;
     panel(rack < x ? x - halfLength : x + openingSide, left, 0, top);
-    panel(right, rack < x ? x - openingSide : entryWindowStart, 0, top);
+    panel(right, rack < x ? x - openingSide : x + halfLength, 0, top);
     panel(left, right, lintel, top - lintel);
     room.solid(
       "concrete",
@@ -59,7 +57,7 @@ export function entryWall(room: Room, opening: number, top: number) {
       [1.32, RACK_HEIGHT, 0.38],
     );
   }
-  panel(x - halfLength, entryWindowStart, top, courtHeight - top);
+  panel(x - halfLength, x + halfLength, top, courtHeight - top);
 }
 
 function boardMount(room: Room, { end, faceX, rim }: Hoop) {

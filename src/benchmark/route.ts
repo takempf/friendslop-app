@@ -1,3 +1,4 @@
+import { budgetMs, targetFps } from "@/utils/frameTiming";
 import { MathUtils, Vector3, type Camera } from "three";
 import { DAY_MS } from "@/level/Daylight";
 import { COURT, HOOPS } from "@/constants/basketball";
@@ -12,9 +13,7 @@ import {
 import { LANES, RANGE, TARGETS } from "@/constants/range";
 import { timber, timberView } from "./timber";
 
-const targetFps = 120;
-export const budgetMs = 1000 / targetFps;
-export const longFrameMs = 1.5 * budgetMs;
+export { budgetMs, longFrameMs } from "@/utils/frameTiming";
 const startTime = DAY_MS * 0.18;
 export const benchmarkHeight = 1440;
 export const defaultFrames = 240;

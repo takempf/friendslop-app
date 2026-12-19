@@ -169,6 +169,7 @@ export function windowBench(room: Room, z: number) {
       room.colliders.push({
         center: [x, 0.562, u],
         size: [0.57, 0.4, 0.074],
+        finish: "aluminum",
         restitution: 0.5,
       });
     }
@@ -178,11 +179,13 @@ export function windowBench(room: Room, z: number) {
       {
         center: [x + 0.042, 0.404, u],
         size: [0.686, 0.132, 1.78],
+        finish: "weave",
         restitution: 0.32,
       },
       {
         center: [x - 0.34, 0.75, u],
         size: [0.156, 0.58, 1.78],
+        finish: "weave",
         restitution: 0.32,
       },
     );

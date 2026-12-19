@@ -1,3 +1,5 @@
+import type { FrameTrace } from "./frameTrace";
+
 /** Bounded samples, collected only while the diagnostics panel is enabled. */
 export class Samples {
   private values = new Float32Array(600);
@@ -15,10 +17,10 @@ export class Samples {
   }
 }
 export const metrics = {
-  enabled: false,
-  frame: new Samples(),
-  physics: new Samples(),
-  delay: new Samples(),
+  trace: null as FrameTrace | null,
+  get enabled() {
+    return this.trace !== null;
+  },
   age: new Samples(),
   bytes: 0,
 };

@@ -1,16 +1,71 @@
-import { useRapier } from "@react-three/rapier";
-import { useFrame } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
+import { useAfterPhysicsStep, useRapier } from "@react-three/rapier";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useRef, useState } from "react";
 import { Vector3 } from "three";
 import { COURT } from "@/constants/basketball";
 import { inLab } from "@/constants/lab";
 import { inRange } from "@/constants/range";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import { audioManager } from "./AudioManager";
+import { CollisionSounds, isBump } from "./CollisionSounds";
+import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { useGameSync } from "@/sync/GameSyncProvider";
+
+const gunContacts = "gun-contacts:v1";
 
 // Bind the live collision scene only while the facility is mounted.
 export function WorldAudio() {
   const { world, rapier } = useRapier();
+  const camera = useThree((state) => state.camera);
+  const { sync, myId } = useGameSync();
+  const sequence = useRef(0);
+  const [contacts] = useState(() => new CollisionSounds());
+  useAfterPhysicsStep(() => {
+    contacts.step(
+      world,
+      camera.position,
+      PHYSICS_STEP,
+      (at, clip, gain, pitch, gun) => {
+        // Props simulate on every peer. Loose guns are dynamic only for the
+        // owner, so forward just their impacts via the expiring cue channel.
+        if (gun && sync)
+          sync.world.emit(gunContacts, {
+            id: `${Date.now()}:${++sequence.current}`,
+            owner: myId,
+            time: Date.now() / 1000,
+            at,
+            clip,
+            gain,
+            pitch,
+          });
+        else audioManager.playBump(at, clip, gain, pitch);
+      },
+    );
+  });
+  useEffect(
+    () =>
+      sync?.world.listen(gunContacts, ({ time, at, clip, gain, pitch }) => {
+        if (
+          typeof time !== "number" ||
+          !Number.isFinite(time) ||
+          Math.abs(Date.now() / 1000 - time) > 0.45 ||
+          !Array.isArray(at) ||
+          at.length !== 3 ||
+          !at.every(Number.isFinite) ||
+          !isBump(clip) ||
+          typeof gain !== "number" ||
+          !(gain > 0 && gain <= 1) ||
+          typeof pitch !== "number" ||
+          !(pitch >= 0.7 && pitch <= 1.3)
+        )
+          return;
+        const [x, y, z] = at;
+        const p = camera.position;
+        if ((x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2 < 35 ** 2)
+          audioManager.playBump([x, y, z], clip, gain, pitch);
+      }),
+    [sync, camera],
+  );
   const last = useRef(-Infinity);
   useFrame(({ camera, clock }) => {
     if (clock.elapsedTime - last.current < 0.05) return;

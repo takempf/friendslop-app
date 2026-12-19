@@ -141,6 +141,7 @@ export function RemotePlayers({ probes }: { probes: Probes }) {
               tz,
             );
           const body = world.createRigidBody(bodyDesc);
+          body.userData = { material: "player" };
           const colliderDesc = rapier.ColliderDesc.capsule(
             0.7,
             0.3,
@@ -223,6 +224,7 @@ export function RemotePlayers({ probes }: { probes: Probes }) {
               state.position[2],
             );
           body = world.createRigidBody(bodyDesc);
+          body.userData = { material: "player" };
           const colliderDesc = rapier.ColliderDesc.capsule(
             0.7,
             0.3,

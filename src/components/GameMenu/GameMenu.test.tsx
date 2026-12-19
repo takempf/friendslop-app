@@ -7,6 +7,8 @@ import { navigate } from "@/input/navigation";
 import { gameConfig, updateConfig } from "@/config";
 import { hint, resetPreferences } from "@/input/preferences";
 import { GameMenu } from "./GameMenu";
+import { PerspectiveCamera } from "three";
+import { FrameTrace, summarizeTiming } from "@/gameplay/frameTrace";
 
 vi.mock("@/audio/AudioManager", () => ({
   audioManager: {
@@ -71,6 +73,76 @@ describe("Game menu", () => {
     localStorage.clear();
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("enables live measurements and downloads the paused capture locally", async () => {
+    await clickTab("Graphics");
+    const toggle = control('[aria-label="Performance summary"]');
+    const initial = gameConfig.diagnostics;
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    const blob = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:timing");
+    try {
+      await act(async () => toggle.click());
+      expect(gameConfig.diagnostics).toBe(true);
+      expect(document.body.textContent).toContain("1,800 frames");
+      expect(document.body.textContent).not.toContain("Save timing JSON");
+      const trace = new FrameTrace();
+      const camera = new PerspectiveCamera();
+      trace.bodyStep(camera.position, camera.position.clone().setX(0.08));
+      trace.finish(0, 0, 0, camera);
+      trace.frame.frameMs = 10;
+      trace.finish(10, 10, 12, camera);
+      const frames = trace.frames();
+      const capture = {
+        browser: "Firefox/163.0",
+        recordedAt: "2026-12-19T12:00:00.000Z",
+        width: 1280,
+        height: 720,
+        sceneHeight: 640,
+        settings: {
+          mouseSensitivity: 1,
+          autoAimMouse: false,
+          crt: true,
+          dither: true,
+          ambientOcclusion: true,
+          clouds: true,
+          shadowSize: 2048,
+          showFps: false,
+          showPerf: false,
+        },
+        frames,
+        summary: summarizeTiming(frames),
+      };
+      await act(async () =>
+        root.render(
+          <StrictMode>
+            <GameMenu open capture={capture} onOpenChange={onOpenChange} />
+          </StrictMode>,
+        ),
+      );
+      expect(document.body.textContent).toContain("p99 10.00 ms");
+      expect(document.body.textContent).toContain(
+        "Camera frozen between ticks · 1 of 1",
+      );
+      const save = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Save timing JSON",
+      );
+      await act(async () => save!.click());
+      expect(download.mock.instances[0]).toMatchObject({
+        download: "summit-timing-Firefox-163.0.json",
+      });
+      expect(JSON.parse(await (blob.mock.calls[0][0] as Blob).text())).toEqual(
+        JSON.parse(JSON.stringify(capture)),
+      );
+    } finally {
+      download.mockRestore();
+      blob.mockRestore();
+      await act(async () => updateConfig("diagnostics", initial));
+    }
   });
 
   it("persists ambient occlusion independently of the retro filters", async () => {

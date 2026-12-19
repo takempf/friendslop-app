@@ -1,3 +1,4 @@
+import { distribution } from "@/utils/frameTiming";
 import { gameConfig } from "@/config";
 import { budgetMs, longFrameMs, scenes, type Segment } from "./route";
 export interface Sample {
@@ -7,18 +8,6 @@ export interface Sample {
   gpuMs: number | null;
   draws: number;
   triangles: number;
-}
-
-export function distribution(values: number[]) {
-  if (!values.length) return null;
-  const ordered = values.sort((a, b) => a - b);
-  const percentile = (p: number) => ordered[Math.ceil(p * ordered.length) - 1];
-  return {
-    p50: percentile(0.5),
-    p95: percentile(0.95),
-    p99: percentile(0.99),
-    max: percentile(1),
-  };
 }
 
 export function summarize(samples: Sample[]) {

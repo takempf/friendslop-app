@@ -1,5 +1,5 @@
 import type { RootState } from "@react-three/fiber";
-import { distribution } from "./report";
+import { distribution } from "@/utils/frameTiming";
 import { budgetMs, route, type RouteFrame, type Segment } from "./route";
 
 type Sample = {

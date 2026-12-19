@@ -15,7 +15,7 @@ import {
   BALL_COUNT,
   RACK_SLOT_POSITIONS,
 } from "@/constants/basketball";
-import { courtHeight, entryWindowStart } from "@/level/court";
+import { courtHeight } from "@/level/court";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import {
   sharedOutlineMat,
@@ -53,11 +53,7 @@ function detectSurface(pos: {
   )
     return "backboard";
 
-  if (
-    Math.abs(Math.abs(pos.z - COURT.z) - COURT.halfWidth) < 0.35 &&
-    pos.y < courtHeight &&
-    (pos.z > COURT.z || pos.x > entryWindowStart)
-  )
+  if (Math.abs(pos.z - COURT.z - COURT.halfWidth) < 0.35 && pos.y < courtHeight)
     return "window";
 
   return "wall";
@@ -158,6 +154,7 @@ export function Basketballs() {
           position={pos}
           colliders={false}
           mass={BALL_MASS}
+          userData={{ material: "ball" }}
           restitution={0.84} // drops 72" → bounces 49–54" (≈0.84)
           friction={0.8} // rubber on hardwood — friction transmits spin forces on contact
           linearDamping={0.07} // translational air drag

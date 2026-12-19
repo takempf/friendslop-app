@@ -8,7 +8,6 @@ import {
 import { LAB } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import { COURT, RACK_CENTERS } from "@/constants/basketball";
-import { entryWindowStart } from "./court";
 import { gates, panelBanks, panelPitch } from "./fixtures";
 import type { Room, Piece, Zone } from "./layout";
 
@@ -152,10 +151,7 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
       // along Z in the atrium and along X in the gym.
       const windowDistance =
         zone === "court"
-          ? Math.min(
-              Math.abs(COURT.z + COURT.halfWidth - z),
-              Math.hypot(Math.max(entryWindowStart - x, 0), z - COURT.entryZ),
-            )
+          ? Math.abs(COURT.z + COURT.halfWidth - z)
           : zone === "lab"
             ? Infinity
             : 14 - x;

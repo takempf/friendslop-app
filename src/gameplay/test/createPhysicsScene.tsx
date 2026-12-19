@@ -1,5 +1,5 @@
-import { Suspense, useEffect, type ReactNode } from "react";
-import { createRoot, extend } from "@react-three/fiber";
+import { Suspense, useEffect, useLayoutEffect, type ReactNode } from "react";
+import { createRoot, extend, useThree } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { type WebGLRenderer, Object3D } from "three";
 import { expect, vi, onTestFinished } from "vitest";
@@ -8,8 +8,14 @@ import { BASE_FOV } from "@/components/3d/PlayerController/fieldOfView";
 
 extend({ Object3D });
 
-export async function createPhysicsScene() {
+export async function createPhysicsScene(startupSeconds = 0) {
   function Ready({ onReady }: { onReady: () => void }) {
+    const advance = useThree((s) => s.advance);
+    // Fiber subscribes in layout. Rapier registers step callbacks in passive
+    // effects. Optionally deliver a frame in that window before play begins.
+    useLayoutEffect(() => {
+      if (startupSeconds > 0) advance(startupSeconds, false);
+    }, [advance]);
     useEffect(onReady, [onReady]);
     return null;
   }
@@ -23,6 +29,7 @@ export async function createPhysicsScene() {
     size: { width: 800, height: 600, top: 0, left: 0 },
     gl: {
       domElement: canvas,
+      getRenderTarget: () => ({ width: 800, height: 600 }),
       render: vi.fn(),
       setSize: vi.fn(),
       setPixelRatio: vi.fn(),

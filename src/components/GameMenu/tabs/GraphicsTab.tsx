@@ -1,8 +1,10 @@
+import { downloadJson } from "@/utils/downloadJson";
 import { useLastRun } from "@/benchmark/lastRun";
 import { benchmarkHeight, longFrameMs } from "@/benchmark/route";
 import { gameConfig, updateConfig } from "@/config";
 import { MAX_CLOUD_HEIGHT } from "@/constants/render";
 import { useRenderResolution } from "@/hooks/useRenderResolution";
+import type { TimingCapture } from "@/components/Game/Diagnostics";
 import {
   Button,
   Eyebrow,
@@ -15,12 +17,7 @@ import { SettingSlider } from "../SettingSlider";
 import styles from "../Settings.module.css";
 
 type ToggleKey =
-  | "crtEnabled"
-  | "ditherEnabled"
-  | "crtSmoothing"
-  | "showFps"
-  | "showPerf"
-  | "diagnostics";
+  "crtEnabled" | "ditherEnabled" | "crtSmoothing" | "showFps" | "showPerf";
 
 const TOGGLES: { key: ToggleKey; label: string; sublabel?: string }[] = [
   { key: "crtEnabled", label: "CRT Filter" },
@@ -30,12 +27,6 @@ const TOGGLES: { key: ToggleKey; label: string; sublabel?: string }[] = [
     sublabel: "PS1 15-bit color dithering",
   },
   { key: "crtSmoothing", label: "Smoothing", sublabel: "CRT texture filter" },
-  {
-    key: "diagnostics",
-    label: "Performance summary",
-    sublabel:
-      "Frame and simulation times, input delay, traffic and renderer counts",
-  },
   { key: "showFps", label: "Show FPS" },
   {
     key: "showPerf",
@@ -88,7 +79,73 @@ function BenchmarkControl() {
   );
 }
 
-export function GraphicsTab() {
+function TimingControl({ capture }: { capture?: TimingCapture }) {
+  const stats = capture?.summary;
+  return (
+    <div className={styles.paramRow}>
+      <SettingSwitch
+        aria-label="Performance summary"
+        checked={gameConfig.diagnostics}
+        onCheckedChange={(next) => updateConfig("diagnostics", next)}
+      >
+        <span className={styles.toggleLabelGroup}>
+          <span className={styles.toggleLabel}>Performance summary</span>
+          <span className={styles.hint}>
+            Frame pacing, input delivery, camera motion and network traffic
+          </span>
+        </span>
+      </SettingSwitch>
+      {gameConfig.diagnostics && (
+        <span className={styles.hint}>
+          Play to record up to 1,800 frames locally. Open the menu to save them
+          before playing again.
+        </span>
+      )}
+      {capture && stats?.frameMs && (
+        <div className={styles.paramRow}>
+          <div className={styles.deviceRow}>
+            <Eyebrow as="h3">
+              Last capture · {(stats.durationMs / 1000).toFixed(1)} s
+            </Eyebrow>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() =>
+                downloadJson(
+                  `summit-timing-${capture.browser.replace("/", "-")}.json`,
+                  capture,
+                )
+              }
+            >
+              Save timing JSON
+            </Button>
+          </div>
+          <span className={styles.hint}>
+            {stats.fps.toFixed(1)} FPS · p95 {stats.frameMs.p95.toFixed(2)} ms ·
+            p99 {stats.frameMs.p99.toFixed(2)} ms
+          </span>
+          <span className={styles.hint}>
+            {stats.longFrames} of {stats.frames} frames over {longFrameMs} ms
+          </span>
+          {stats.betweenTickFrames > 0 && (
+            <span className={styles.hint}>
+              Camera frozen between ticks · {stats.frozenBetweenTicks} of{" "}
+              {stats.betweenTickFrames} moving frames
+            </span>
+          )}
+          {stats.newestMouseMs && (
+            <span className={styles.hint}>
+              {stats.mouseEvents} mouse events · newest event to sample p95{" "}
+              {stats.newestMouseMs.p95.toFixed(2)} ms
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function GraphicsTab({ capture }: { capture?: TimingCapture }) {
   const { heights, native, sceneHeight, outputHeight, outputWidth } =
     useRenderResolution();
   const lastStep = Math.max(1, heights.length - 1);
@@ -157,6 +214,7 @@ export function GraphicsTab() {
         </SettingSwitch>
         <BenchmarkControl />
         <Eyebrow as="h3">Display</Eyebrow>
+        <TimingControl capture={capture} />
         {TOGGLES.map(({ key, label, sublabel }) => (
           <SettingSwitch
             key={key}

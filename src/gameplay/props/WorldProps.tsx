@@ -40,7 +40,15 @@ export function WorldProps({
     const props = new SummitProps(rapier, world);
     if (propsRef) propsRef.current = props;
     const view = createDisplay(props, probe);
-    props.onSplash = view.splash;
+    props.onSplash = (point, speed) => {
+      view.splash(point, speed);
+      audioManager.playBump(
+        point.toArray(),
+        "splash",
+        Math.min(1, speed / 4),
+        1.14 - Math.min(0.35, speed * 0.05),
+      );
+    };
     props.onSplinter = (hit) =>
       audioManager.playWoodBreak([hit.x, hit.y, hit.z]);
     props.onExplosion = (blast) => {

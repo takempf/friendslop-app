@@ -1,60 +1,153 @@
-import { useEffect, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useLayoutEffect, useRef } from "react";
+import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
+import { gameConfig } from "@/config";
+import { FrameTrace, summarizeTiming } from "@/gameplay/frameTrace";
 import { metrics, Samples } from "@/gameplay/metrics";
 import { PHYSICS_PRIORITY } from "@/gameplay/frameOrder";
 import { useGameSync } from "@/sync/GameSyncProvider";
-function beginMeasurement(info: import("three").WebGLInfo) {
-  const reset = info.autoReset;
-  info.autoReset = false;
-  Object.assign(metrics, {
-    enabled: true,
-    frame: new Samples(),
-    physics: new Samples(),
-    delay: new Samples(),
-    age: new Samples(),
-    bytes: 0,
-  });
-  return () => {
-    metrics.enabled = false;
-    info.autoReset = reset;
-    info.reset();
+import { getSettings } from "@/input/preferences";
+
+function capture(
+  trace: FrameTrace,
+  sceneHeight: number,
+  canvas: HTMLCanvasElement,
+) {
+  const frames = trace.frames();
+  return {
+    recordedAt: new Date().toISOString(),
+    browser:
+      navigator.userAgent.match(
+        /(?:Firefox|Edg|Chrome|Version)\/[\d.]+/,
+      )?.[0] ?? "unknown",
+    sceneHeight,
+    width: canvas.width,
+    height: canvas.height,
+    settings: {
+      mouseSensitivity: getSettings().mouse,
+      autoAimMouse: gameConfig.autoAimMouse,
+      crt: gameConfig.crtEnabled,
+      dither: gameConfig.ditherEnabled,
+      ambientOcclusion: gameConfig.ambientOcclusion,
+      shadowSize: gameConfig.shadowSize,
+      clouds: gameConfig.showClouds,
+      showFps: gameConfig.showFps,
+      showPerf: gameConfig.showPerf,
+    },
+    summary: summarizeTiming(frames),
+    frames,
   };
 }
-export function Diagnostics({ sceneHeight }: { sceneHeight: number }) {
+
+export type TimingCapture = ReturnType<typeof capture>;
+
+type Summary = TimingCapture["summary"];
+
+function percentiles(values: Summary["frameMs"]) {
+  return values
+    ? [values.p50, values.p95, values.p99].map((n) => n.toFixed(2)).join(" / ")
+    : "—";
+}
+
+function timingLines(s: Summary) {
+  return [
+    `${s.fps.toFixed(1)} FPS · ${s.longFrames} over ${s.longFrameMs} ms · max ${s.frameMs!.max.toFixed(1)} ms`,
+    "                    p50 / p95 / p99 ms",
+    "Frame interval    " + percentiles(s.frameMs),
+    "Browser rAF       " + percentiles(s.rafMs),
+    "Interval change   " + percentiles(s.frameChangeMs),
+    "CPU submit        " + percentiles(s.submitMs),
+    `Physics (${s.steps} ticks) ` + percentiles(s.physicsMs),
+    "Move to tick      " + percentiles(s.movementToTickMs),
+    "Button to tick    " + percentiles(s.buttonToTickMs),
+    ...(s.lockedFrames
+      ? [
+          `Mouse · ${s.lockMode} · ${s.mouseEvents} events / ${s.lockedFrames} frames`,
+          `${s.noMouseFrames} empty · ${s.multiMouseFrames} multiple · ${s.filtered} filtered`,
+          "Dispatch gap      " + percentiles(s.maxDispatchGapMs),
+          "Event to handler  " + percentiles(s.maxDispatchDelayMs),
+          "Newest to sample  " + percentiles(s.newestMouseMs),
+          "Newest to submit  " + percentiles(s.newestToSubmitMs),
+        ]
+      : ["Mouse · unlocked"]),
+    `Camera p95 · ${s.cameraCm!.p95.toFixed(2)} cm · ${s.turnDeg!.p95.toFixed(3)}°`,
+    s.betweenTickFrames
+      ? `Camera frozen between ticks · ${s.frozenBetweenTicks}/${s.betweenTickFrames}`
+      : "Camera frozen between ticks · —",
+    `Target to eye p95 · ${s.targetGapCm!.p95.toFixed(2)} cm`,
+    "Packet age (ms)   " + metrics.age.percentiles(),
+  ];
+}
+
+export function Diagnostics({
+  sceneHeight,
+  onCapture,
+}: {
+  sceneHeight: number;
+  onCapture: (capture: TimingCapture) => void;
+}) {
   const { getPlayers } = useGameSync();
-  const info = useThree((state) => state.gl.info);
-  const start = useRef(0),
-    last = useRef(0);
-  useEffect(() => {
-    last.current = performance.now();
-    return beginMeasurement(info);
-  }, [info]);
-  useFrame((_, dt) => {
-    metrics.frame.add(dt * 1000);
-    const now = performance.now(),
-      elapsed = now - last.current;
-    if (elapsed >= 1000) {
+  const get = useThree((state) => state.get);
+  const start = useRef<number | null>(null);
+  const physics = useRef(0);
+  useLayoutEffect(() => {
+    const { gl, camera } = get();
+    const { info } = gl;
+    const reset = info.autoReset;
+    info.autoReset = false;
+    const trace = new FrameTrace();
+    metrics.trace = trace;
+    metrics.age = new Samples();
+    metrics.bytes = 0;
+    let last = performance.now();
+    let count = 0;
+
+    // Fiber passes the browser's animation timestamp to this global callback.
+    // Only close frames started by this canvas, including its final CRT pass.
+    const unsubscribe = addAfterEffect((timestamp) => {
+      if (start.current === null) return;
+      const now = performance.now();
+      trace.finish(timestamp, start.current, now, camera);
+      start.current = null;
+      count++;
+      const elapsed = now - last;
+      if (elapsed < 1000) return;
       const panel = document.getElementById("diagnostics");
-      if (panel)
+      const frames = trace.frames(count);
+      if (panel && frames.length)
         panel.textContent = [
-          `${sceneHeight}p · ${getPlayers().size + 1} players · p50 / p95 / p99 ms`,
-          "Frame  " + metrics.frame.percentiles(),
-          "Physics  " + metrics.physics.percentiles(),
-          "Input to tick  " + metrics.delay.percentiles(),
-          "Packet age  " + metrics.age.percentiles(),
+          ...timingLines(summarizeTiming(frames)),
+          `${sceneHeight}p · ${getPlayers().size + 1} players · ${(metrics.bytes / elapsed).toFixed(1)} kB/s presence`,
           `${info.render.calls} draws · ${info.memory.geometries} geometries · ${info.memory.textures} textures`,
-          `${(metrics.bytes / elapsed).toFixed(1)} kB/s presence payload · GPU time unavailable`,
+          "GPU time unavailable",
         ].join("\n");
-      last.current = now;
+      count = 0;
+      last = now;
       metrics.bytes = 0;
-    }
-    info.reset();
-  }, -2);
-  useFrame(() => {
+    });
+    return () => {
+      unsubscribe();
+      start.current = null;
+      metrics.trace = null;
+      info.autoReset = reset;
+      info.reset();
+      const result = capture(trace, sceneHeight, gl.domElement);
+      if (result.frames.length) onCapture(result);
+    };
+  }, [get, getPlayers, onCapture, sceneHeight]);
+
+  useFrame(({ gl }, dt) => {
+    if (!metrics.trace) return;
     start.current = performance.now();
+    metrics.trace.frame.frameMs = dt * 1000;
+    gl.info.reset();
+  }, -2);
+  useFrame(({ camera }) => {
+    metrics.trace?.targetingEye.copy(camera.position);
+    physics.current = performance.now();
   }, PHYSICS_PRIORITY - 0.001);
   useFrame(() => {
-    metrics.physics.add(performance.now() - start.current);
+    if (metrics.trace)
+      metrics.trace.frame.physicsMs = performance.now() - physics.current;
   }, PHYSICS_PRIORITY + 0.001);
   return null;
 }

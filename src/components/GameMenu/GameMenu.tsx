@@ -7,6 +7,7 @@ import { ControlsTab } from "./tabs/ControlsTab";
 import { PlayersTab } from "./tabs/PlayersTab";
 import { DebugTab } from "./tabs/DebugTab";
 import { GraphicsTab } from "./tabs/GraphicsTab";
+import type { TimingCapture } from "@/components/Game/Diagnostics";
 import css from "./GameMenu.module.css";
 
 const isLocalhost =
@@ -27,11 +28,13 @@ const TABS = [
 ];
 
 export function GameMenu({
+  capture,
   lost = false,
   loading = false,
   open,
   onOpenChange,
 }: {
+  capture?: TimingCapture;
   lost?: boolean;
   loading?: boolean;
   open: boolean;
@@ -169,7 +172,7 @@ export function GameMenu({
           </Tabs.Panel>
 
           <Tabs.Panel value="graphics">
-            <GraphicsTab />
+            <GraphicsTab capture={capture} />
           </Tabs.Panel>
 
           {isLocalhost && (

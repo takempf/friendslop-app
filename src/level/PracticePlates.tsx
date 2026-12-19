@@ -11,6 +11,7 @@ import { audioManager } from "@/audio/AudioManager";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { useCeramic } from "./debris";
 import { plateInk } from "./markings";
+import { impactRef } from "./impactSurface";
 import {
   breakPlate,
   fractureAge,
@@ -38,6 +39,7 @@ export function PlateMount({
   const { bodyRefs, ownedEntityIds } = useEquipment();
   return (
     <CylinderCollider
+      ref={impactRef("steel")}
       position={center}
       rotation={[Math.PI / 2, 0, 0]}
       args={[depth / 2, diameter / 2]}

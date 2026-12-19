@@ -1,4 +1,5 @@
 import type { ImpactSurface } from "@/level/impactSurface";
+import type { Bump } from "./CollisionSounds";
 import { RangeSounds } from "./RangeSounds";
 import {
   RoomAcoustics,
@@ -696,6 +697,7 @@ class AudioManager {
 
   public playWoodBreak(position: [number, number, number]) {
     if (!this.ctx || !this.analyserOut) return;
+    if (this.rangeSounds?.play("splinter", position)) return;
     const ctx = this.ctx,
       now = ctx.currentTime;
     const destination = this.effectInput(position);
@@ -789,11 +791,45 @@ class AudioManager {
     }
   }
 
-  public playImpact(
-    position: [number, number, number],
-    surface: ImpactSurface,
+  public playImpact(position: Position, surface: ImpactSurface) {
+    if (this.rangeSounds?.play(surface, position)) return;
+    this.contactFallback(position, 1, 3400);
+  }
+
+  public playBump(
+    position: Position,
+    clip: Bump,
+    intensity: number,
+    pitch: number,
   ) {
-    this.rangeSounds?.play(surface, position);
+    if (this.rangeSounds?.play(clip, position, pitch, intensity)) return;
+    this.contactFallback(position, intensity, 950);
+  }
+
+  private contactFallback(position: Position, intensity: number, hz: number) {
+    if (!this.ctx || !this.acoustics) return;
+    const ctx = this.ctx,
+      out = this.effectInput(position);
+    this._bounceSynth_noise(
+      ctx,
+      ctx.currentTime,
+      hz,
+      0.8,
+      0.06,
+      0.14 * intensity,
+      out,
+    );
+    this._bounceSynth_osc(
+      ctx,
+      ctx.currentTime,
+      "sine",
+      210,
+      82,
+      0.06,
+      0.095,
+      0.08 * intensity,
+      out,
+    );
   }
 
   public playReload(position: [number, number, number], pistol: boolean) {
