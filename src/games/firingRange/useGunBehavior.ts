@@ -117,9 +117,14 @@ export function useGunBehavior(): EquipmentBehavior {
         };
       }
       const gun = equipped.current!;
+      const { state } = gun;
+      // Trigger on the magazine seating motion. Manual and automatic
+      // reloads share the same clock, and a dropped gun can't finish one.
+      const seat = state.reloadUntil - 0.42 * def.reloadSeconds;
+      if (state.reloadUntil && gun.time < seat && now >= seat)
+        range.reloadAction(weapon, ctx.camera.position);
       gun.time = now;
       gun.autoAim = ctx.autoAim;
-      const { state } = gun;
       if (ctx.secondaryPressed) {
         state.secondary = !state.secondary;
         gun.lock = -1;

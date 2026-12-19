@@ -1,9 +1,11 @@
 import { Vector3 } from "three";
 import { GRAVITY } from "@/constants/physics";
 import type { WeaponId } from "./weapons";
+import type { ImpactSurface } from "@/level/impactSurface";
 
 export const MAX_DISTANCE = 100;
 export type Contact = {
+  surface?: ImpactSurface;
   prop?: number;
   face?: number;
   // Fixed surfaces use the world hit point. A prop carries its own

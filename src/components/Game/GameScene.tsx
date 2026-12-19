@@ -1,3 +1,4 @@
+import { WorldAudio } from "@/audio/WorldAudio";
 import { WorldProps } from "@/gameplay/props/WorldProps";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { FiringRange } from "@/games/firingRange/FiringRange";
@@ -52,6 +53,7 @@ export function GameScene({
             timeStep={PHYSICS_STEP}
             updatePriority={PHYSICS_PRIORITY}
           >
+            {!benchmark && <WorldAudio />}
             <TargetingManager />
             <HilltopFacility liveScores={!benchmark} palette={palette} />
             <WorldProps

@@ -1,10 +1,11 @@
+import { useRapier } from "@react-three/rapier";
+import { Casings } from "./casings";
 import { audioManager } from "@/audio/AudioManager";
-import { inRange } from "@/constants/range";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { InstancedMesh, Object3D, Vector3 } from "three";
 import { useGameSync } from "@/sync/GameSyncProvider";
-import { IMPACT_SCOPE, SHOT_SCOPE } from "./RangeSession";
+import { IMPACT_SCOPE, RELOAD_SCOPE, SHOT_SCOPE } from "./RangeSession";
 import { flightPosition, MAX_DISTANCE } from "./ballistics";
 import { WEAPONS } from "./weapons";
 import { useRangeSession } from "./FiringRangeProvider";
@@ -32,6 +33,11 @@ const transform = new Object3D();
 
 export function RangeEffects() {
   const range = useRangeSession();
+  const { world: physics, rapier } = useRapier();
+  const casings = useMemo(
+    () => new Casings(physics, rapier.Ray),
+    [physics, rapier],
+  );
   const { sync } = useGameSync();
   const effects = useRef(new Map<string, Effect>());
   const trails = useRef<InstancedMesh>(null);
@@ -81,6 +87,8 @@ export function RangeEffects() {
           item.stop = time;
         } else if (point(velocity)) {
           item.velocity.fromArray(velocity);
+          if (item.origin.distanceToSquared(cameraPosition.current) <= 400)
+            casings.eject(id, time, weapon, item.origin, item.velocity);
           item.stop = Math.min(
             item.stop,
             time + MAX_DISTANCE / WEAPONS[weapon].speed,
@@ -102,32 +110,50 @@ export function RangeEffects() {
           );
       },
     );
-    const stop = world.listen(IMPACT_SCOPE, ({ id, time, to, kind }) => {
+    const reload = world.listen(RELOAD_SCOPE, ({ time, from, weapon }) => {
       if (
-        typeof id !== "string" ||
-        typeof time !== "number" ||
-        !Number.isFinite(time) ||
-        !point(to) ||
-        Math.abs(range.now() - time) > 0.5
+        typeof time === "number" &&
+        Math.abs(range.now() - time) <= 0.3 &&
+        point(from) &&
+        (weapon === "falcon9" || weapon === "dragon" || weapon === "cmp150") &&
+        cameraPosition.current.distanceToSquared(head.fromArray(from)) < 400
       )
-        return;
-      const item = effect(id);
-      // Play once per confirmed impact, even when a frame spans several shots.
-      if (item.impact) return;
-      if (
-        (kind === "target" || kind === "bullseye") &&
-        inRange(cameraPosition.current)
-      )
-        audioManager.playTargetHit(to, kind === "bullseye");
-      item.stop = time;
-      item.impact = new Vector3(...to);
+        audioManager.playReload(from, weapon === "falcon9");
     });
+    const stop = world.listen(
+      IMPACT_SCOPE,
+      ({ id, time, to, kind, surface }) => {
+        if (
+          typeof id !== "string" ||
+          typeof time !== "number" ||
+          !Number.isFinite(time) ||
+          !point(to) ||
+          Math.abs(range.now() - time) > 0.5
+        )
+          return;
+        const item = effect(id);
+        // Play once per confirmed impact, even when a frame spans several shots.
+        if (item.impact) return;
+        if (kind === "target" || kind === "bullseye") {
+          audioManager.playTargetHit(to, kind === "bullseye");
+        } else if (
+          (surface === "concrete" ||
+            surface === "plywood" ||
+            surface === "steel") &&
+          cameraPosition.current.distanceToSquared(head.fromArray(to)) <= 2500
+        )
+          audioManager.playImpact(to, surface);
+        item.stop = time;
+        item.impact = new Vector3(...to);
+      },
+    );
     return () => {
       start();
+      reload();
       stop();
       active.clear();
     };
-  }, [sync, range]);
+  }, [sync, range, casings]);
 
   useFrame(({ camera }) => {
     cameraPosition.current.copy(camera.position);
@@ -138,6 +164,9 @@ export function RangeEffects() {
     // Sample the same clock as the muzzle flash and slide, including the
     // partial frame immediately after launch, before the barrel kicks up.
     const now = range.now();
+    casings.advance(now, (point, speed, pitch) =>
+      audioManager.playCasing(point, speed, pitch),
+    );
     for (const [id, fx] of effects.current) {
       const duration = fx.explosion ? 0.45 : 0.105;
       if (now >= fx.stop + duration) {

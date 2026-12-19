@@ -1,4 +1,3 @@
-import { inRange } from "@/constants/range";
 import { metrics } from "@/gameplay/metrics";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { EQUIPMENT } from "@/gameplay/equipment";
@@ -28,7 +27,6 @@ import {
   PLAYER_PRESENTATION_PRIORITY,
 } from "@/gameplay/frameOrder";
 import { PlayerMovement } from "./playerMovement";
-import { audioManager } from "@/audio/AudioManager";
 import {
   PLAYER_COLLISION_GROUPS,
   GROUND_RAY_COLLISION_GROUPS,
@@ -64,7 +62,6 @@ export function PlayerController({
   const ref = useRef<RapierRigidBody>(null);
   const input = useInput();
   const { heldEntityRef, completedEye } = useEquipment();
-  const lastAudioSyncTime = useRef(0);
 
   const { camera } = useThree();
 
@@ -193,24 +190,6 @@ export function PlayerController({
       movement.sprinting && !gameConfig.reduceCameraMotion,
       magnification,
     );
-
-    // --- Sync & audio ---
-    const now = performance.now();
-    const p = state.camera.position;
-    const r = state.camera.rotation;
-
-    if (now - lastAudioSyncTime.current > 50) {
-      lastAudioSyncTime.current = now;
-      const forward = new THREE.Vector3(0, 0, -1).applyEuler(r);
-      const up = new THREE.Vector3(0, 1, 0).applyEuler(r);
-      audioManager.updateListener(
-        [p.x, p.y, p.z],
-        [forward.x, forward.y, forward.z],
-        [up.x, up.y, up.z],
-      );
-
-      audioManager.setRoom(inRange(p) ? "range" : "gym");
-    }
   }, PLAYER_VIEW_PRIORITY);
 
   // A frame can complete zero, one or several steps. Render the camera

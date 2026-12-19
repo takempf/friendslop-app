@@ -16,6 +16,7 @@ import { PlateMount, PracticePlates } from "./PracticePlates";
 import { GateSigns } from "./GateSigns";
 import { batchRoom } from "./geometry";
 import { rooms } from "./layout";
+import { impactRef } from "./impactSurface";
 import type { makePalette } from "./materials";
 
 type Palette = ReturnType<typeof makePalette>;
@@ -45,15 +46,18 @@ function Architecture({ palette }: { palette: Palette }) {
       ))}
       {rooms.map((room) => (
         <RigidBody key={room.zone} type="fixed" colliders={false}>
-          {room.meshColliders.map(({ vertices, indices, restitution }, i) => (
-            <TrimeshCollider
-              key={i}
-              args={[vertices, indices]}
-              restitution={restitution}
-            />
-          ))}
+          {room.meshColliders.map(
+            ({ vertices, indices, restitution, finish }, i) => (
+              <TrimeshCollider
+                ref={impactRef(finish)}
+                key={i}
+                args={[vertices, indices]}
+                restitution={restitution}
+              />
+            ),
+          )}
           {room.colliders.map(
-            ({ center, size: [x, y, z], restitution, plate }, i) =>
+            ({ center, size: [x, y, z], restitution, plate, finish }, i) =>
               plate ? (
                 <PlateMount
                   key={i}
@@ -64,6 +68,7 @@ function Architecture({ palette }: { palette: Palette }) {
                 />
               ) : (
                 <CuboidCollider
+                  ref={impactRef(finish)}
                   key={i}
                   position={center}
                   args={[x / 2, y / 2, z / 2]}

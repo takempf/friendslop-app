@@ -1,18 +1,10 @@
-// A simple mock Impulse Response generator for testing.
-// In a real app, you would load a .wav file.
-function createMockIR(ctx: AudioContext, duration: number, decay: number) {
-  const sampleRate = ctx.sampleRate;
-  const length = sampleRate * duration;
-  const impulse = ctx.createBuffer(2, length, sampleRate);
-
-  for (let i = 0; i < 2; i++) {
-    const channel = impulse.getChannelData(i);
-    for (let j = 0; j < length; j++) {
-      channel[j] = (Math.random() * 2 - 1) * Math.pow(1 - j / length, decay);
-    }
-  }
-  return impulse;
-}
+import type { ImpactSurface } from "@/level/impactSurface";
+import { RangeSounds } from "./RangeSounds";
+import {
+  RoomAcoustics,
+  type AcousticWorld,
+  type Position,
+} from "./RoomAcoustics";
 
 /**
  * Convert a linear slider value to a perceptual gain using a quadratic curve.
@@ -26,15 +18,9 @@ function perceptualGain(sliderValue: number): number {
 
 class AudioManager {
   private ctx: AudioContext | null = null;
+  private rangeSounds?: RangeSounds;
 
-  // Reverb nodes
-  private convolverGym: ConvolverNode | null = null;
-  private convolverRoom: ConvolverNode | null = null;
-
-  // Gain nodes for crossfading reverb environments
-  // Gains
-  private gainGym: GainNode | null = null;
-  private gainRoom: GainNode | null = null;
+  private acoustics?: RoomAcoustics;
   private dryGain: GainNode | null = null;
 
   private analyserMic: AnalyserNode | null = null;
@@ -56,10 +42,7 @@ class AudioManager {
     number,
     {
       source: MediaStreamAudioSourceNode;
-      panner: PannerNode;
-      occlusionFilter: BiquadFilterNode; // Wall occlusion low-pass
-      airFilter: BiquadFilterNode; // Distance-based air absorption low-pass
-      reverbSend: GainNode; // Send to room convolver (wet path)
+      spatial?: ReturnType<RoomAcoustics["source"]>;
       gain: GainNode;
       analyser: AnalyserNode;
       dataArray: Uint8Array;
@@ -68,9 +51,6 @@ class AudioManager {
       _muted: boolean;
     }
   >();
-
-  // Last known listener position for distance calculations
-  private _listenerPos: [number, number, number] = [0, 0, 0];
 
   public async init() {
     if (this.ctx) {
@@ -88,23 +68,9 @@ class AudioManager {
     this.analyserOut.fftSize = 256;
     this.outDataArray = new Uint8Array(this.analyserOut.frequencyBinCount);
 
-    // Create convolvers for Reverb (Acoustics)
-    this.convolverGym = this.ctx.createConvolver();
-    this.convolverGym.buffer = createMockIR(this.ctx, 3.0, 2.0); // large space
-
-    this.convolverRoom = this.ctx.createConvolver();
-    this.convolverRoom.buffer = createMockIR(this.ctx, 1.0, 5.0); // small space
-
-    // Master Gains for wet/dry
-    this.gainGym = this.ctx.createGain();
-    this.gainRoom = this.ctx.createGain();
+    this.acoustics = new RoomAcoustics(this.ctx, this.analyserOut);
     this.dryGain = this.ctx.createGain();
-
-    this.convolverGym.connect(this.gainGym);
-    this.convolverRoom.connect(this.gainRoom);
-
-    this.gainGym.connect(this.analyserOut);
-    this.gainRoom.connect(this.analyserOut);
+    this.dryGain.gain.value = 0.6;
     this.dryGain.connect(this.analyserOut);
 
     // Master gain sits between analyserOut and destination
@@ -112,8 +78,9 @@ class AudioManager {
     this.analyserOut.connect(this.masterGain);
     this.masterGain.connect(this.ctx.destination);
 
-    // Default to gym acoustics
-    this.setRoom("gym");
+    this.rangeSounds = new RangeSounds(this.ctx, this.acoustics);
+    // Join immediately. The existing synth covers shots during loading.
+    void this.rangeSounds.load();
   }
 
   public async getLocalStream(deviceId?: string): Promise<MediaStream> {
@@ -296,58 +263,20 @@ class AudioManager {
     return volumes;
   }
 
-  public setRoom(roomName: "gym" | "range") {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-
-    if (roomName === "gym") {
-      this.gainGym!.gain.setTargetAtTime(0.6, now, 0.5);
-      this.gainRoom!.gain.setTargetAtTime(0, now, 0.5);
-      this.dryGain!.gain.setTargetAtTime(0.6, now, 0.5);
-    } else {
-      this.gainGym!.gain.setTargetAtTime(0, now, 0.5);
-      this.gainRoom!.gain.setTargetAtTime(0.4, now, 0.5);
-      this.dryGain!.gain.setTargetAtTime(0.8, now, 0.5);
-    }
+  public bindWorld(world: AcousticWorld) {
+    const acoustics = this.acoustics;
+    if (!acoustics) return;
+    acoustics.world = world;
+    return () => {
+      if (acoustics.world === world) acoustics.world = undefined;
+    };
   }
 
   public addRemoteStream(clientId: number, stream: MediaStream) {
-    if (!this.ctx) return;
-
-    // Prevent duplicated adds or self-loop
-    if (this.remotePeers.has(clientId)) return;
-
-    // Remove local audio tracks from the stream just in case (e.g. self)
-    // Actually we shouldn't receive our own stream via WebRTC if configured correctly.
-
+    if (!this.ctx || this.remotePeers.has(clientId)) return;
     const source = this.ctx.createMediaStreamSource(stream);
-
-    // Air absorption: high-frequency rolloff increases with distance (updated in updateRemotePlayer)
-    const airFilter = this.ctx.createBiquadFilter();
-    airFilter.type = "lowpass";
-    airFilter.frequency.value = 20000; // Start unfiltered; updated per-frame by distance
-
-    // Occlusion filter: muffles sound through walls (updated by setOcclusion)
-    const occlusionFilter = this.ctx.createBiquadFilter();
-    occlusionFilter.type = "lowpass";
-    occlusionFilter.frequency.value = 20000; // Unmuffled by default
-
-    const panner = this.ctx.createPanner();
-    panner.panningModel = "HRTF";
-    // Inverse model: gain = refDistance / distance, physically accurate 1/r falloff.
-    // At 2 units: gain=1.0, at 10 units: 0.2, at 30 units: 0.07
-    panner.distanceModel = "inverse";
-    panner.refDistance = 2;
-    panner.rolloffFactor = 1;
-
-    // Per-peer gain node for individual volume control
     const gain = this.ctx.createGain();
-    gain.gain.value = 1.0; // Default: unity (slider 100)
-
-    // Reverb send: routes dry signal into room convolver for wet room acoustics.
-    // Fixed send level so reverb-to-direct ratio naturally increases with distance (physically correct).
-    const reverbSend = this.ctx.createGain();
-    reverbSend.gain.value = 0.15;
+    source.connect(gain);
 
     // Chrome requires MediaStream to be attached to a playing HTML audio element to prevent silence
     const audioEl = new Audio();
@@ -361,29 +290,9 @@ class AudioManager {
     analyser.fftSize = 256;
     const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
-    // Dry path:   source → airFilter → occlusionFilter → gain → panner → analyser → analyserOut
-    // Reverb send: gain → reverbSend → convolverGym / convolverRoom → gainGym/Room → analyserOut
-    source.connect(airFilter);
-    airFilter.connect(occlusionFilter);
-    occlusionFilter.connect(gain);
-    gain.connect(panner);
-    gain.connect(reverbSend);
-    panner.connect(analyser);
-
-    if (this.analyserOut) {
-      analyser.connect(this.analyserOut);
-    }
-
-    // Route into room convolver for wet acoustics (reverb-to-direct ratio increases naturally with distance)
-    if (this.convolverGym) reverbSend.connect(this.convolverGym);
-    if (this.convolverRoom) reverbSend.connect(this.convolverRoom);
-
+    // Wait for the first world position before connecting the speaker.
     this.remotePeers.set(clientId, {
       source,
-      panner,
-      occlusionFilter,
-      airFilter,
-      reverbSend,
       gain,
       analyser,
       dataArray,
@@ -397,11 +306,9 @@ class AudioManager {
     const peer = this.remotePeers.get(clientId);
     if (peer) {
       peer.source.disconnect();
-      peer.airFilter.disconnect();
-      peer.occlusionFilter.disconnect();
       peer.gain.disconnect();
-      peer.reverbSend.disconnect();
-      peer.panner.disconnect();
+      peer.spatial?.release();
+      peer.audioEl.srcObject = null;
       peer.analyser.disconnect();
       this.remotePeers.delete(clientId);
     }
@@ -413,34 +320,21 @@ class AudioManager {
     up: [number, number, number],
   ) {
     if (!this.ctx) return;
-    this._listenerPos = position;
+    this.acoustics?.listen(position);
     const listener = this.ctx.listener;
 
-    // Check if listener properties are AudioParams (newer API) or methods
     if (listener.positionX) {
-      listener.positionX.setTargetAtTime(
-        position[0],
-        this.ctx.currentTime,
-        0.1,
-      );
-      listener.positionY.setTargetAtTime(
-        position[1],
-        this.ctx.currentTime,
-        0.1,
-      );
-      listener.positionZ.setTargetAtTime(
-        position[2],
-        this.ctx.currentTime,
-        0.1,
-      );
-
-      listener.forwardX.setTargetAtTime(forward[0], this.ctx.currentTime, 0.1);
-      listener.forwardY.setTargetAtTime(forward[1], this.ctx.currentTime, 0.1);
-      listener.forwardZ.setTargetAtTime(forward[2], this.ctx.currentTime, 0.1);
-
-      listener.upX.setTargetAtTime(up[0], this.ctx.currentTime, 0.1);
-      listener.upY.setTargetAtTime(up[1], this.ctx.currentTime, 0.1);
-      listener.upZ.setTargetAtTime(up[2], this.ctx.currentTime, 0.1);
+      const now = this.ctx.currentTime;
+      const smooth = 0.025;
+      listener.positionX.setTargetAtTime(position[0], now, smooth);
+      listener.positionY.setTargetAtTime(position[1], now, smooth);
+      listener.positionZ.setTargetAtTime(position[2], now, smooth);
+      listener.forwardX.setTargetAtTime(forward[0], now, smooth);
+      listener.forwardY.setTargetAtTime(forward[1], now, smooth);
+      listener.forwardZ.setTargetAtTime(forward[2], now, smooth);
+      listener.upX.setTargetAtTime(up[0], now, smooth);
+      listener.upY.setTargetAtTime(up[1], now, smooth);
+      listener.upZ.setTargetAtTime(up[2], now, smooth);
     } else {
       listener.setPosition(position[0], position[1], position[2]);
       listener.setOrientation(
@@ -454,50 +348,17 @@ class AudioManager {
     }
   }
 
-  public updateRemotePlayer(
-    clientId: number,
-    position: [number, number, number],
-  ) {
-    if (!this.ctx) return;
+  public updateRemotePlayer(clientId: number, position: Position) {
     const peer = this.remotePeers.get(clientId);
-    if (!peer) return;
-
-    const { panner, airFilter } = peer;
-    if (panner.positionX) {
-      panner.positionX.setTargetAtTime(position[0], this.ctx.currentTime, 0.1);
-      panner.positionY.setTargetAtTime(position[1], this.ctx.currentTime, 0.1);
-      panner.positionZ.setTargetAtTime(position[2], this.ctx.currentTime, 0.1);
+    if (!peer || !this.acoustics) return;
+    if (peer.spatial) {
+      peer.spatial.move(position);
     } else {
-      panner.setPosition(position[0], position[1], position[2]);
+      peer.spatial = this.acoustics.source(position, peer.analyser);
+      peer.gain.connect(peer.spatial.input);
     }
-
-    // Air absorption: high frequencies roll off with distance, simulating real acoustics.
-    // Formula: 20000 * e^(-d * 0.04) — at 30 units: ~8 kHz, at 60 units: ~3 kHz
-    const dx = position[0] - this._listenerPos[0];
-    const dy = position[1] - this._listenerPos[1];
-    const dz = position[2] - this._listenerPos[2];
-    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    const absorbedFreq = Math.max(800, 20000 * Math.exp(-distance * 0.04));
-    airFilter.frequency.setTargetAtTime(
-      absorbedFreq,
-      this.ctx.currentTime,
-      0.05,
-    );
   }
 
-  public setOcclusion(clientId: number, isOccluded: boolean) {
-    if (!this.ctx) return;
-    const peer = this.remotePeers.get(clientId);
-    if (!peer) return;
-
-    // Apply low-pass filter if occluded (muffles sound through walls)
-    const targetFreq = isOccluded ? 800 : 20000;
-    peer.occlusionFilter.frequency.setTargetAtTime(
-      targetFreq,
-      this.ctx.currentTime,
-      0.1,
-    );
-  }
   // ─── Volume & Mute Controls ────────────────────────────────────────
 
   /** Set master output volume. @param pct 0–100 slider value */
@@ -591,40 +452,10 @@ class AudioManager {
     // Pitch jitter: ±8% random variation per bounce for naturalness
     const pitchJitter = 1.0 + (Math.random() - 0.5) * 0.16;
 
-    // --- Routing: bounceGain → panner → analyserOut (dry spatial)
-    //                        → reverbSend → convolverGym (wet)
-    const bounceGain = ctx.createGain();
-    bounceGain.gain.value = 1.0;
-
-    const panner = ctx.createPanner();
-    panner.panningModel = "HRTF";
-    panner.distanceModel = "inverse";
-    panner.refDistance = 3;
-    panner.rolloffFactor = 1.2;
-    if (panner.positionX) {
-      panner.positionX.value = position[0];
-      panner.positionY.value = position[1];
-      panner.positionZ.value = position[2];
-    } else {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (panner as any).setPosition(...position);
-    }
-
-    const reverbSend = ctx.createGain();
-    reverbSend.gain.value = 0.25;
-
-    bounceGain.connect(panner);
-    panner.connect(this.analyserOut);
-    bounceGain.connect(reverbSend);
-    if (this.convolverGym) reverbSend.connect(this.convolverGym);
-
-    // Schedule cleanup after all synthesis nodes have stopped
-    const cleanupDelay = surface === "rim" || surface === "window" ? 1800 : 800;
-    setTimeout(() => {
-      bounceGain.disconnect();
-      panner.disconnect();
-      reverbSend.disconnect();
-    }, cleanupDelay);
+    const bounceGain = this.effectInput(
+      position,
+      surface === "rim" || surface === "window" ? 1800 : 800,
+    );
 
     // --- Surface-specific synthesis ----------------------------------------
 
@@ -857,29 +688,17 @@ class AudioManager {
     }
   }
 
-  private effectPanner(
-    ctx: AudioContext,
-    output: AudioNode,
-    position: [number, number, number],
-  ) {
-    const panner = ctx.createPanner();
-    panner.panningModel = "HRTF";
-    panner.distanceModel = "inverse";
-    panner.refDistance = 2;
-    panner.rolloffFactor = 1.4;
-    panner.positionX.value = position[0];
-    panner.positionY.value = position[1];
-    panner.positionZ.value = position[2];
-    panner.connect(output);
-    setTimeout(() => panner.disconnect(), 700);
-    return panner;
+  private effectInput(position: Position, durationMs = 700) {
+    const emitter = this.acoustics!.source(position);
+    setTimeout(emitter.release, durationMs);
+    return emitter.input;
   }
 
   public playWoodBreak(position: [number, number, number]) {
     if (!this.ctx || !this.analyserOut) return;
     const ctx = this.ctx,
       now = ctx.currentTime;
-    const panner = this.effectPanner(ctx, this.analyserOut, position);
+    const destination = this.effectInput(position);
     // A short hollow knock with several staggered fibre tears.
     this._bounceSynth_osc(
       ctx,
@@ -890,7 +709,7 @@ class AudioManager {
       0.095,
       0.26,
       0.058,
-      panner,
+      destination,
     );
     for (const [delay, frequency] of [
       [0, 3100],
@@ -905,21 +724,20 @@ class AudioManager {
         0.82,
         0.045,
         0.16,
-        panner,
+        destination,
       );
   }
 
   public playTargetHit(position: [number, number, number], bullseye: boolean) {
     if (!this.ctx || !this.analyserOut) return;
+    if (this.rangeSounds?.play("ceramic", position, bullseye ? 1.35 : 1))
+      return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const panner = this.effectPanner(ctx, this.analyserOut, position);
-    // Keep the far lane audible over gunfire while retaining its direction.
-    panner.refDistance = 10;
-    panner.rolloffFactor = 1;
+    const destination = this.effectInput(position);
     // A crisp ceramic tap, then two short, slightly inharmonic resonances.
     const pitch = (bullseye ? 1760 : 1230) * (0.985 + Math.random() * 0.03);
-    this._bounceSynth_noise(ctx, now, 3200, 0.9, 0.028, 0.13, panner);
+    this._bounceSynth_noise(ctx, now, 3200, 0.9, 0.028, 0.13, destination);
     this._bounceSynth_osc(
       ctx,
       now,
@@ -929,7 +747,7 @@ class AudioManager {
       0.012,
       0.19,
       0.095,
-      panner,
+      destination,
     );
     this._bounceSynth_osc(
       ctx,
@@ -940,16 +758,17 @@ class AudioManager {
       0.01,
       0.075,
       0.04,
-      panner,
+      destination,
     );
   }
 
   public playCeramicSound(position: [number, number, number]) {
     if (!this.ctx || !this.analyserOut) return;
+    if (this.rangeSounds?.play("shatter", position)) return;
     const ctx = this.ctx,
       now = ctx.currentTime;
-    const panner = this.effectPanner(ctx, this.analyserOut, position);
-    this._bounceSynth_noise(ctx, now, 3700, 1.2, 0.068, 0.19, panner);
+    const destination = this.effectInput(position);
+    this._bounceSynth_noise(ctx, now, 3700, 1.2, 0.068, 0.19, destination);
     for (const [delay, freq] of [
       [0, 2450],
       [0.026, 1710],
@@ -965,9 +784,24 @@ class AudioManager {
         0.046,
         0.18,
         0.067,
-        panner,
+        destination,
       );
     }
+  }
+
+  public playImpact(
+    position: [number, number, number],
+    surface: ImpactSurface,
+  ) {
+    this.rangeSounds?.play(surface, position);
+  }
+
+  public playReload(position: [number, number, number], pistol: boolean) {
+    this.rangeSounds?.play(pistol ? "slide" : "bolt", position);
+  }
+
+  public playCasing(position: Position, speed: number, pitch: number) {
+    this.rangeSounds?.play("brass", position, pitch, Math.min(1, speed / 5));
   }
 
   public playWeaponSound(
@@ -975,9 +809,11 @@ class AudioManager {
     profile: "pistol" | "rifle" | "smg" | "explosion",
   ) {
     if (!this.ctx || !this.analyserOut) return;
+    if (profile !== "explosion" && this.rangeSounds?.play(profile, position))
+      return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const panner = this.effectPanner(ctx, this.analyserOut, position);
+    const destination = this.effectInput(position);
     const explosion = profile === "explosion";
     this._bounceSynth_osc(
       ctx,
@@ -988,7 +824,7 @@ class AudioManager {
       0.12,
       explosion ? 0.45 : 0.12,
       0.075,
-      panner,
+      destination,
     );
     this._bounceSynth_noise(
       ctx,
@@ -997,7 +833,7 @@ class AudioManager {
       1,
       explosion ? 0.4 : 0.055,
       0.08,
-      panner,
+      destination,
     );
   }
 

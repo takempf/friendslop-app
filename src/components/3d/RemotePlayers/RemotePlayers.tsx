@@ -8,10 +8,7 @@ import { useGameSync } from "@/sync/GameSyncProvider";
 import { audioManager } from "@/audio/AudioManager";
 import { getPlayerColor } from "@/utils/colors";
 import { createAvatar, updateAvatar, type Avatar, type Probes } from "./avatar";
-import {
-  GROUND_RAY_COLLISION_GROUPS,
-  REMOTE_PLAYER_COLLISION_GROUPS,
-} from "@/constants/physics";
+import { REMOTE_PLAYER_COLLISION_GROUPS } from "@/constants/physics";
 const _targetEuler = new THREE.Euler(0, 0, 0, "XYZ");
 const _targetQuat = new THREE.Quaternion();
 const _leanAxis = new THREE.Vector3();
@@ -70,7 +67,6 @@ export function RemotePlayers({ probes }: { probes: Probes }) {
   const avatars = useRef(new Map<number, Avatar>());
   const playerBodies = useRef(new Map<number, RapierRigidBody>());
   const labelMeshes = useRef(new Map<number, THREE.Mesh>());
-  const rayRef = useRef<InstanceType<typeof rapier.Ray> | null>(null);
 
   useEffect(() => {
     const bodies = playerBodies.current;
@@ -241,38 +237,12 @@ export function RemotePlayers({ probes }: { probes: Probes }) {
           });
         }
 
-        // Update audio positioning
+        // Position speech at mouth height, following the interpolated avatar.
         audioManager.updateRemotePlayer(id, [
           mesh.position.x,
-          mesh.position.y,
+          mesh.position.y + CAMERA_HEIGHT_OFFSET - 0.1,
           mesh.position.z,
         ]);
-
-        // Throttled Audio Occlusion via Raycasting (5Hz to save CPU)
-        const now = performance.now();
-        if (
-          !mesh.userData.lastRaycast ||
-          now - mesh.userData.lastRaycast > 200
-        ) {
-          mesh.userData.lastRaycast = now;
-          // Use the same spatial query as targeting. Ignore scenery without
-          // collision, avatars, signs and the local weapon.
-          const dir = _toTarget.subVectors(mesh.position, camera.position);
-          const dist = dir.length();
-          const ray = (rayRef.current ??= new rapier.Ray(camera.position, dir));
-          ray.origin = camera.position;
-          ray.dir = dir.normalize();
-          const blocked =
-            dist > 0.5 &&
-            world.castRay(
-              ray,
-              dist - 0.5,
-              true,
-              undefined,
-              GROUND_RAY_COLLISION_GROUPS,
-            ) !== null;
-          audioManager.setOcclusion(id, blocked);
-        }
       }
       if (state.rotation) {
         _targetEuler.set(

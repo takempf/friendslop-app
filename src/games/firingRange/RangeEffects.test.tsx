@@ -37,7 +37,13 @@ const doc = new Y.Doc();
 const sync = { world: new SharedWorld(doc) };
 vi.mock("@/sync/GameSyncProvider", () => ({ useGameSync: () => ({ sync }) }));
 vi.mock("@/audio/AudioManager", () => ({
-  audioManager: { playWeaponSound: vi.fn(), playTargetHit: vi.fn() },
+  audioManager: {
+    playWeaponSound: vi.fn(),
+    playTargetHit: vi.fn(),
+    playImpact: vi.fn(),
+    playCasing: vi.fn(),
+    playReload: vi.fn(),
+  },
 }));
 
 it("aligns launch and moving tracers with the held barrel, including recoil on the next shot", async () => {
@@ -191,4 +197,38 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   sync.world.receive(IMPACT_SCOPE, { id: "wall", time: now, to });
   expect(audioManager.playTargetHit).toHaveBeenCalledTimes(2);
   expect(audioManager.playTargetHit).toHaveBeenLastCalledWith(to, false);
+  expect(audioManager.playWeaponSound).toHaveBeenLastCalledWith(
+    expect.any(Array),
+    "rifle",
+  );
+  expect(audioManager.playImpact).not.toHaveBeenCalled();
+  for (const surface of ["concrete", "plywood", "steel"]) {
+    const contact = { id: surface, time: now, to, surface };
+    sync.world.receive(IMPACT_SCOPE, contact);
+    sync.world.receive(IMPACT_SCOPE, contact);
+    expect(audioManager.playImpact).toHaveBeenLastCalledWith(to, surface);
+  }
+  sync.world.receive(IMPACT_SCOPE, {
+    id: "old",
+    time: now - 1,
+    to,
+    surface: "steel",
+  });
+  sync.world.receive(IMPACT_SCOPE, {
+    id: "bad",
+    time: now,
+    to,
+    surface: "rifle",
+  });
+  expect(audioManager.playImpact).toHaveBeenCalledTimes(3);
+  range.reloadAction("falcon9", camera.position);
+  expect(audioManager.playReload).toHaveBeenCalledExactlyOnceWith(
+    camera.position.toArray(),
+    true,
+  );
+  range.reloadAction("dragon", camera.position);
+  expect(audioManager.playReload).toHaveBeenLastCalledWith(
+    camera.position.toArray(),
+    false,
+  );
 });

@@ -51,8 +51,10 @@ export type Piece = { finish: Finish } & (
 export class Room {
   pieces: Piece[] = [];
   diffusers: Box[] = [];
-  colliders: (Box & { restitution: number; plate?: Plate })[] = [];
+  colliders: (Box & { restitution: number; plate?: Plate; finish?: Finish })[] =
+    [];
   meshColliders: {
+    finish: Finish;
     vertices: Float32Array;
     indices: Uint32Array;
     restitution: number;
@@ -86,12 +88,13 @@ export class Room {
   }
   solid(finish: Finish, center: Point, size: Point, restitution = 0.5) {
     this.trim(finish, center, size);
-    this.colliders.push({ center, size, restitution });
+    this.colliders.push({ center, size, restitution, finish });
   }
   solidMesh(finish: Finish, geometry: BufferGeometry, restitution = 0.5) {
     if (!geometry.index) throw Error("A solid mesh needs indexed triangles");
     this.pieces.push({ finish, geometry });
     this.meshColliders.push({
+      finish,
       vertices: new Float32Array(geometry.attributes.position.array),
       indices: new Uint32Array(geometry.index.array),
       restitution,

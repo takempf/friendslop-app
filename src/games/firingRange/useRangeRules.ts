@@ -3,6 +3,7 @@ import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import type { Cast } from "./ballistics";
 import { Quaternion, Vector3, type Vector3Like } from "three";
 import { propData } from "@/gameplay/props/PropWorld";
+import { fixedSurfaces } from "@/level/impactSurface";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { EQUIPMENT, GUNS } from "@/gameplay/equipment";
 import { useRangeSession } from "./FiringRangeProvider";
@@ -38,6 +39,7 @@ export function rangeCast(
     if (hit) {
       const body = hit.collider.parent();
       const data = propData(body);
+      contact.surface = data?.surface ?? fixedSurfaces.get(hit.collider);
       contact.prop = data?.physicsProp;
       if (data?.panels) {
         contact.face = data.panels.findIndex(

@@ -41,6 +41,7 @@ import {
 
 export const SHOT_SCOPE = "firing-range-shots:v2";
 export const IMPACT_SCOPE = "firing-range-impacts:v1";
+export const RELOAD_SCOPE = "firing-range-reloads:v1";
 export type PracticeHit = Fracture & { damage: number; holes?: PlateContact[] };
 
 export class RangeSession {
@@ -367,6 +368,15 @@ export class RangeSession {
     return hit;
   }
 
+  reloadAction(weapon: WeaponId, position: Vector3) {
+    this.world?.emit(RELOAD_SCOPE, {
+      id: `${this.myId}:${++this.effectSequence}:${this.stepTime}`,
+      time: this.stepTime,
+      from: position.toArray(),
+      weapon,
+    });
+  }
+
   launch(
     weapon: WeaponId,
     shotId: string,
@@ -529,7 +539,7 @@ export class RangeSession {
     now: number,
     explosion = false,
     id = `${this.myId}:${++this.effectSequence}:${now}`,
-    { prop, face, normal, localPoint }: Contact = {},
+    { prop, face, normal, localPoint, surface }: Contact = {},
     kind?: "melee" | "target" | "bullseye",
   ) {
     strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0);
@@ -542,6 +552,7 @@ export class RangeSession {
       time: now,
       explosion,
       ...(kind && { kind }),
+      ...(surface && { surface }),
       ...(prop === undefined ? {} : { prop }),
       ...(face === undefined ? {} : { face }),
       ...(normal &&

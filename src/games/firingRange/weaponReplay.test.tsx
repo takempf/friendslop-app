@@ -13,7 +13,7 @@ import { Vector3 } from "three";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import { RANGE_SCOPE, accuracy, type Trial, type Tier } from "./trials";
-import { RangeSession, SHOT_SCOPE } from "./RangeSession";
+import { RangeSession, RELOAD_SCOPE, SHOT_SCOPE } from "./RangeSession";
 import { WEAPONS, type WeaponId } from "./weapons";
 import { TouchSource } from "@/input/sources/TouchSource";
 import { GamepadSource } from "@/input/sources/GamepadSource";
@@ -82,6 +82,13 @@ async function replay(
   world = new SharedWorld(owner, (scope, cue) => replica.receive(scope, cue));
   const effects: string[] = [];
   const effectTimes: number[] = [];
+  const reloadActions: number[] = [];
+  replica.listen(RELOAD_SCOPE, (cue) => {
+    expect(cue.weapon).toBe(weapon);
+    reloadActions.push(
+      Math.round(((Number(cue.time) * 1000 - epochMs) * 60) / 1000),
+    );
+  });
   replica.listen(SHOT_SCOPE, (effect) => {
     if (effect && effect.id !== effects.at(-1)) {
       effects.push(String(effect.id));
@@ -292,6 +299,7 @@ async function replay(
   return {
     shots,
     reloads,
+    reloadActions,
     launches,
     melee,
     effects,
@@ -341,6 +349,7 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
     const duration = Math.round(60 * WEAPONS[weapon].reloadSeconds);
     const at = (fraction: number) => start + Math.round(duration * fraction);
     expect(run.reloads).toEqual([at(1)]);
+    expect(run.reloadActions).toEqual([start + Math.ceil(duration * 0.58)]);
     expect(heights[start]).toBeCloseTo(heights[start - 1]);
     expect(heights[at(0.1)]).toBeLessThan(heights[start]);
     expect(heights[at(0.3)]).toBeLessThan(heights[at(0.1)]);
@@ -365,6 +374,7 @@ it.each(
       2, 7, 11, 16, 20, 25, 29, 34, 38, 43, 47, 52, 56, 61,
     ]);
     expect(result.reloads).toEqual([151]);
+    expect(result.reloadActions).toEqual([64 + Math.ceil(87 * 0.58)]);
     result.effectTimes.forEach((time, i) => {
       // The external clock is sampled to whole milliseconds.
       expect(

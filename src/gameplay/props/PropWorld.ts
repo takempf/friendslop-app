@@ -18,6 +18,7 @@ import {
 } from "@/constants/physics";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { inLab, type RagdollAnchor } from "@/constants/lab";
+import type { ImpactSurface } from "@/level/impactSurface";
 
 type Spec = Buoyancy & {
   shape?: "cylinder" | "sphere" | "capsule";
@@ -48,6 +49,7 @@ export type Model = keyof typeof props;
 type Anchor = "pendulum" | RagdollAnchor | "left" | "right";
 type PropData = {
   physicsProp: number;
+  surface?: ImpactSurface;
   thrower?: number;
   panels?: PanelState[];
 };
@@ -229,6 +231,15 @@ export class PropWorld {
     const spec: Spec = props[model];
     const [w, h, d] = spec.size;
     const data: PropData = { physicsProp: this.parts.length };
+    if (
+      model === "crate" ||
+      model === "shelf" ||
+      model === "timber" ||
+      isLumber(model)
+    )
+      data.surface = "plywood";
+    else if (model === "drum" || model === "pendulum") data.surface = "steel";
+    else if (model === "brick") data.surface = "concrete";
     const body = this.makeBody(
       data,
       x,

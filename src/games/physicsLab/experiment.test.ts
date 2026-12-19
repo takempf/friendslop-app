@@ -27,6 +27,8 @@ import { LAB_GUNS, GUNS } from "@/gameplay/equipment";
 import { gunRules } from "@/games/firingRange/projectiles";
 import { IMPACT_SCOPE, RangeSession } from "@/games/firingRange/RangeSession";
 import { rangeCast } from "@/games/firingRange/useRangeRules";
+import type { Contact } from "@/games/firingRange/ballistics";
+import { impactRef } from "@/level/impactSurface";
 import {
   crateFaces,
   crateHalf,
@@ -52,10 +54,13 @@ beforeEach(() => {
     for (const {
       center,
       size: [w, h, d],
+      finish,
     } of room.colliders)
-      world.createCollider(
-        RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(
-          ...center,
+      impactRef(finish)(
+        world.createCollider(
+          RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(
+            ...center,
+          ),
         ),
       );
     for (const { vertices, indices } of room.meshColliders)
@@ -275,7 +280,7 @@ it.each(["lid", "base"])(
       }
     };
     const shoot = (from: Vector3, direction: Vector3) => {
-      const contact: { prop?: number; face?: number } = {};
+      const contact: Contact = {};
       const d = cast(from, direction, 4, contact)!;
       range.effect(
         from,
@@ -295,6 +300,7 @@ it.each(["lid", "base"])(
           .addScaledVector(normal, crateHalf + 0.02);
         for (let i = 0; i < 2; i++)
           expect(shoot(from, normal.clone().negate())).toEqual({
+            surface: "plywood",
             prop: face === 3 ? lab.sheetId(0, face) : 0,
             face,
           });
@@ -328,8 +334,11 @@ it.each(["lid", "base"])(
           target.distanceTo(late.props.part(lid)!.body.worldCom()),
         ).toBeLessThan(0.02);
         expect(late.props.wood.group.children).toHaveLength(0);
-        const hit =
-          destroy === "lid" ? { prop: lid, face: 4 } : { prop: 0, face: 5 };
+        const hit = {
+          surface: "plywood",
+          prop: destroy === "lid" ? lid : 0,
+          face: destroy === "lid" ? 4 : 5,
+        };
         const eye =
           destroy === "lid" ? above : above.clone().addScaledVector(down, 1.9);
         expect(shoot(eye, down)).toEqual(hit);
@@ -1132,6 +1141,7 @@ it("aligns bullet marks to the surface and carries them with moving props until 
   fire(1, new Vector3(-21, 3, -33), new Vector3(-0.25, 0.06, -1).normalize());
   fire(2, new Vector3(6, 2, -37), new Vector3(0, -1, 0));
   const wall = cue.mock.calls[0][0];
+  expect(wall.surface).toBe("concrete");
   shared.receive(IMPACT_SCOPE, wall);
   shared.receive(IMPACT_SCOPE, { ...wall, id: "melee", kind: "melee" });
   view.draw(lab, 1, -1);
@@ -1226,6 +1236,7 @@ it("uses the first actual projectile contact, shares the collapse and ignores de
   range.advanceBullets(2.1, cast);
   const shot = cue.mock.calls[1][0];
   expect(shot.prop).toBe(timber);
+  expect(shot.surface).toBe("plywood");
   expect(lab.parts[timber].body.isDynamic()).toBe(true);
   for (let i = 0; i < 90; i++) {
     session.before(eye);
