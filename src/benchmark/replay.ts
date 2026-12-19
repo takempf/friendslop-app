@@ -33,6 +33,7 @@ const fireTicks: Partial<Record<Segment, number[]>> = {
   impact: [39],
   articulation: [39],
   pachinko: [30, 63, ...DROP_SLOTS.map((_, i) => 111 + 42 * i)],
+  blast: [36, 138],
 };
 
 // The renderer supplies poses at 120 Hz. Deliver each button edge once on
@@ -57,6 +58,7 @@ export class Replay {
     articulation: false,
     dummies: 0,
     barrels: 0,
+    detonations: 0,
   };
   private readonly previous = new Vector3();
   private readonly direction = new Vector3();
@@ -264,6 +266,11 @@ export class Replay {
           (p) => p.position.y < pegCenters[0].y,
         ).length;
         break;
+      case "blast":
+        r.detonations = parts.filter(
+          (p) => p.model === "explosive" && p.broken,
+        ).length;
+        break;
     }
   }
   // Reject incomplete passes before publishing performance numbers. A
@@ -282,6 +289,7 @@ export class Replay {
     exact("crates", r.crates, 6);
     exact("dummies", r.dummies, DROP_SLOTS.length);
     exact("barrels", r.barrels, BARREL_RAMP.barrels);
+    exact("detonations", r.detonations, 3);
     // Allow minor differences in how the last boards fall. Require the
     // equivalent of both faces of every box and nearly the whole wall.
     if (r.panels < 12) missing.push(`only ${r.panels} broken panels`);

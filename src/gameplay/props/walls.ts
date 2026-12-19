@@ -6,8 +6,11 @@ import type { PropWorld } from "./PropWorld";
 import type { Buoyancy } from "./buoyancy";
 
 // In board space the sawn face points along +X. Rails run along Z,
-// other timbers along Y. The ramp turns the whole board into place.
+// other timbers along Y. The shelf and ramp turn boards into place.
 export const lumber = {
+  timber: { size: [0.24, 1.55, 0.24], mass: 46, lift: 1.85 },
+  bearer: { size: [0.14, 1.24, 0.22], mass: 20, lift: 1.85 },
+  shelf: { size: [0.1, 0.242, 3.72], mass: 47, lift: 1.85 },
   plank: { size: [0.036, 2.4, 0.194], mass: 6.6, lift: 1.85 },
   rail: { size: [0.068, 0.18, 3.04], mass: 14, lift: 1.85 },
   post: { size: [0.12, 2.46, 0.16], mass: 19, lift: 1.85 },
@@ -21,6 +24,7 @@ export const lumber = {
 
 const postSpacing = 1.41;
 const railSpacing = 0.84;
+export const shelfSpacing = 1.47;
 const height = 1.25;
 
 export function isLumber(model: string): model is keyof typeof lumber {
@@ -29,7 +33,18 @@ export function isLumber(model: string): model is keyof typeof lumber {
 
 function sawnBoard(model: keyof typeof lumber): Sheet {
   const [depth, y, z] = lumber[model].size;
-  const horizontal = model === "rail";
+  const horizontal = model === "rail" || model === "shelf";
+  const spacing = {
+    shelf: shelfSpacing,
+    rail: postSpacing,
+    plank: railSpacing,
+  };
+  const fasteners: Vector2[] = [];
+  if (model === "bearer") fasteners.push(new Vector2());
+  if (model === "stopper") fasteners.push(new Vector2(-0.15, 0));
+  if (model === "plank" || model === "rail" || model === "shelf")
+    for (const sign of [-1, 1])
+      fasteners.push(new Vector2(0, sign * spacing[model]));
   const w = (horizontal ? y : z) / 2;
   const h = (horizontal ? z : y) / 2;
   const rotation = new Quaternion().setFromAxisAngle(
@@ -48,15 +63,7 @@ function sawnBoard(model: keyof typeof lumber): Sheet {
     rotation,
     normal: new Vector3(1, 0, 0),
     shift: new Vector2(0.22, 0.17),
-    fasteners:
-      model === "stopper"
-        ? [new Vector2(-0.15, 0)]
-        : model === "plank" || horizontal
-          ? [-1, 1].map(
-              (s) =>
-                new Vector2(0, s * (horizontal ? postSpacing : railSpacing)),
-            )
-          : [],
+    fasteners,
     outline: [
       new Vector2(-w, -h),
       new Vector2(w, -h),
@@ -67,6 +74,9 @@ function sawnBoard(model: keyof typeof lumber): Sheet {
 }
 
 export const wallSheets = {
+  timber: sawnBoard("timber"),
+  bearer: sawnBoard("bearer"),
+  shelf: sawnBoard("shelf"),
   plank: sawnBoard("plank"),
   rail: sawnBoard("rail"),
   post: sawnBoard("post"),
@@ -86,46 +96,60 @@ export type Member = {
   load?: Rapier.RigidBody[];
 };
 
+type Part = PropWorld["parts"][number];
+
+export function pinBoards(
+  { world, rapier }: PropWorld,
+  front: Part,
+  back: Part,
+  index: number,
+) {
+  const { sheet } = front.board!;
+  const { x, y } = sheet.fasteners[index];
+  const a = new Vector3(x, y, -sheet.depth / 2).applyQuaternion(sheet.rotation);
+  const b = a
+    .clone()
+    .applyQuaternion(front.rotation)
+    .add(front.body.translation())
+    .sub(back.body.translation())
+    .applyQuaternion(back.rotation.clone().invert());
+  // Both shelf ends can hinge across the grain as a support falls. The
+  // lighter wall boards use one compliant fixing so their free end flexes.
+  const { JointData } = rapier;
+  let data: Rapier.JointData;
+  if (front.model === "bearer")
+    data = JointData.fixed(
+      a,
+      new Quaternion(),
+      b,
+      back.rotation.clone().invert().multiply(front.rotation),
+    );
+  else if (front.model === "shelf")
+    data = JointData.revolute(a, b, new Vector3(0, 1, 0));
+  else if (index === 1)
+    data = JointData.revolute(
+      a,
+      b,
+      front.model === "rail" ? new Vector3(1, 0, 0) : new Vector3(0, 0, 1),
+    );
+  else data = JointData.spring(0, 18000, 150, a, b);
+  const joint = world.createImpulseJoint(data, front.body, back.body, false);
+  joint.setContactsEnabled(false);
+  const head = a.clone().addScaledVector(sheet.normal, sheet.depth);
+  const link = { joint, head, front: front.board!, back: back.board! };
+  link.front.pins.add(link);
+  link.back.pins.add(link);
+}
+
 export function buildWall(state: PropWorld, x: number, z: number) {
-  const { add, world, rapier } = state;
   function member(
     model: keyof typeof lumber,
     dx: number,
     y: number,
     dz: number,
   ) {
-    const id = state.parts.length;
-    const body = add(model, x + dx, y, z + dz);
-    return { body, wood: state.parts[id].board! };
-  }
-  // A pivot at one fixing and a compliant second nail let the free end
-  // flex. Losing either fixing leaves the other bearing the board's weight.
-  function pin(
-    front: ReturnType<typeof member>,
-    back: ReturnType<typeof member>,
-    index: number,
-  ) {
-    const { sheet } = front.wood;
-    const { x, y } = sheet.fasteners[index];
-    const a = new Vector3(x, y, -sheet.depth / 2).applyQuaternion(
-      sheet.rotation,
-    );
-    const b = a
-      .clone()
-      .add(front.body.translation())
-      .sub(back.body.translation());
-    const axis =
-      sheet === wallSheets.rail ? new Vector3(1, 0, 0) : new Vector3(0, 0, 1);
-    const data =
-      index === 1
-        ? rapier.JointData.revolute(a, b, axis)
-        : rapier.JointData.spring(0, 18000, 150, a, b);
-    const joint = world.createImpulseJoint(data, front.body, back.body, false);
-    joint.setContactsEnabled(false);
-    const head = a.clone().addScaledVector(sheet.normal, sheet.depth);
-    const link = { joint, head, front: front.wood, back: back.wood };
-    front.wood.pins.add(link);
-    back.wood.pins.add(link);
+    state.add(model, x + dx, y, z + dz);
+    return state.parts.at(-1)!;
   }
   const railX = (lumber.post.size[0] + lumber.rail.size[0]) / 2;
   const plankX = railX + (lumber.rail.size[0] + lumber.plank.size[0]) / 2;
@@ -134,12 +158,12 @@ export function buildWall(state: PropWorld, x: number, z: number) {
   );
   const rails = [-1, 1].map((s) => {
     const rail = member("rail", railX, height + s * railSpacing, 0);
-    posts.forEach((post, i) => pin(rail, post, i));
+    posts.forEach((post, i) => pinBoards(state, rail, post, i));
     return rail;
   });
   for (let j = -5; j <= 5; j++) {
     const plank = member("plank", plankX, height, 0.24 * j);
-    rails.forEach((rail, i) => pin(plank, rail, i));
+    rails.forEach((rail, i) => pinBoards(state, plank, rail, i));
   }
 }
 

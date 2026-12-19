@@ -143,8 +143,18 @@ export function ceilingPanels(room: Room) {
   for (const {
     center: [x, , z],
     size: [w, , d],
-  } of room.slabs)
-    room.solid("concrete", [x, height + 0.2, z], [w + 2 * overlap, 0.4, d]);
+  } of room.slabs) {
+    // Bury both roof edges inside the shared wall. The lower gallery roof
+    // otherwise shows through the concrete beside the court ticker.
+    const joint = gates.court.center[2];
+    const minZ = room.zone === "court" ? joint : z - d / 2;
+    const maxZ = room.zone === "atrium" ? joint : z + d / 2;
+    room.solid(
+      "concrete",
+      [x, height + 0.2, (minZ + maxZ) / 2],
+      [w + 2 * overlap, 0.4, maxZ - minZ],
+    );
+  }
   for (const [u, v] of centers)
     lightTray(room, u, height + 0.08, v, columns, rows);
 }

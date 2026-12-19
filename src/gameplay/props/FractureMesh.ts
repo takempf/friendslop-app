@@ -26,9 +26,9 @@ function buffer(vertices: number) {
 export class FractureMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
   readonly poses = Array.from({ length: maxPieces }, () => new Matrix4());
 
-  constructor(veneer: Texture) {
+  constructor(veneer: Texture, capacity = 12288) {
     super(
-      buffer(12288),
+      buffer(capacity),
       new MeshStandardMaterial({
         vertexColors: true,
         map: veneer,

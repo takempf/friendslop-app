@@ -6,7 +6,9 @@ import mkcert from "vite-plugin-mkcert";
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), mkcert()],
+  // Vitest runs Vite in serve mode, where mkcert would fetch its binary from the
+  // unauthenticated GitHub API and hit rate limits on shared CI runners.
+  plugins: [react(), tailwindcss(), ...(process.env.VITEST ? [] : [mkcert()])],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   server: {
     proxy: {

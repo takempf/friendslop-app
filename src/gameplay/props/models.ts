@@ -120,6 +120,9 @@ export function propGeometry(
     return geometry;
   }
   switch (model) {
+    case "timber":
+    case "bearer":
+    case "shelf":
     case "plank":
     case "rail":
     case "decking":
@@ -157,27 +160,9 @@ export function propGeometry(
         parts.push(panelGeometry(face));
       }
       break;
+    case "explosive":
     case "drum":
       drumGeometry(add);
-      break;
-    case "timber":
-      add(box(w - 0.008, h, d - 0.008), 0xca8445);
-      for (const s of [-1, 1]) {
-        add(box(w, 0.053, d, 0.004), amber, 0, s * 0.323);
-        add(box(w, 0.015, d, 0.002), black, 0, s * 0.27);
-        for (const i of [-1, 0, 1])
-          add(box(0.004, 0.48, 0.006, 0), 0xaf713c, s * 0.116, 0, i * 0.059);
-      }
-      break;
-    case "shelf":
-      for (let j = 0; j < 5; j++)
-        add(
-          box(w / 5 - 0.005, h, d),
-          j % 2 ? 0xb77d46 : 0xdfa065,
-          ((j - 2) * w) / 5,
-        );
-      for (const s of [-1, 1])
-        add(box(w + 0.005, h + 0.004, 0.077), steel, 0, 0, s * 1.47);
       break;
     case "brick":
       // Two lifting sockets sit flush with the top of the precast block.

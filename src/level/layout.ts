@@ -4,7 +4,7 @@ import { RANGE } from "@/constants/range";
 import { LAB, POOL } from "@/constants/lab";
 import { fitLab } from "./lab";
 import { fitRange } from "./range";
-import { entryWall, entranceHalfSpan, courtHeight, goalWall } from "./court";
+import { entryWall, entryWindowStart, courtHeight, goalWall } from "./court";
 import { ceilingPanels, panelBanks, entryFrame, gates } from "./fixtures";
 import { type Plate } from "./plates";
 import { windowBench } from "./seating";
@@ -212,7 +212,7 @@ function court() {
   const { width, clearance, height } = gates.court;
   entryWall(room, width, clearance + height);
   entryFrame(room, "court");
-  // The glazed sidelines stop at the solid partition shared with the atrium.
+  // Only the far sideline and the exposed east corner face outdoors.
   room.windows(
     "z",
     z + halfWidth,
@@ -221,22 +221,7 @@ function court() {
     courtHeight,
     18,
   );
-  room.windows(
-    "z",
-    entryZ,
-    x - halfLength,
-    x - entranceHalfSpan,
-    courtHeight,
-    5,
-  );
-  room.windows(
-    "z",
-    entryZ,
-    x + entranceHalfSpan,
-    x + halfLength,
-    courtHeight,
-    5,
-  );
+  room.windows("z", entryZ, entryWindowStart, x + halfLength, courtHeight, 5);
   return room;
 }
 
@@ -286,11 +271,14 @@ function atrium() {
   }
   const upper = gates.lab.clearance + gates.lab.height;
   for (const s of [-1, 1]) {
-    const span = 10 - gates.lab.width / 2;
+    // End the return inside each partition so its cap can't overlap the
+    // visible surface of the gym wall.
+    const end = s < 0 ? gates.range.center[2] : gates.court.center[2];
+    const jamb = LAB.z + (s * gates.lab.width) / 2;
     room.solid(
       "concrete",
-      [LAB.entrance, LAB.ceiling / 2, LAB.z + s * (10 - span / 2)],
-      [0.44, LAB.ceiling, span],
+      [LAB.entrance, LAB.ceiling / 2, (end + jamb) / 2],
+      [0.44, LAB.ceiling, Math.abs(end - jamb)],
     );
   }
   room.solid(

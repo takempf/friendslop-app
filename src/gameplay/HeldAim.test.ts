@@ -74,6 +74,30 @@ describe("held item motion", () => {
     expect(aim.direction).toEqual(reference.advance(right, PHYSICS_STEP));
   });
 
+  it("smooths a continuing turn without changing the simulated aim or carrying the turn through a reversal", () => {
+    const aim = aiming(WEAPONS.falcon9);
+    const reference = aiming(WEAPONS.falcon9);
+    const preview = new Vector3();
+    const goal = new Vector3();
+    for (let i = 1; i <= 8; i++) {
+      goal.set(Math.sin(i * 0.016), 0, -Math.cos(i * 0.016));
+      const start = aim.direction.clone();
+      const end = reference.advance(goal, PHYSICS_STEP);
+      for (const fraction of [0.25, 0.5, 0.75]) {
+        aim.sample(fraction * PHYSICS_STEP, preview);
+        if (i >= 3)
+          expect(start.angleTo(preview) / start.angleTo(end)).toBeCloseTo(
+            fraction,
+            3,
+          );
+      }
+      expect(aim.advance(goal, PHYSICS_STEP)).toEqual(end);
+    }
+    aim.advance(forward, PHYSICS_STEP);
+    aim.sample(PHYSICS_STEP, preview);
+    expect(aim.advance(forward, PHYSICS_STEP)).toEqual(preview);
+  });
+
   it.each(["falcon9", "cmp150", "dragon"] as const)(
     "applies the %s impulse after launch, carries it into the next round and recovers",
     (id) => {

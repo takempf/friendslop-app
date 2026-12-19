@@ -11,6 +11,7 @@ import {
 } from "vitest";
 import {
   BARREL_RAMP,
+  BLAST_BAY,
   DROP_SLOTS,
   LAB,
   LAB_SCOPE,
@@ -255,6 +256,36 @@ it("throws all fastened sheets together and leaves the base behind after the las
   expect(base.linvel().y).toBe(0);
 });
 
+it("pushes and spins a loose crate on both damaging and panel-breaking shots", () => {
+  const crate = lab.parts[0];
+  step(180);
+  const start = crate.position.clone();
+  const fire = (key: string) =>
+    lab.damagePanel(
+      0,
+      0,
+      key,
+      new Vector3(0.14, 0.06, crateHalf),
+      new Vector3(0, 0, -1),
+      2,
+      12.1,
+    );
+  expect(fire("first")).toBe(true);
+  const kick = crate.body.linvel().z;
+  expect(kick).toBeLessThan(-1);
+  expect(crate.body.angvel().y).toBeGreaterThan(0.5);
+  expect(fire("first")).toBe(false);
+  expect(crate.body.linvel().z).toBe(kick);
+  expect(crate.body.numColliders()).toBe(6);
+  step(120);
+  expect(start.z - crate.position.z).toBeGreaterThan(0.045);
+  const direction = new Vector3(0, 0, -1).applyQuaternion(crate.rotation);
+  expect(fire("second")).toBe(true);
+  expect(crate.body.numColliders()).toBe(5);
+  expect(direction.dot(crate.body.linvel())).toBeGreaterThan(0.5);
+  expect(crate.body.angvel().y).toBeGreaterThan(0.2);
+});
+
 it.each(["lid", "base"])(
   "renders and syncs a carried lid when the %s is shot out",
   (destroy) => {
@@ -299,11 +330,17 @@ it.each(["lid", "base"])(
           .clone()
           .addScaledVector(normal, crateHalf + 0.02);
         for (let i = 0; i < 2; i++)
-          expect(shoot(from, normal.clone().negate())).toEqual({
+          expect(shoot(from, normal.clone().negate())).toMatchObject({
             surface: "plywood",
             prop: face === 3 ? lab.sheetId(0, face) : 0,
             face,
           });
+      }
+      // Isolate gravity and pickup from the lateral kick of eight shots
+      // fired before the first step. Keep both sheets under the same ray.
+      for (const id of [0, lab.sheetId(0, 4)]) {
+        lab.drop(id);
+        lab.part(id)!.body.setAngvel(new Vector3(), true);
       }
       tick(360);
       const lid = lab.pick(above, down)!.id;
@@ -341,9 +378,9 @@ it.each(["lid", "base"])(
         };
         const eye =
           destroy === "lid" ? above : above.clone().addScaledVector(down, 1.9);
-        expect(shoot(eye, down)).toEqual(hit);
+        expect(shoot(eye, down)).toMatchObject(hit);
         expect(late.props.parts[0].data.panels![hit.face].damage).toBe(2);
-        expect(shoot(eye, down)).toEqual(hit);
+        expect(shoot(eye, down)).toMatchObject(hit);
         expect(session.held).toBe(destroy === "lid" ? -1 : 0);
         expect(late.props.part(lid)).toBeUndefined();
         view.draw(lab, 1, -1);
@@ -511,6 +548,9 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
     target.body.setRotation(turn, true);
     step(1);
     const shot = new Vector3(0, 0, -1).applyQuaternion(target.rotation);
+    const impacts = vi.fn();
+    const stop = shared.listen(IMPACT_SCOPE, impacts);
+    onTestFinished(stop);
     const eye = new Vector3(0.14, 0.09, 3)
       .applyQuaternion(target.rotation)
       .add(target.position);
@@ -537,6 +577,13 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
         );
         expect(target.body.numColliders()).toBe(6);
         range.advanceBullets(i + 0.1, cast);
+        if (i === 1) {
+          const cue = impacts.mock.calls[0][0];
+          expect(cue).toMatchObject({ surface: "plywood", face: 0 });
+          expect(new Vector3(...cue.worldNormal).dot(shot)).toBeCloseTo(-1, 5);
+          expect(new Vector3(...cue.incoming).dot(shot)).toBeCloseTo(1, 4);
+          expect(shot.dot(target.body.linvel())).toBeGreaterThan(0.5);
+        }
         if (i < shots) {
           expect(splinter).not.toHaveBeenCalled();
           expect(target.body.numColliders()).toBe(6);
@@ -776,11 +823,22 @@ it("breaks a timber support, drops its load and lets the drums float", () => {
   const drum = lab.parts[get("drum")];
   const splash = vi.fn();
   lab.onSplash = splash;
-  step(90);
+  step(400);
   expect(drum.position.y).toBeCloseTo(2.25, 1);
-  const timber = get("timber") + 1;
-  lab.strike(timber, lab.parts[timber].position, west, 10);
+  const timber = get("timber");
+  const leg = lab.parts[timber];
+  expect(drum.body.isSleeping()).toBe(true);
+  const hit = new Vector3(0.12, -0.1, 0);
+  lab.damagePanel(timber, 0, "first", hit, west, 2, 10);
+  step(30);
+  expect(leg.broken).toBe(false);
+  expect(drum.position.y).toBeCloseTo(2.25, 1);
+  lab.damagePanel(timber, 0, "second", hit, west, 2, 10);
+  expect(leg.broken).toBe(true);
+  expect(leg.body.numColliders()).toBe(0);
+  expect(lab.parts[get("shelf")].body.isSleeping()).toBe(false);
   step(180);
+  expect(lab.parts[get("shelf")].position.y).toBeLessThan(1.3);
   expect(drum.position.y).toBeLessThan(1.2);
   drum.body.setTranslation({ x: POOL.x, y: 2, z: -18 }, true);
   drum.body.setLinvel({ x: 0, y: -3, z: 0 }, true);
@@ -788,6 +846,73 @@ it("breaks a timber support, drops its load and lets the drums float", () => {
   expect(splash).toHaveBeenCalled();
   expect(Math.abs(drum.position.y - POOL.water)).toBeLessThan(0.2);
 });
+it.each(["shelf", "bearer"] as const)(
+  "shoots the exposed edge of a %s, releases its fixings and restores the deck on reset",
+  (model) => {
+    const doc = new Y.Doc();
+    const shared = new SharedWorld(doc);
+    const range = new RangeSession();
+    range.attach(shared, 1, "Player");
+    session = new PropSession(lab, shared, 1);
+    onTestFinished(() => {
+      range.attach(null, 1, "");
+      doc.destroy();
+    });
+    step(300);
+    const planks = lab.parts
+      .filter((p) => p.model === "shelf")
+      .sort((a, b) => b.position.x - a.position.x);
+    expect(planks).toHaveLength(5);
+    const target = model === "shelf" ? planks[0] : lab.parts[get("bearer")];
+    const id = target.data.physicsProp;
+    const eye = target.position.clone().add(new Vector3(1.5, 0, 0));
+    const cast = rangeCast(world, RAPIER);
+    function shoot(time: number) {
+      range.update(time, eye, "dragon");
+      range.launch(
+        "dragon",
+        "edge" + time,
+        eye,
+        eye.clone().addScaledVector(west, 0.2),
+        west,
+        cast,
+      );
+      range.advanceBullets(time + 0.1, cast);
+      step(8);
+    }
+    shoot(1);
+    const pins = model === "shelf" ? 2 : 6;
+    expect(target.board!.pins.size).toBe(pins);
+    const panels = target.data.panels!;
+    expect(panels[0].damage).toBe(2);
+    const geometry = propGeometry(model, panels);
+    geometry.computeBoundingBox();
+    // The shelf exposes a long edge and the crossbeam exposes its end grain.
+    // Both face the player along the board's local -Y axis.
+    expect(geometry.boundingBox!.min.y).toBeCloseTo(
+      panels[0].hits[0].point.y - 0.0005,
+      4,
+    );
+    geometry.dispose();
+    shoot(2);
+    expect(target.broken).toBe(true);
+    expect(target.board!.pins.size).toBe(0);
+    expect(target.body.numColliders()).toBe(0);
+    expect(lab.wood.movingFragments).toBeGreaterThan(1);
+    expect(planks[1].data.panels![0].damage).toBe(0);
+    expect(planks[1].board!.pins.size).toBe(model === "shelf" ? 2 : 1);
+    step(120);
+    if (model === "shelf") {
+      expect(lab.parts[get("drum")].position.y).toBeCloseTo(2.25, 1);
+    } else {
+      expect(planks[0].position.y).toBeLessThan(1.3);
+    }
+    lab.resetLab();
+    expect(lab.parts[id].board!.pins.size).toBe(pins);
+    expect(lab.parts[id].data.panels![0].damage).toBe(0);
+    expect(lab.wood.movingFragments).toBe(0);
+  },
+);
 it("pulls an unobstructed crate, launches it and imparts angular momentum on an edge hit", () => {
   const eye = new Vector3(-12, 1.15, -26.1);
   const hit = lab.pick(eye, west)!;
@@ -1154,15 +1279,17 @@ it("aligns bullet marks to the surface and carries them with moving props until 
   const version = holes.instanceMatrix.version;
   view.draw(lab, 1, -1);
   expect(holes.instanceMatrix.version).toBe(version);
-  const timber = lab.parts[get("timber")];
-  fire(3, timber.position.clone().add(new Vector3(1, 0, 0)), west);
+  const brick = lab.parts[get("brick")];
+  fire(3, brick.position.clone().add(new Vector3(1, 0, 0)), west);
   view.draw(lab, 1, -1);
   expect(holes.count).toBe(3);
   expect(normal(mark(2)).x).toBeCloseTo(1);
-  const local = pos(mark(2)).sub(timber.position);
-  expect(local.x).toBeCloseTo(0.12);
-  timber.body.setTranslation(new Vector3(-8, 2, -21), true);
-  timber.body.setRotation(
+  const local = pos(mark(2))
+    .sub(brick.position)
+    .applyQuaternion(brick.rotation.clone().invert());
+  expect(local.x).toBeCloseTo(0.215);
+  brick.body.setTranslation(new Vector3(-8, 2, -21), true);
+  brick.body.setRotation(
     new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2),
     true,
   );
@@ -1170,7 +1297,7 @@ it("aligns bullet marks to the surface and carries them with moving props until 
   view.draw(lab, 1, -1);
   expect(
     pos(mark(2)).distanceTo(
-      local.applyQuaternion(timber.rotation).add(timber.position),
+      local.applyQuaternion(brick.rotation).add(brick.position),
     ),
   ).toBeLessThan(0.00001);
   expect(normal(mark(2)).z).toBeCloseTo(-1);
@@ -1213,7 +1340,9 @@ it("uses the first actual projectile contact, shares the collapse and ignores de
   const range = new RangeSession();
   range.attach(shared, 1, "Player");
   session = new PropSession(lab, shared, 1);
-  const timber = get("timber") + 1;
+  const timber = get("timber");
+  const shelf = get("shelf");
+  const joints = world.impulseJoints.len();
   const cast = rangeCast(world, RAPIER);
   const eye = new Vector3(-7, 1.25, -18.22);
   const muzzle = eye.clone().addScaledVector(west, 0.4);
@@ -1227,17 +1356,23 @@ it("uses the first actual projectile contact, shares the collapse and ignores de
   range.launch("dragon", "blocked", eye, muzzle, west, cast);
   range.advanceBullets(1.1, cast);
   expect(cue.mock.calls[0][0].to[0]).toBeCloseTo(-8.98);
-  expect(lab.parts[timber].body.isFixed()).toBe(true);
+  expect(lab.parts[timber].data.panels![0].damage).toBe(0);
   world.removeCollider(screen, true);
   step(1);
   range.update(2, eye, "dragon");
   range.launch("dragon", "clear", eye, muzzle, west, cast);
-  expect(lab.parts[timber].body.isFixed()).toBe(true);
+  expect(lab.parts[timber].data.panels![0].damage).toBe(0);
   range.advanceBullets(2.1, cast);
   const shot = cue.mock.calls[1][0];
   expect(shot.prop).toBe(timber);
   expect(shot.surface).toBe("plywood");
-  expect(lab.parts[timber].body.isDynamic()).toBe(true);
+  expect(shot.face).toBe(0);
+  expect(lab.parts[timber].data.panels![0].damage).toBe(2);
+  expect(lab.parts[timber].broken).toBe(false);
+  range.update(3, eye, "dragon");
+  range.launch("dragon", "break", eye, muzzle, west, cast);
+  range.advanceBullets(3.1, cast);
+  expect(lab.parts[timber].broken).toBe(true);
   for (let i = 0; i < 90; i++) {
     session.before(eye);
     world.step();
@@ -1248,19 +1383,21 @@ it("uses the first actual projectile contact, shares the collapse and ignores de
   const peer = new PropSession(new SummitProps(RAPIER, replica), shared, 2);
   try {
     expect(
-      peer.props.parts[timber].position.distanceTo(lab.parts[timber].position),
+      peer.props.parts[shelf].position.distanceTo(lab.parts[shelf].position),
     ).toBeLessThan(0.001);
-    expect(peer.props.parts[timber].body.isDynamic()).toBe(true);
-    const joints = world.impulseJoints.len();
+    expect(lab.parts[shelf].position.y).toBeLessThan(1.3);
+    expect(peer.props.parts[timber].broken).toBe(true);
     peer.resetLab();
     peer.before(eye);
     session.before(eye);
     shared.receive(IMPACT_SCOPE, shot);
     expect(lab.marks.size).toBe(0);
     expect(world.impulseJoints.len()).toBe(joints);
-    expect(lab.parts[timber].body.isFixed()).toBe(true);
-    expect(peer.props.parts[timber].body.isFixed()).toBe(true);
-    range.explode(lab.parts[get("pendulum")].position.clone(), 3, undefined);
+    for (const state of [lab, peer.props]) {
+      expect(state.parts[timber].broken).toBe(false);
+      expect(state.parts[timber].data.panels![0].damage).toBe(0);
+    }
+    range.explode(lab.parts[get("pendulum")].position.clone(), 4, undefined);
     expect(lab.parts[get("pendulum")].body.isDynamic()).toBe(true);
     expect(peer.props.parts[get("pendulum")].body.isDynamic()).toBe(true);
   } finally {
@@ -1270,6 +1407,195 @@ it("uses the first actual projectile contact, shares the collapse and ignores de
     doc.destroy();
   }
 });
+it("blasts exposed plywood and tumbles the surviving shell on a confirmed bullet hit", () => {
+  const doc = new Y.Doc();
+  const shared = new SharedWorld(doc);
+  session = new PropSession(lab, shared, 1);
+  const range = new RangeSession();
+  range.attach(shared, 1, "Player");
+  const view = createDisplay(lab, {
+    uniforms: {},
+    floor: null,
+  } as unknown as RoomProbe);
+  const bang = vi.fn(view.blasts.ignite.bind(view.blasts));
+  lab.onExplosion = bang;
+  const [single, ...others] = lab.parts.filter((p) => p.model === "explosive");
+  const crate = lab.parts.find(
+    (p) => p.model === "crate" && p.position.distanceTo(single.position) < 1,
+  )!;
+  const drum = lab.parts.find(
+    (p) => p.model === "drum" && p.position.distanceTo(single.position) < 3,
+  )!;
+  const id = single.data.physicsProp;
+  const cast = rangeCast(world, RAPIER);
+  const eye = single.position.clone().addScaledVector(west, -5);
+  const cue = vi.fn();
+  const stop = shared.listen(IMPACT_SCOPE, cue);
+  const count = world.bodies.len();
+  try {
+    view.draw(lab, 1, -1);
+    const mesh = view.group.getObjectByName("props:explosive") as InstancedMesh;
+    expect(mesh.count).toBe(3);
+    const aim: Contact = {};
+    cast(eye, west, 6, aim);
+    expect(aim).toMatchObject({ prop: id, surface: "steel" });
+    range.update(1, eye, "falcon9");
+    range.launch(
+      "falcon9",
+      "single",
+      eye,
+      eye.clone().addScaledVector(west, 0.35),
+      west,
+      cast,
+    );
+    expect(single.broken).toBe(false);
+    range.advanceBullets(1.1, cast);
+    shared.receive(IMPACT_SCOPE, cue.mock.calls[0][0]);
+    expect(bang).toHaveBeenCalledOnce();
+    expect(bang.mock.calls[0][0]).toMatchObject({
+      id,
+      origin: single.position,
+    });
+    expect(bang.mock.calls[0][0].vent.dot(west)).toBeCloseTo(-1);
+    expect(single.body.isEnabled()).toBe(false);
+    expect(lab.canCarry(id)).toBe(false);
+    expect(lab.marks.size).toBe(0);
+    expect(others.every((p) => !p.broken)).toBe(true);
+    expect(drum.broken).toBe(false);
+    expect(drum.body.linvel().y).toBeGreaterThan(0);
+    expect(crate.data.panels![0].damage).toBeGreaterThanOrEqual(sheetHealth);
+    expect(crate.data.panels![2].damage).toBe(0);
+    expect(crate.body.linvel().z).toBeLessThan(-1);
+    expect(Math.abs(crate.body.angvel().x)).toBeGreaterThan(1);
+    step(1);
+    view.draw(lab, 1, -1);
+    view.update(PHYSICS_STEP);
+    expect(view.blasts.visible).toBe(true);
+    expect(mesh.count).toBe(2);
+    expect(lab.wood.movingFragments).toBeGreaterThan(0);
+    session.resetLab();
+    session.before(eye);
+    shared.receive(IMPACT_SCOPE, cue.mock.calls[0][0]);
+    view.update(PHYSICS_STEP);
+    view.draw(lab, 1, -1);
+    expect(view.blasts.visible).toBe(false);
+    expect(mesh.count).toBe(3);
+    expect(world.bodies.len()).toBe(count);
+    expect(lab.parts[crate.data.physicsProp].body.numColliders()).toBe(6);
+    expect(lab.canCarry(id)).toBe(true);
+  } finally {
+    view.dispose();
+    stop();
+    range.attach(null, 1, "");
+    doc.destroy();
+  }
+});
+
+it("uses a moved barrel's current position to break planks and release their fasteners", () => {
+  const doc = new Y.Doc();
+  onTestFinished(() => doc.destroy());
+  const shared = new SharedWorld(doc);
+  session = new PropSession(lab, shared, 1);
+  const barrel = lab.parts[get("explosive")];
+  const plank = lab.parts.filter((p) => p.model === "plank")[5];
+  const joints = world.impulseJoints.len();
+  const position = plank.position.clone().add(new Vector3(0.95, -0.79, 0));
+  barrel.body.setTranslation(position, true);
+  step(1);
+  const hit = {
+    id: "moved",
+    prop: barrel.data.physicsProp,
+    owner: 1,
+    weapon: "falcon9",
+    labEpoch: shared.epoch(LAB_SCOPE),
+    from: position.clone().addScaledVector(west, -1).toArray(),
+    to: position.clone().addScaledVector(west, -0.305).toArray(),
+  };
+  shared.emit(IMPACT_SCOPE, { ...hit, kind: "melee" });
+  expect(barrel.broken).toBe(false);
+  shared.emit(IMPACT_SCOPE, hit);
+  expect(plank.broken).toBe(true);
+  expect(plank.board!.pins.size).toBe(0);
+  expect(world.impulseJoints.len()).toBeLessThan(joints);
+  expect(
+    lab.parts
+      .filter((p) => p.model === "crate")
+      .every((p) => p.body.numColliders() === 6),
+  ).toBe(true);
+  step(2);
+  session.resetLab();
+  session.before(west);
+  expect(world.impulseJoints.len()).toBe(joints);
+});
+
+it("chains the pair from a mine, clears grips and restores spent drums silently for late joiners", () => {
+  const doc = new Y.Doc(),
+    remote = new Y.Doc();
+  const shared = new SharedWorld(doc);
+  session = new PropSession(lab, shared, 1);
+  const range = new RangeSession();
+  range.attach(shared, 1, "Player");
+  const replica = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  const sync = new SharedWorld(remote);
+  const peer = new PropSession(new SummitProps(RAPIER, replica), sync, 2);
+  const bang = vi.fn();
+  peer.props.onExplosion = bang;
+  const spent = (state: SummitProps) =>
+    state.parts.filter((p) => p.model === "explosive" && p.broken).length;
+  const broken = (state: SummitProps) =>
+    state.parts.flatMap(
+      (p) => p.data.panels?.map((panel) => panel.damage) ?? [],
+    );
+  try {
+    const rear = lab.parts.find(
+      (p) => p.position.distanceTo(new Vector3(...BLAST_BAY.rear)) < 0.05,
+    )!;
+    const local = vi.fn();
+    lab.onExplosion = local;
+    peer.grab(rear.data.physicsProp);
+    expect(peer.held).toBe(rear.data.physicsProp);
+    range.explode(
+      new Vector3(...BLAST_BAY.pair).add(new Vector3(1.5, 0, 0)),
+      1,
+      undefined,
+    );
+    expect(spent(lab)).toBe(2);
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc));
+    expect(bang).toHaveBeenCalledTimes(2);
+    expect(bang.mock.calls).toEqual(local.mock.calls);
+    const [[first], [second]] = bang.mock.calls;
+    expect(first.seed).not.toBe(second.seed);
+    expect(second.vent).toEqual(
+      second.origin.clone().sub(first.origin).normalize(),
+    );
+    expect(peer.held).toBe(-1);
+    expect(spent(peer.props)).toBe(2);
+    expect(broken(peer.props)).toEqual(broken(lab));
+    expect(
+      broken(lab).filter((n) => n >= sheetHealth).length,
+    ).toBeGreaterThanOrEqual(5);
+    const lateProps = new SummitProps(RAPIER, replica);
+    lateProps.onExplosion = bang;
+    const late = new PropSession(lateProps, sync, 3);
+    expect(spent(lateProps)).toBe(2);
+    expect(broken(lateProps)).toEqual(broken(lab));
+    expect(lateProps.wood.group.children).toHaveLength(0);
+    expect(bang).toHaveBeenCalledTimes(2);
+    late.dispose();
+    session.resetLab();
+    Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc));
+    peer.before(west);
+    expect(spent(peer.props)).toBe(0);
+    expect(broken(peer.props).every((n) => n === 0)).toBe(true);
+  } finally {
+    peer.dispose();
+    replica.free();
+    range.attach(null, 1, "");
+    doc.destroy();
+    remote.destroy();
+  }
+});
+
 it("returns only loose lab weapons on a lab reset", () => {
   const doc = new Y.Doc();
   const shared = new SharedWorld(doc);
@@ -1434,7 +1760,7 @@ it.each([-1, 1])(
     expect(p.board!.pins.size).toBe(2);
     view.draw(lab, 1, -1);
     const count = bolts.count;
-    expect(count).toBe(53); // Two 26-pin walls and the barrel stop.
+    expect(count).toBe(65); // Two 26-pin walls, twelve shelf pins and the barrel stop.
     fire(1, sign * 0.84);
     expect(p.board!.pins.size).toBe(1);
     expect(bolts.count).toBe(count - 1);

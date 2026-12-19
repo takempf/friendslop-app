@@ -6,10 +6,11 @@ import { IMPACT_SCOPE, SHOT_SCOPE } from "@/games/firingRange/RangeSession";
 import { WEAPONS } from "@/games/firingRange/weapons";
 import type { SummitProps } from "@/level/props";
 import { crateFaces, sheetHealth } from "./crate";
+import { blastContacts, ignitionChain } from "./blast";
 
 const field = "summit-pull:v2";
 const fractures = "summit-wood:v2";
-const panelDamage = { falcon9: 1, cmp150: 1, dragon: 2 };
+const panelDamage = { falcon9: 1, cmp150: 1, dragon: 2, blast: sheetHealth };
 const checkpoints = "summit-props:v1";
 function point(value: unknown): value is [number, number, number] {
   return (
@@ -17,6 +18,66 @@ function point(value: unknown): value is [number, number, number] {
     value.length === 3 &&
     value.every((v) => Number.isFinite(v) && Math.abs(v) < 200)
   );
+}
+
+function recordHit(
+  props: SummitProps,
+  shared: ISharedWorld,
+  owner: number,
+  id: string,
+  weapon: keyof typeof panelDamage,
+  {
+    prop,
+    face,
+    hit,
+    direction,
+  }: { prop: number; face: number; hit: Vector3; direction: Vector3 },
+) {
+  const panel = props.parts[prop].data.panels?.[face];
+  if (
+    !panel ||
+    panel.damage >= sheetHealth ||
+    panel.hits.some((h) => h.id === id)
+  )
+    return;
+  // Reserve up to four slots per sheet per 32-bit Yjs client. Two
+  // simultaneous shooters cannot overwrite one another's damage.
+  const slot =
+    (prop * crateFaces.length + face) * sheetHealth + panel.hits.length;
+  shared.setRecord(fractures, slot * 2 ** 32 + owner, {
+    id,
+    owner,
+    labEpoch: shared.epoch(LAB_SCOPE),
+    prop,
+    face,
+    weapon,
+    time: Date.now() / 1000,
+    hit: hit.toArray(),
+    direction: direction.normalize().toArray(),
+  });
+}
+
+// Only the shooter decides which drums and faces were in range. Persist
+// the spent drums with the lab and the fractures with the original wood.
+function ignite(
+  props: SummitProps,
+  shared: ISharedWorld,
+  owner: number,
+  impact: Vector3,
+  direct?: number,
+) {
+  for (const [id, vent] of ignitionChain(props, impact, direct)) {
+    const origin = props.parts[id].position;
+    const contacts = blastContacts(props, origin);
+    shared.setRecord(LAB_SCOPE, id, {
+      origin: origin.toArray(),
+      vent: vent.toArray(),
+      owner,
+      time: Date.now() / 1000,
+    });
+    for (const hit of contacts)
+      recordHit(props, shared, owner, "blast:" + id, "blast", hit);
+  }
 }
 
 // Shots use the collider selected by the actual ballistic sweep. The ray
@@ -32,8 +93,8 @@ function impact(
     prop,
     face,
     owner,
-    labEpoch,
     kind,
+    incoming,
   }: SessionRecord,
   shared: ISharedWorld,
   me: number,
@@ -42,55 +103,39 @@ function impact(
   const end = new Vector3(...to);
   if (explosion) {
     props.blast(end);
+    if (owner === me) ignite(props, shared, me, end);
     return;
   }
   if (weapon !== "falcon9" && weapon !== "dragon" && weapon !== "cmp150")
     return;
-  const direction = end.clone().sub(new Vector3(...from));
+  const direction = point(incoming)
+    ? new Vector3(...incoming)
+    : end.clone().sub(new Vector3(...from));
   if (typeof prop === "number" && Number.isInteger(prop)) {
     const p = props.part(prop);
-    if (p?.data.panels && kind !== "melee") {
+    if (p?.model === "explosive" && kind !== "melee") {
+      if (!p.broken && owner === me && end.distanceToSquared(p.position) < 1)
+        ignite(props, shared, me, end, prop);
+    } else if (p?.data.panels && kind !== "melee") {
       // Record only confirmed ballistic contacts. The collider identifies
       // the sheet even when the shot entered through an existing hole.
       if (owner === me && typeof face === "number" && typeof id === "string") {
-        const panel = p.data.panels?.[face];
-        if (
-          !panel ||
-          panel.damage >= sheetHealth ||
-          panel.hits.some((h) => h.id === id)
-        )
-          return;
         // Fractures stay keyed to the original crate and face, even after
         // that sheet acquires an independent pose and interaction ID.
-        const source = props.sourceId(prop);
         const inverse = p.rotation.clone().invert();
-        const hit = end.clone().sub(p.position).applyQuaternion(inverse);
-        // Reserve up to four slots per sheet per 32-bit Yjs client. Two
-        // simultaneous shooters cannot overwrite one another's damage.
-        const slot =
-          (source * crateFaces.length + face) * sheetHealth + panel.hits.length;
-        shared.setRecord(fractures, slot * 2 ** 32 + me, {
-          id,
-          owner,
-          labEpoch,
-          prop: source,
+        recordHit(props, shared, me, id, weapon, {
+          prop: props.sourceId(prop),
           face,
-          weapon,
-          time: Date.now() / 1000,
-          hit: hit.toArray(),
-          direction: direction
-            .clone()
-            .normalize()
-            .applyQuaternion(inverse)
-            .toArray(),
+          hit: end.clone().sub(p.position).applyQuaternion(inverse),
+          direction: direction.clone().applyQuaternion(inverse),
         });
       }
     } else props.strike(prop, end, direction, 4 + WEAPONS[weapon].impulse);
   }
   if (from[1] > POOL.water && end.y < POOL.water) {
-    const p = end.addScaledVector(
-      direction,
-      (POOL.water - end.y) / direction.y,
+    const p = end.lerp(
+      new Vector3(...from),
+      (POOL.water - end.y) / (from[1] - end.y),
     );
     if (
       Math.abs(p.x - POOL.x) < POOL.halfX &&
@@ -258,10 +303,45 @@ export class PropSession {
           return;
         const p = this.props.part(prop);
         const local = new Vector3(...localPoint);
-        if (!p || p.data.panels || local.lengthSq() > 5) return;
+        if (
+          !p ||
+          p.model === "explosive" ||
+          p.data.panels ||
+          local.lengthSq() > 5
+        )
+          return;
         this.props.mark(id, local, new Vector3(...normal), prop);
       }
       this.redraw = true;
+    };
+    const receiveBlasts = (live: boolean) => {
+      checkReset();
+      for (const [id, { origin, vent, owner, time }] of shared.records(
+        LAB_SCOPE,
+      )) {
+        if (
+          !point(origin) ||
+          !point(vent) ||
+          typeof owner !== "number" ||
+          typeof time !== "number" ||
+          !Number.isFinite(time)
+        )
+          continue;
+        if (this.resetPending) this.rebuild();
+        const age = Date.now() / 1000 - time - shared.offsetMs(owner) / 1000;
+        // Same burst on every peer, different even for simultaneous drums
+        // or a fresh shot in the same spot after a reset.
+        const blast = {
+          id,
+          origin: new Vector3(...origin),
+          vent: new Vector3(...vent).normalize(),
+          seed: (Math.round(time * 1000) ^ Math.imul(id, 0x9e3779b1)) & 0xffff,
+        };
+        if (props.detonate(blast, live && Math.abs(age) < 1)) {
+          this.moveGrip(id);
+          this.dirty = this.redraw = true;
+        }
+      }
     };
     const receiveFractures = (live: boolean) => {
       checkReset();
@@ -285,6 +365,7 @@ export class PropSession {
           (prop >= this.props.labStart && labEpoch !== this.epoch) ||
           (weapon !== "falcon9" &&
             weapon !== "cmp150" &&
+            weapon !== "blast" &&
             weapon !== "dragon") ||
           typeof owner !== "number" ||
           typeof time !== "number" ||
@@ -321,8 +402,9 @@ export class PropSession {
           local,
           new Vector3(...direction),
           panelDamage[weapon],
-          4 + WEAPONS[weapon].impulse,
+          weapon === "blast" ? 15 : 4 + WEAPONS[weapon].impulse,
           live && Math.abs(age) < 1,
+          weapon === "blast" ? "blast" : "shot",
         );
         const promoted = original !== root.body;
         if (root.broken || promoted) this.moveGrip(prop);
@@ -336,10 +418,11 @@ export class PropSession {
       }
     };
     // Rebuild the colliders before restoring separate panel poses.
+    receiveBlasts(false);
     receiveFractures(false);
     receive();
     this.stop.push(
-      shared.subscribe(checkReset, LAB_SCOPE),
+      shared.subscribe(() => receiveBlasts(true), LAB_SCOPE),
       shared.subscribe(() => receiveFractures(true), fractures),
       shared.subscribe(receive, checkpoints),
       shared.listen(IMPACT_SCOPE, onImpact),

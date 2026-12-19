@@ -7,7 +7,11 @@ export const PLATE_SCOPE = "summit-ceramic:v1";
 export const PLATE_SIZE = 0.68;
 export const REPAIR_SECONDS = 12;
 /** Metres from the centre, in the plane of the ceramic face. */
-export type Contact = { x: number; y: number };
+export type Contact = {
+  x: number;
+  y: number;
+  incoming?: [number, number, number];
+};
 export type Fracture = { owner: number; time: number; contact?: Contact };
 export type Plate = { id: number; face: Point };
 
@@ -108,6 +112,7 @@ export function strikePlates(
   point: Vector3Like,
   now: number,
   radius = 0,
+  incoming?: Contact["incoming"],
 ) {
   if (!world || !Number.isFinite(now)) return;
   for (const {
@@ -131,6 +136,7 @@ export function strikePlates(
         : {
             x: point.x - x,
             y: point.y - y,
+            ...(incoming && { incoming }),
           },
     );
   }

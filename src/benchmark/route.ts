@@ -1,7 +1,14 @@
 import { MathUtils, Vector3, type Camera } from "three";
 import { DAY_MS } from "@/level/Daylight";
 import { COURT, HOOPS } from "@/constants/basketball";
-import { BARREL_RAMP, DROP_SLOTS, LAB, PEGS, POOL } from "@/constants/lab";
+import {
+  BARREL_RAMP,
+  BLAST_BAY,
+  DROP_SLOTS,
+  LAB,
+  PEGS,
+  POOL,
+} from "@/constants/lab";
 import { LANES, RANGE, TARGETS } from "@/constants/range";
 import { timber, timberView } from "./timber";
 
@@ -26,6 +33,7 @@ const duration = {
   impact: 3.5,
   articulation: 3,
   pachinko: 12,
+  blast: 4,
 };
 export type Segment = keyof typeof duration;
 export const scenes = Object.keys(duration) as Segment[];
@@ -40,6 +48,7 @@ export const labels: Record<Segment, string> = {
   impact: "Pendulum",
   articulation: "Standing dummy",
   pachinko: "Pachinko",
+  blast: "Explosive barrels",
 };
 
 export function* route(count = defaultFrames) {
@@ -170,6 +179,12 @@ export function setShot(
       }
       focus.lerp(followPoint.set(-60, 11, LAB.z - 3), ease(4.85, 6.4));
       focus.lerp(followPoint.set(-60, 1, LAB.z), ease(6.4, 10.25));
+      break;
+    case "blast":
+      camera.position.set(BLAST_BAY.x + 7.5, eye, BLAST_BAY.z - 0.5);
+      focus
+        .set(...BLAST_BAY.single)
+        .lerp(followPoint.set(...BLAST_BAY.pair), ease(1.15, 1.65));
       break;
   }
   camera.lookAt(focus);

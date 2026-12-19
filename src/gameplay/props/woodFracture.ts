@@ -1,9 +1,10 @@
 import { Vector2, Vector3 } from "three";
 import { randomStream } from "@/level/geometry";
 import type { Sheet } from "./crate";
-import { grainOffset, planPlywood } from "./plywood";
+import { grainOffset, impactPlane, planPlywood } from "./plywood";
 
 export const maxPieces = 9;
+export type BreakCause = "shot" | "blast";
 
 function measure(points: Vector2[]) {
   const center = new Vector2();
@@ -44,7 +45,12 @@ function split(points: Vector2[], p: Vector2, slope: Vector2) {
   if (halves.every((h) => h.area > 0.006)) return halves;
 }
 
-function tear(outline: Vector2[], strike: Vector2, random: () => number) {
+function tear(
+  outline: Vector2[],
+  strike: Vector2,
+  random: () => number,
+  limit: number,
+) {
   let cells = [measure(outline)];
   const hit = strike.clamp(outline[0], outline[2]);
   // Long boards split lengthwise into slivers. Allow a wider spread on
@@ -59,7 +65,7 @@ function tear(outline: Vector2[], strike: Vector2, random: () => number) {
   cells = cells.flatMap((cell) => split(cell.points, hit, cross) ?? [cell]);
 
   // Follow the grain out from the impact. Leave the other sheets attached.
-  while (cells.length < maxPieces) {
+  while (cells.length < limit) {
     cells.sort((a, b) => b.area - a.area);
     const { points, center } = cells[0];
     const pivot = center
@@ -75,10 +81,16 @@ function tear(outline: Vector2[], strike: Vector2, random: () => number) {
 
 // Resolve a hit in body space so a moving board fractures on the same
 // face and along the same grain on all clients.
-export function fractureSheet(face: Sheet, hit: Vector3, memberId = 0) {
-  const surface = face.solid
-    ? { ...face, shift: grainOffset(memberId, new Vector2()).add(face.shift) }
-    : face;
+export function fractureSheet(
+  face: Sheet,
+  hit: Vector3,
+  memberId = 0,
+  cause: BreakCause = "shot",
+) {
+  const surface = {
+    ...face,
+    shift: grainOffset(memberId, new Vector2()).add(face.shift),
+  };
   const seed =
     Math.imul(memberId, 0x9e3779b1) ^
     Math.round(hit.x * 1000) ^
@@ -89,7 +101,11 @@ export function fractureSheet(face: Sheet, hit: Vector3, memberId = 0) {
   const random = randomStream(seed);
   const fray = randomStream(seed ^ 0x5eed);
   const local = hit.clone().applyQuaternion(face.rotation.clone().invert());
-  const pieces = tear(face.outline, new Vector2(local.x, local.y), random).map(
+  // Distributed pressure tears off broad sections. Keep the main splits
+  // and omit the fine cuts around a bullet puncture for simultaneous breaks.
+  const blast = cause === "blast";
+  const strike = new Vector2(local.x, local.y);
+  const pieces = tear(face.outline, strike, random, blast ? 4 : maxPieces).map(
     ({ points, center, area }) => {
       const half = new Vector3(0, 0, face.depth / 2);
       for (const point of points) {
@@ -136,9 +152,12 @@ export function fractureSheet(face: Sheet, hit: Vector3, memberId = 0) {
         volume: area * face.depth,
         hull,
         inset,
-        plan: planPlywood(surface, points, center),
+        plan: planPlywood(surface, points, center, blast ? 6 : undefined),
       };
     },
   );
-  return { pieces, normal: face.normal.clone(), random, fray };
+  const normal = blast
+    ? face.normal.clone()
+    : new Vector3(0, 0, 1).applyQuaternion(impactPlane(face, local).rotation);
+  return { pieces, normal, random, fray };
 }

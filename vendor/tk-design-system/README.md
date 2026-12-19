@@ -1,20 +1,17 @@
 # TK Design System
 
-The game uses a built copy of `tk-design-system` 0.1.0 from revision
-`508cb7b5f5d88968c582812c7bedbef89f62774c`. The package archive contains
-only `package.json` and `dist/`. This lets a clean checkout install the
-components, styles and types with `npm ci` while keeping the source tree
-out of the game repository.
+This app uses the private `tk-design-system` package from commit
+`508cb7b5f5d88968c582812c7bedbef89f62774c` (version 0.1.0). Its git checkout
+omits the built exports. The archive lets a clean checkout and CI use
+`npm ci` without a second repository or private registry.
 
-To update the archive, build the selected revision in a temporary copy of the
-design system using `npm ci` and `npm run build`. Pin direct runtime dependencies
-to their lockfile versions. Copy the manifest and built `dist/` directory into
-an empty staging folder. In that manifest, set `files` to `["dist"]`, remove
-exports that refer to `src/`, and remove the development scripts and dev
-dependencies. Run `npm pack --ignore-scripts` from that folder. Check the
-archive for source files and source maps before adding it here.
+To update, build a clean copy of the desired revision with `npm ci` and
+`npm run build` in the design system repository. In that temporary copy,
+pin the direct runtime dependencies to their lockfile versions and run
+`npm pack --ignore-scripts`. Place the archive here with the short commit
+hash before `.tgz`, install the new file with `npm install ./vendor/tk-design-system/<filename>`,
+and retire the previous archive. Update the revision above and run
+`npm run validate` and `npm run build`.
 
-Use the short revision in the filename and install it with
-`npm install ./vendor/tk-design-system/<filename>`. Update this document,
-retire the previous archive and verify a clean install with `npm run validate`
-and `npm run build`.
+The app imports TK core, the Bureau theme and its three variable font
+families. The remaining themes, emoji font and WebGL scenery are optional.

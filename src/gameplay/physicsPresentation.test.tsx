@@ -1,6 +1,18 @@
 // @vitest-environment happy-dom
-import { Object3D } from "three";
-import { useFrame } from "@react-three/fiber";
+import {
+  ConeGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  Vector3,
+} from "three";
+import { extend, useFrame } from "@react-three/fiber";
+import { useEffect } from "react";
+import { Basketballs } from "@/components/3d/Basketballs/Basketballs";
+import { Guns } from "@/games/firingRange/Guns";
+import { EQUIPMENT, GUNS } from "./equipment";
 import {
   useBeforePhysicsStep,
   RigidBody,
@@ -26,14 +38,21 @@ import type { OwnedSnapshot } from "./replication";
 import { BALL_RADIUS } from "@/constants/basketball";
 
 let input = new InputManager();
+extend({ ConeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
 const snapshots = new Map<number, OwnedSnapshot>();
+const bounce = vi.hoisted(() => vi.fn());
 vi.mock("@/input/useInput", () => ({ useInput: () => input }));
 vi.mock("@/audio/AudioManager", () => ({
-  audioManager: { updateListener: vi.fn(), setRoom: vi.fn() },
+  audioManager: {
+    updateListener: vi.fn(),
+    setRoom: vi.fn(),
+    playBounceSound: bounce,
+  },
 }));
 vi.mock("@/sync/GameSyncProvider", () => ({
   useGameSync: () => ({
     myId: 1,
+    broadcastSoundEvent: vi.fn(),
     sync: {
       updateMyPresence: vi.fn(),
       world: {
@@ -169,6 +188,101 @@ it("holds the view steady in the menu while remote equipment advances on every t
   expect(camera.fov).toBeGreaterThan(BASE_FOV);
   expect(camera.fov).toBeLessThan(78);
 });
+
+it.each([EQUIPMENT[0], GUNS[0]])(
+  "smooths the held and dropped $kind at 120 Hz with 60 Hz physics",
+  async ({ id, kind }) => {
+    let frame = 0;
+    let api!: ReturnType<typeof useEquipment>;
+    const old = input;
+    bounce.mockClear();
+    input = new InputManager([
+      {
+        id: "gamepad",
+        connect: () => () => {},
+        reset() {},
+        sample(out) {
+          out.buttons.interact = frame === 1 || frame === 81;
+          out.moveY = -1;
+          out.buttons.chargeThrow =
+            kind === "basketball" && frame >= 61 && frame < 81;
+          out.lookYaw = kind === "gun" && frame >= 54 && frame < 80 ? 0.008 : 0;
+        },
+      },
+    ]);
+    onTestFinished(() => {
+      input = old;
+    });
+    function Fixture() {
+      const equipment = useEquipment();
+      useEffect(() => {
+        api = equipment;
+      }, [equipment]);
+      useFrame((_, dt) => {
+        input.update(dt, (frame * 1000) / 120);
+        equipment.grabCandidateRef.current = id;
+      }, INPUT_PRIORITY);
+      return (
+        <>
+          <FirstPersonPlayer spawn={{ position: [0, 6, 0], yaw: 0 }} active />
+          {kind === "basketball" ? <Basketballs /> : <Guns />}
+          <EquipmentSync />
+        </>
+      );
+    }
+    const mount = await createPhysicsScene();
+    const { camera, advance, gl } = await mount(
+      <EquipmentProvider>
+        <FiringRangeProvider>
+          <Fixture />
+        </FiringRangeProvider>
+      </EquipmentProvider>,
+    );
+    Object.assign(gl, { getRenderTarget: () => ({ width: 800, height: 600 }) });
+    const mesh = api.visualRefs.current[id]!;
+    const body = api.bodyRefs.current[id]!;
+    const samples = [];
+    for (frame = 0; frame <= 86; frame++) {
+      advance(frame / 120 + 1e-7);
+      const pos = mesh.getWorldPosition(new Vector3());
+      samples.push({
+        bodyY: body.translation().y,
+        worldY: pos.y,
+        relativeY: camera.worldToLocal(pos).y,
+        rotation: mesh.parent!.quaternion.clone(),
+        held: api.heldEntityRef.current,
+        sounds: bounce.mock.calls.length,
+      });
+    }
+    // Dribble or walking bob, measured relative to the moving eye.
+    expect(samples[20].held).toBe(id);
+    expect(samples[21].bodyY).toBe(samples[20].bodyY);
+    const start = samples[20].relativeY;
+    const end = samples[22].relativeY;
+    expect(samples[21].relativeY).toBeGreaterThan(Math.min(start, end));
+    expect(samples[21].relativeY).toBeLessThan(Math.max(start, end));
+    if (kind === "basketball") {
+      // The preview crosses the floor at frame 55. Only the tick emits audio.
+      expect(samples[55].sounds).toBe(0);
+      expect(samples[56].sounds).toBe(1);
+      expect(samples[80].sounds).toBe(1);
+    }
+    // Ball gathering or steady pistol turn, halfway between two ticks.
+    const first = samples[66].rotation.angleTo(samples[67].rotation);
+    const second = samples[67].rotation.angleTo(samples[68].rotation);
+    expect(first).toBeGreaterThan(0.001);
+    expect(first / second).toBeCloseTo(1, 1);
+
+    // After dropping, Rapier interpolates the visual while the body stays put.
+    expect(samples[84].held).toBe(-1);
+    expect(samples[85].bodyY).toBe(samples[84].bodyY);
+    expect(samples[86].worldY).toBeLessThan(samples[84].worldY);
+    expect(samples[85].worldY).toBeCloseTo(
+      (samples[84].worldY + samples[86].worldY) / 2,
+      5,
+    );
+  },
+);
 
 it("records the 60 FPS walking and basketball release reference", async () => {
   const mount = await createPhysicsScene();

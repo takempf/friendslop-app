@@ -23,7 +23,8 @@ import { trimQuery } from "@/level/geometry";
 import { props, type PropWorld, type Model } from "./PropWorld";
 import { crateFaces, crateHalf, thickness, type PanelState } from "./crate";
 import { boltBatch, propGeometry } from "./models";
-import { drumMaterial } from "./drum";
+import { drumMaterials } from "./drum";
+import { BlastEffects } from "./BlastEffects";
 import { grainOffset } from "./plywood";
 import { holeBatch, holePose } from "@/games/firingRange/bulletHoles";
 
@@ -98,6 +99,11 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
   const group = new Group();
   propsWorld.wood.prewarm(group);
   const water = waterSurface(probe);
+  const drums = drumMaterials();
+  const blasts = new BlastEffects(
+    propsWorld.parts.filter((p) => p.model === "explosive").length,
+  );
+  group.add(blasts);
   const batches = new Map<
     Model,
     InstancedMesh<ReturnType<typeof propGeometry>, MeshStandardMaterial>
@@ -107,8 +113,8 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
     if (!mesh) {
       const metal = model === "pendulum";
       const material =
-        model === "drum"
-          ? drumMaterial()
+        model === "drum" || model === "explosive"
+          ? drums[model]
           : new MeshStandardMaterial({
               vertexColors: true,
               roughness: metal ? 0.36 : 0.77,
@@ -126,7 +132,7 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
         propsWorld.parts.filter((p) => p.model === model).length,
       );
       mesh.name = "props:" + model;
-      if (board) {
+      if (board || model === "crate") {
         // Shift the grain by stable prop ID, even when a neighbour leaves
         // the batch after taking damage.
         material.onBeforeCompile = (shader) => {
@@ -187,11 +193,10 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
       slots[propsWorld.sourceId(id)].material,
       1,
     );
-    if (model !== "crate")
-      mesh.geometry.setAttribute(
-        "grainOffset",
-        new InstancedBufferAttribute(new Float32Array(2), 2),
-      );
+    mesh.geometry.setAttribute(
+      "grainOffset",
+      new InstancedBufferAttribute(new Float32Array(2), 2),
+    );
     mesh.name = "props:" + model + ":" + id;
     damaged.set(id, { mesh, revision, panels });
     group.add(mesh);
@@ -311,13 +316,15 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
       const index = mesh.count++;
       if (!p.data.panels) indices[i] = index;
       mesh.setMatrixAt(index, pose.matrix);
-      if (p.board) {
+      if (p.data.panels) {
         const grain = mesh.geometry.getAttribute("grainOffset");
-        grainOffset(i, offset);
+        grainOffset(state.sourceId(i), offset);
         if (grain.getX(index) !== offset.x) {
           grain.setXY(index, offset.x, offset.y);
           grain.needsUpdate = true;
         }
+      }
+      if (p.board) {
         stain.setScalar(0.79 + ((i * 17) % 11) * 0.034);
         for (const pin of p.board.pins) {
           if (pin.front !== p.board) continue;
@@ -385,16 +392,19 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
   return {
     group,
     draw,
+    blasts,
     splash: water.splash,
     update(dt: number) {
+      blasts.update(dt, propsWorld);
       water.mesh.material.uniforms.clockTime.value += dt;
     },
     dispose() {
       for (const id of damaged.keys()) clearDamage(id);
-      const drum = batches.get("drum")?.material;
-      drum?.map?.dispose();
-      drum?.roughnessMap?.dispose();
+      drums.drum.map?.dispose();
+      drums.explosive.map?.dispose();
+      drums.drum.roughnessMap?.dispose();
       for (const mesh of [
+        blasts,
         water.mesh,
         cable,
         shadows,

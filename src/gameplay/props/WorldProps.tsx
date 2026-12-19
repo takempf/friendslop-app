@@ -43,6 +43,10 @@ export function WorldProps({
     props.onSplash = view.splash;
     props.onSplinter = (hit) =>
       audioManager.playWoodBreak([hit.x, hit.y, hit.z]);
+    props.onExplosion = (blast) => {
+      view.blasts.ignite(blast);
+      audioManager.playWeaponSound(blast.origin.toArray(), "explosion");
+    };
     const state = new PropSession(
       props,
       sync?.world ?? null,

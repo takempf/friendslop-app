@@ -125,6 +125,7 @@ it("links to the display benchmark and updates Graphics only after a complete ru
       articulation: true,
       dummies: 5,
       barrels: 9,
+      detonations: 3,
     });
     history.replaceState(null, "", link.href);
     vi.spyOn(performance, "now").mockImplementation(() => time);
@@ -147,6 +148,7 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     );
     expect(page.textContent?.match(/135 moving fragments/g)).toHaveLength(2);
     expect(page.textContent).toContain("5 dummies, 9 barrels");
+    expect(page.textContent).toContain("3 barrel detonations");
     // Count 2 ms per submission, intervening 1 ms tasks, and a GPU drain per scene.
     const elapsed = frames * 3 - 1 + 12 * scenes.length;
     const fps = ((frames * 1000) / elapsed).toFixed(1);
@@ -158,7 +160,7 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     expect(comparison.querySelectorAll(".behind")).toHaveLength(scenes.length);
     expect(comparison.querySelectorAll(".ahead")).toHaveLength(scenes.length);
     expect(page.textContent).toContain(
-      "10 of 10 scenes averaged at least 120 FPS uncapped",
+      `${scenes.length} of ${scenes.length} scenes averaged at least 120 FPS uncapped`,
     );
     expect(page.textContent).toContain(
       "2.00 ms or less for 95% of uncapped frames",
@@ -191,6 +193,7 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     expect(close).toHaveBeenCalledTimes(2);
     const table = page.querySelector('[aria-label="Uncapped rendering"]');
     expect(table?.textContent).toContain("Pachinko");
+    expect(table?.textContent).toContain("Explosive barrels");
     expect(table?.textContent).toContain("Target practice");
     expect(table?.textContent).toContain(fps);
     expect(table?.textContent).toContain(`${(elapsed / 1000).toFixed(3)} s`);

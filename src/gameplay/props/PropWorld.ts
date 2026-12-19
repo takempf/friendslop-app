@@ -9,6 +9,8 @@ import {
   sheetHealth,
 } from "./crate";
 import { WoodDebris } from "./WoodDebris";
+import type { Blast } from "./blast";
+import type { BreakCause } from "./woodFracture";
 import { cutPins, isLumber, lumber, wallSheets, type Member } from "./walls";
 import { type Buoyancy, float } from "./buoyancy";
 import {
@@ -23,12 +25,17 @@ import type { ImpactSurface } from "@/level/impactSurface";
 type Spec = Buoyancy & {
   shape?: "cylinder" | "sphere" | "capsule";
 };
+const drum = {
+  size: [0.61, 0.91, 0.61],
+  mass: 12,
+  lift: 1.72,
+  shape: "cylinder",
+} satisfies Spec;
 export const props = {
   ...lumber,
   crate: { size: [0.76, 0.76, 0.76], mass: 8, lift: 2.55 },
-  drum: { size: [0.61, 0.91, 0.61], mass: 12, lift: 1.72, shape: "cylinder" },
-  timber: { size: [0.24, 0.82, 0.24], mass: 2.5, lift: 2 },
-  shelf: { size: [1.24, 0.15, 3.72], mass: 18, lift: 1.68 },
+  drum,
+  explosive: { ...drum, mass: 14, lift: 1.45 },
   brick: { size: [0.43, 0.425, 0.83], mass: 6, lift: 0.34 },
   pendulum: { size: [1.28, 1.28, 1.28], mass: 130, lift: 0.2, shape: "sphere" },
   head: { size: [0.31, 0.31, 0.31], mass: 3, lift: 1.4, shape: "sphere" },
@@ -46,7 +53,7 @@ export const props = {
 } satisfies Record<string, Spec>;
 export type Model = keyof typeof props;
 
-type Anchor = "pendulum" | RagdollAnchor | "left" | "right";
+type Anchor = "pendulum" | RagdollAnchor;
 type PropData = {
   physicsProp: number;
   surface?: ImpactSurface;
@@ -153,6 +160,7 @@ export class PropWorld {
   >();
   readonly markLimit = 128;
   onSplinter?: (hit: Vector3) => void;
+  onExplosion?: (blast: Blast) => void;
   readonly rapier: typeof Rapier;
   readonly world: Rapier.World;
   private readonly ray: Rapier.Ray;
@@ -231,21 +239,16 @@ export class PropWorld {
     const spec: Spec = props[model];
     const [w, h, d] = spec.size;
     const data: PropData = { physicsProp: this.parts.length };
-    if (
-      model === "crate" ||
-      model === "shelf" ||
-      model === "timber" ||
-      isLumber(model)
-    )
-      data.surface = "plywood";
-    else if (model === "drum" || model === "pendulum") data.surface = "steel";
+    if (model === "crate" || isLumber(model)) data.surface = "plywood";
+    else if (spec.shape === "cylinder" || model === "pendulum")
+      data.surface = "steel";
     else if (model === "brick") data.surface = "concrete";
     const body = this.makeBody(
       data,
       x,
       y,
       z,
-      !!anchor || model === "post" || model === "decking",
+      !!anchor || model === "post" || model === "decking" || model === "timber",
     );
     const shape = this.rapier.ColliderDesc;
     let board: Member | undefined;
@@ -278,11 +281,11 @@ export class PropWorld {
     }
     const position = new Vector3(x, y, z);
     const rotation = new Quaternion();
-    if (model === "drum") {
+    if (spec.shape === "cylinder") {
       // Stagger the welds and stencils without changing the round collider.
       rotation.setFromAxisAngle(
         new Vector3(0, 1, 0),
-        Math.sin(data.physicsProp * 2.4) * 0.85,
+        Math.sin(data.physicsProp * 2.4) * (model === "drum" ? 0.85 : 0.18),
       );
       body.setRotation(rotation, true);
     }
@@ -392,6 +395,7 @@ export class PropWorld {
     damage: number,
     strength: number,
     live = true,
+    cause: BreakCause = "shot",
   ) {
     const source = this.sourceId(id);
     const root = this.parts[source];
@@ -406,25 +410,32 @@ export class PropWorld {
     const p = root.sheets?.find((s) => s.singleFace === face) ?? root;
     panel.hits.push({ id: shotId, point: localHit, damage });
     panel.damage += damage;
+    const breaks = panel.damage >= sheetHealth;
     const cut =
       p.board &&
-      cutPins(
-        this.world,
-        p.board,
-        localHit,
-        panel.damage >= sheetHealth,
-        live ? strength : 0,
-      );
-    if (panel.damage < sheetHealth) {
-      if (live && !cut)
+      cutPins(this.world, p.board, localHit, breaks, live ? strength : 0);
+    let fragmentStrength = strength;
+    if (live && cause === "shot" && !cut) {
+      // Strike before separation so the shell and fragments inherit the
+      // same motion. Reserve part of a breaking shot for the torn pieces.
+      // Limit the kick to 2.2 m/s as the shell gets down to one thin sheet.
+      let transfer = breaks ? 0 : strength * 0.2;
+      if (p.model === "crate")
+        transfer = Math.min(
+          strength * (breaks ? 0.55 : 1),
+          p.body.mass() * 2.2,
+        );
+      if (transfer > 0) {
         this.strike(
           p.data.physicsProp,
           localHit.clone().applyQuaternion(p.rotation).add(p.position),
           localDirection.clone().applyQuaternion(p.rotation),
-          strength * 0.2,
+          transfer,
         );
-      return true;
+        fragmentStrength -= transfer;
+      }
     }
+    if (!breaks) return true;
 
     const collider = this.world.getCollider(panel.handle);
     const hit = live
@@ -435,7 +446,8 @@ export class PropWorld {
           collider.mass(),
           localHit,
           localDirection,
-          strength,
+          fragmentStrength,
+          cause,
         )
       : undefined;
     const com = p.body.worldCom();
@@ -474,30 +486,19 @@ export class PropWorld {
       p.broken = true;
       p.body.setEnabled(false);
     }
-    if (hit) this.onSplinter?.(hit);
+    // A blast destroys many sheets at full health in one tick and already
+    // has a positional sound. Don't stack a separate emitter per sheet.
+    if (hit && cause === "shot") this.onSplinter?.(hit);
     return true;
   }
   strike(id: number, contact: Vector3, direction: Vector3, strength: number) {
     const p = this.part(id);
     if (!p || p.broken || contact.distanceToSquared(p.position) > 6) return;
-    const pinned = p.body.isFixed();
     if (p.anchor) this.release(p.anchor);
     // Apply at the hit point, including the moment around the centre of mass.
-    impulse
-      .copy(direction)
-      .normalize()
-      .multiplyScalar(
-        pinned && p.model === "timber" ? Math.max(21, strength) : strength,
-      );
+    impulse.copy(direction).normalize().multiplyScalar(strength);
     p.body.applyImpulseAtPoint(impulse, contact, true);
     if (p.anchor) this.rigs.get(p.anchor)?.impact(p, impulse, contact);
-    if (pinned && p.model === "timber") {
-      // Start the split at the joint, pushing the other half out of column.
-      const other = this.parts.find(
-        (item) => item !== p && item.anchor === p.anchor,
-      );
-      other?.body.applyImpulse(impulse.multiplyScalar(-0.34), true);
-    }
   }
   blast(origin: Vector3) {
     for (const p of this.bodies()) {
@@ -510,9 +511,23 @@ export class PropWorld {
       const d = ray.length();
       if (d > 4) continue;
       ray.y += 0.6;
+      // Pressure is strongest on the nearest skin. Bias the centre of
+      // pressure towards it so offset loads impart torque as well as lift.
+      let contact = center;
+      if (p.data.panels) {
+        let best = Infinity;
+        for (let i = 0; i < p.body.numColliders(); i++) {
+          const nearest = p.body.collider(i).projectPoint(origin, true);
+          if (!nearest) continue;
+          const distance = origin.distanceToSquared(nearest.point);
+          if (distance >= best) continue;
+          best = distance;
+          contact = sheetCenter.lerpVectors(center, nearest.point, 0.4);
+        }
+      }
       this.strike(
         p.data.physicsProp,
-        center,
+        contact,
         ray,
         Math.min(
           170,
@@ -521,6 +536,17 @@ export class PropWorld {
           (1 - d / 4),
       );
     }
+  }
+  detonate(blast: Blast, live: boolean) {
+    const p = this.parts[blast.id];
+    if (p?.model !== "explosive" || p.broken) return false;
+    p.broken = true;
+    p.body.setEnabled(false);
+    if (live) {
+      this.blast(blast.origin);
+      this.onExplosion?.(blast);
+    }
+    return true;
   }
   pick(origin: Vector3, direction: Vector3) {
     this.ray.origin = origin;

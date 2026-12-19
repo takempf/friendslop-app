@@ -41,6 +41,8 @@ export function rangeCast(
       const data = propData(body);
       contact.surface = data?.surface ?? fixedSurfaces.get(hit.collider);
       contact.prop = data?.physicsProp;
+      if (data || (body && !body.isFixed()))
+        contact.worldNormal = [hit.normal.x, hit.normal.y, hit.normal.z];
       if (data?.panels) {
         contact.face = data.panels.findIndex(
           (panel) => panel.handle === hit.collider.handle,

@@ -1,4 +1,7 @@
 .startScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
   display: grid;
   place-items: center;
   height: 100%;
@@ -27,6 +30,33 @@
 .join {
   min-width: min(16rem, 78vw);
   min-height: 3rem;
+}
+.loading {
+  --tk-accent: var(--tk-accent-2);
+  width: min(20rem, 72vw);
+  min-height: 5.5rem;
+  justify-content: center;
+  gap: var(--tk-space-4);
+}
+.loading :global(.tk-range-header) {
+  justify-content: center;
+}
+.loading :global(.tk-range-label) {
+  color: var(--tk-fg);
+  font-family: var(--tk-font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.loading :global(.tk-meter-track) {
+  height: 0.25rem;
+  background: var(--tk-border);
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading :global(.tk-meter-indicator) {
+    animation: none;
+    margin-inline: auto;
+  }
 }
 .startHint {
   margin: 0;

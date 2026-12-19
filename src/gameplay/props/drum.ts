@@ -169,11 +169,37 @@ function stencil(u: number, v: number) {
   }
 }
 
+// Four wraparound warnings stay readable when the drum rolls. The diamond
+// and text share the enamel UVs so they mip down without a separate decal.
+function warning(x: number, y: number) {
+  const u = ((x + 128) % 256) - 128;
+  const v = y - 272;
+  const paper = 0xfff5df,
+    ink = 0x191b1e;
+  if (Math.abs(u) < 75 && y >= 183 && y <= 214) {
+    if (Math.abs(u) >= 72 || y < 186 || y > 211) return paper;
+    return stencil(u * 1.9, (y - 198) * 2.45) ? paper : ink;
+  }
+  const diamond = Math.abs(u) + Math.abs(v);
+  if (diamond > 55) return;
+  if (diamond > 51) return paper;
+  if (diamond > 43) return 0xd92716;
+  // Soot-black flame with a paper knockout and an ignition line.
+  if (v < -20 && v >= -24 && Math.abs(u) < 19) return ink;
+  if (v < -18 || v > 31) return paper;
+  const bowl = u * u + (v + 1) * (v + 1) < 18 * 18;
+  const tongue = Math.abs(u + 5 - 7 * Math.sin(v * 0.14)) < (31 - v) * 0.43;
+  const tip = v > 1 && v < 18 && Math.abs(u - 13) < (18 - v) * 0.39;
+  const inner = Math.abs(u - 3 * Math.sin(v * 0.21)) < (6 - v) * 0.39;
+  return (bowl || tongue || tip) && !inner ? ink : paper;
+}
+
 // Colour plus packed relief, roughness and exposed metal. Generate once
 // for the entire batch, including the lettering and chipped enamel.
 function paint() {
   const random = randomStream(13591);
   const color = new Uint8Array(size * size * 4);
+  const orange = new Uint8ClampedArray(color.length);
   const finish = new Uint8Array(color.length);
   const noise = Float32Array.from({ length: 256 * 256 }, random);
   function grain(x: number, y: number) {
@@ -258,6 +284,30 @@ function paint() {
       color[i + 1] = green;
       color[i + 2] = blue;
       color[i + 3] = 255;
+      // Reuse the pressed steel, bare fittings and chipped edges. Put the
+      // safety bands just outside the hoops, on the flat part of the skin.
+      const label = side ? warning(x, y) : undefined;
+      const bandY = Math.abs(y - 256);
+      const stripe = bandY >= 124 && bandY < 149;
+      const black =
+        side &&
+        (Math.abs(bandY - 95) < 9 ||
+          (stripe && (x + bandY) % 64 < 32) ||
+          (bandY >= 155 && bandY < 159));
+      if (label !== undefined) {
+        orange[i] = (label >> 16) + shade * 0.32;
+        orange[i + 1] = ((label >> 8) & 255) + shade * 0.32;
+        orange[i + 2] = (label & 255) + shade * 0.32;
+      } else if (metal > 150 || pitting > 0.79) {
+        orange[i] = red;
+        orange[i + 1] = green;
+        orange[i + 2] = blue;
+      } else {
+        orange[i] = black ? 39 + shade * 0.45 : 255 + shade;
+        orange[i + 1] = black ? 41 + shade * 0.45 : 99 + shade;
+        orange[i + 2] = black ? 44 + shade * 0.45 : 21 + shade * 0.6;
+      }
+      orange[i + 3] = 255;
       finish[i] = relief;
       finish[i + 1] = roughness;
       finish[i + 2] = metal;
@@ -275,22 +325,25 @@ function paint() {
       if (y < 0 || y >= 512 || random() < 0.18) continue;
       const at = (y * size + (Math.floor(start + j) % size)) * 4;
       const amount = (0.25 + 0.53 * random()) * (1 - j / length);
-      for (let k = 0; k < 3; k++)
+      for (let k = 0; k < 3; k++) {
         color[at + k] += (89 - color[at + k]) * amount;
+        orange[at + k] += (89 - orange[at + k]) * amount;
+      }
       finish[at] *= 1 - amount;
       finish[at + 2] = 154;
     }
   }
-  return { color, finish };
+  return { color, finish, orange: new Uint8Array(orange.buffer) };
 }
 
 let pixels: ReturnType<typeof paint> | undefined;
-export function drumMaterial() {
-  const { color, finish } = (pixels ??= paint());
+export function drumMaterials() {
+  const { color, finish, orange } = (pixels ??= paint());
   const map = new DataTexture(color, size, size);
-  map.colorSpace = SRGBColorSpace;
+  const hazard = new DataTexture(orange, size, size);
+  map.colorSpace = hazard.colorSpace = SRGBColorSpace;
   const surface = new DataTexture(finish, size, size);
-  for (const texture of [map, surface]) {
+  for (const texture of [map, surface, hazard]) {
     texture.wrapS = RepeatWrapping;
     texture.generateMipmaps = true;
     texture.minFilter = LinearMipmapLinearFilter;
@@ -298,7 +351,7 @@ export function drumMaterial() {
     texture.anisotropy = 4;
     texture.needsUpdate = true;
   }
-  return new MeshStandardMaterial({
+  const drum = new MeshStandardMaterial({
     vertexColors: true,
     map,
     roughnessMap: surface,
@@ -307,4 +360,7 @@ export function drumMaterial() {
     bumpMap: surface,
     bumpScale: 0.00065,
   });
+  const explosive = drum.clone();
+  explosive.map = hazard;
+  return { drum, explosive };
 }

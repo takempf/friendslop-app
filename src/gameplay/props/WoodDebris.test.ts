@@ -1,5 +1,5 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { Group, InstancedMesh, Vector3 } from "three";
+import { Group, InstancedMesh, Matrix4, Vector3 } from "three";
 import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { PHYSICS_STEP } from "../frameOrder";
 import { crateFaces } from "./crate";
@@ -18,7 +18,7 @@ function fixture() {
     debris.dispose();
     world.free();
   });
-  function split(id: number) {
+  function split(id: number, incoming = new Vector3(0, 0, -1)) {
     source.setTranslation(new Vector3(id * 10, 2, 0), false);
     debris.break(
       id,
@@ -26,7 +26,7 @@ function fixture() {
       crateFaces[0],
       id,
       new Vector3(0.14, 0.09, 0.38),
-      new Vector3(0, 0, -1),
+      incoming,
       6,
     );
     debris.draw(1, PHYSICS_STEP);
@@ -41,6 +41,23 @@ function fixture() {
   }
   return { world, debris, split, bodies };
 }
+
+it("sends fine splinters along the reflected shot when a sheet breaks", () => {
+  const { debris, split } = fixture();
+  split(1, new Vector3(1, 0, -1));
+  debris.step(PHYSICS_STEP);
+  debris.draw(1, PHYSICS_STEP);
+  const flakes = debris.group.children.at(-1) as InstancedMesh;
+  const pose = new Matrix4();
+  const hit = new Vector3(10.14, 2.09, 0.38);
+  const reflected = new Vector3(1, 0, 1).normalize();
+  expect(flakes.count).toBeGreaterThan(0);
+  for (let i = 0; i < flakes.count; i++) {
+    flakes.getMatrixAt(i, pose);
+    const travel = new Vector3().setFromMatrixPosition(pose).sub(hit);
+    expect(travel.normalize().dot(reflected)).toBeGreaterThan(0.96);
+  }
+});
 
 it("warms invisible draws and reuses a split without stale contacts or poses", () => {
   const { world, debris, split, bodies } = fixture();

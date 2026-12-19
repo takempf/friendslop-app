@@ -10,10 +10,68 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { COURT, GOAL_BAY_PITCH } from "@/constants/basketball";
+import { batchRoom } from "@/level/geometry";
 import { cacheDaylightShadows } from "@/level/shadowCache";
-import { configureDaylightShadow, daylightDistance } from "@/level/windowLight";
-import type { Point } from "@/level/layout";
+import {
+  applyWindowLight,
+  configureDaylightShadow,
+  daylightDistance,
+} from "@/level/windowLight";
+import { rooms, type Point } from "@/level/layout";
 import { offscreen } from "./native";
+
+test("the west gym wall stays evenly lit as the view moves", async () => {
+  const size = 96;
+  const { gl, canvas } = await offscreen(size, size);
+  const renderer = new WebGLRenderer({ canvas, context: gl });
+  renderer.setSize(size, size, false);
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(5, 1);
+  const batches = batchRoom(rooms.find((room) => room.zone === "court")!);
+  // Isolate daylight on the actual flat panel between the pier and the joint.
+  const wall = new Mesh(
+    batches.find((b) => b.finish === "concrete")!.geometry,
+    new MeshStandardMaterial(),
+  );
+  applyWindowLight(wall);
+  const sun = new DirectionalLight();
+  sun.position.set(1, 0.45, 1.5);
+  const sky = new HemisphereLight(0xffffff, 0xffffff, 0.35);
+  scene.add(wall, sun, sky);
+  const pixels = new Uint8Array(size * size * 4);
+  const west = COURT.x - COURT.halfLength;
+  const z = COURT.z + 0.75 * GOAL_BAY_PITCH;
+  try {
+    for (const offset of [-7.5, 0, 3.2]) {
+      camera.position.set(west + 13, 1.78, z + offset);
+      camera.lookAt(west, 1.145, z);
+      for (const day of [true, false]) {
+        sun.intensity = day ? 2 : 0;
+        sky.visible = !day;
+        renderer.render(scene, camera);
+        gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        const red = pixels.filter((_, i) => i % 4 === 0);
+        // A lab fragment loses direct sun and gains the lab's constant
+        // ambient fill at night. Neither should appear anywhere on this panel.
+        const darkest = Math.min(...red);
+        const brightest = Math.max(...red);
+        expect(darkest).toBeGreaterThan(day ? 130 : 70);
+        if (!day) expect(brightest).toBeLessThan(110);
+        expect(brightest - darkest).toBeLessThan(4);
+      }
+    }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  } finally {
+    for (const { geometry } of batches) geometry.dispose();
+    wall.material.dispose();
+    sun.dispose();
+    sky.dispose();
+    renderer.dispose();
+    gl.destroy();
+    vi.restoreAllMocks();
+  }
+});
 
 test("only unobstructed windows admit direct light, even without a shadow map", async () => {
   const { gl, canvas } = await offscreen(9, 9);
@@ -57,7 +115,7 @@ test("only unobstructed windows admit direct light, even without a shadow map", 
       expect(sample([6, 2, -20], [0.01, 1, 0])).toBe(0);
       expect(sample([6, 2, 0], [0, 0.3, 1])).toBeGreaterThan(100);
       expect(sample([6, 2, 0], [1, 0.05, 0])).toBe(0);
-      // Across the rear glazing the left wing is in the lab's shadow.
+      // The entrance wall is solid beside the lab and glazed at the east end.
       expect(sample([-7, 2, 0], [0, 0.1, -1])).toBe(0);
       expect(sample([22, 2, 0], [0, 0.1, -1])).toBeGreaterThan(100);
       expect(gl.getError()).toBe(gl.NO_ERROR);

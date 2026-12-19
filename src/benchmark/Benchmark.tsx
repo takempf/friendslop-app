@@ -264,9 +264,9 @@ export default function Benchmark() {
               <p className={styles.note}>
                 Both passes verified a miss and a basket,{" "}
                 {result.gameplay.targets} range targets, the load and pool
-                tests, the pendulum, a standing dummy and the pachinko drop (
+                tests, the pendulum, a standing dummy, the pachinko drop (
                 {result.gameplay.dummies} dummies, {result.gameplay.barrels}{" "}
-                barrels).
+                barrels) and {result.gameplay.detonations} barrel detonations.
               </p>
               <UncappedTable result={result} />
               <h2>Frame delivery</h2>

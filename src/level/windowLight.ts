@@ -72,8 +72,7 @@ function gate(key: keyof typeof gates) {
     ? aperture(z, width / 2, clearance, x)
     : aperture(x, width / 2, clearance, z);
 }
-// Looking out of the two short court windows, the other wings can
-// obscure the sky. Account for the step in the lab footprint too.
+// Other wings can obscure the sky through the short court window.
 const wings = rooms
   .filter((room) => room.zone !== "court")
   .flatMap((room) =>
@@ -100,12 +99,17 @@ const paneTests = glazing
   })
   .join("\n        || ");
 
+// Split the rooms in the gap between their walls. Reconstructing world
+// position from view space can round either way on the west goal face,
+// and the fluted recesses extend beyond that face even without rounding.
+const courtLabDivider = (COURT.x - COURT.halfLength + LAB.hall) / 2;
+
 // A shadow lookup outside its map defaults to fully lit. Test the path
 // independently so turning shadows off also keeps the building opaque.
 // Swizzle X and Z for the east window and the lab's west-facing passage.
 const daylight = /* glsl */ `
   bool onCourt(vec3 p) {
-    return p.z >= ${glslFloat(gates.court.center[2])} && p.x >= ${glslFloat(COURT.x - COURT.halfLength)};
+    return p.z >= ${glslFloat(gates.court.center[2])} && p.x >= ${glslFloat(courtLabDivider)};
   }
   bool insideLab(vec3 p) {
     return p.x < ${glslFloat(LAB.hall)} ||

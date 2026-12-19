@@ -1,15 +1,17 @@
-import { Component, useEffect, lazy, Suspense, useState } from "react";
-import { Button, Stack } from "tk-design-system";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  lazy,
+  Suspense,
+  useState,
+} from "react";
+import { Button, Progress, Stack } from "tk-design-system";
 import { audioManager } from "./audio/AudioManager";
 import css from "./App.module.css";
 
 // Keep the lobby screen independent of the 3D, physics and networking bundles.
-const GameSession = lazy(() =>
-  import("./components/Game/GameSession").catch((error: unknown) => {
-    console.error("Game session failed to load", error);
-    return { default: SessionLoadError };
-  }),
-);
+const GameSession = lazy(() => import("./components/Game/GameSession"));
 
 function SessionLoadError() {
   return (
@@ -36,14 +38,18 @@ class SessionBoundary extends Component<{ children: React.ReactNode }> {
   }
 }
 const Benchmark = lazy(() => import("./benchmark/Benchmark"));
-type JoinState = "idle" | "starting" | "ready" | "error";
+type JoinState = "idle" | "starting" | "loading" | "ready" | "error";
 
 function App() {
   useEffect(() => {
     performance.mark("friendslop-lobby");
   }, []);
   const [state, setState] = useState<JoinState>("idle");
-  const loading = state === "starting" || state === "ready";
+  const loading = state === "starting" || state === "loading";
+  const handleSceneReady = useCallback(() => {
+    performance.mark("friendslop-scene");
+    setState("ready");
+  }, []);
 
   if (new URLSearchParams(window.location.search).has("benchmark")) {
     return (
@@ -73,46 +79,61 @@ function App() {
     if (localStorage.getItem("friendslop_micMuted") === "true")
       audioManager.setMicMuted(true);
 
-    setState("ready");
+    setState("loading");
   };
 
   const lobby = (
-    <main className={css.startScreen} onClick={handleStart}>
+    <main
+      className={css.startScreen}
+      onClick={loading ? undefined : handleStart}
+    >
       <Stack align="center" gap={5} className={css.startContent}>
         <img
           src="./friend-slop-3d.avif"
           alt="Friend Slop 3D"
           className={css.logoImage}
         />
-        <Button
-          type="button"
-          size="lg"
-          variant="primary"
-          loading={loading}
-          className={css.join}
-          aria-describedby="join-hint"
-        >
-          Join lobby
-        </Button>
-        <p id="join-hint" role="status" className={css.startHint}>
-          {state === "error"
-            ? "Audio couldn't start. Check your audio settings and try again."
-            : loading
-              ? "Joining the lobby…"
-              : "Joining enables game audio. Voice chat is optional."}
-        </p>
+        {loading ? (
+          <Progress
+            className={css.loading}
+            value={null}
+            showValue={false}
+            label={<span role="status">Loading Summit…</span>}
+          />
+        ) : (
+          <>
+            <Button
+              type="button"
+              size="lg"
+              variant="primary"
+              className={css.join}
+              aria-describedby="join-hint"
+            >
+              Join lobby
+            </Button>
+            <p id="join-hint" role="status" className={css.startHint}>
+              {state === "error"
+                ? "Audio couldn't start. Check your audio settings and try again."
+                : "Joining enables game audio. Voice chat is optional."}
+            </p>
+          </>
+        )}
       </Stack>
     </main>
   );
 
-  return state === "ready" ? (
+  return (
     <SessionBoundary>
-      <Suspense fallback={lobby}>
-        <GameSession />
-      </Suspense>
+      {state !== "ready" && lobby}
+      {(state === "loading" || state === "ready") && (
+        <Suspense fallback={null}>
+          <GameSession
+            sceneReady={state === "ready"}
+            onSceneReady={handleSceneReady}
+          />
+        </Suspense>
+      )}
     </SessionBoundary>
-  ) : (
-    lobby
   );
 }
 export default App;

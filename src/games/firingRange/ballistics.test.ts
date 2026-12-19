@@ -2,6 +2,7 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { RANGE, TARGETS } from "@/constants/range";
+import { GRAVITY } from "@/constants/physics";
 import { SharedWorld } from "@/sync/SharedWorld";
 import { HeldAim } from "@/gameplay/HeldAim";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
@@ -51,6 +52,14 @@ it("sweeps through every tick, stops at thin cover and never credits the face be
   expect(impact.id).toBe(shots.mock.calls[0][0].id);
   expect(impact.to[2]).toBeCloseTo(z, 6);
   expect(impact.to[1]).toBeLessThan(muzzle.y);
+  const tangent = new Vector3(
+    0,
+    GRAVITY * (impact.time - 4),
+    -WEAPONS.dragon.speed,
+  ).normalize();
+  expect(new Vector3(...impact.incoming).distanceTo(tangent)).toBeLessThan(
+    1e-8,
+  );
   expect(impact.time).toBeCloseTo(4 + (muzzle.z - z) / WEAPONS.dragon.speed, 6);
   expect(range.mine?.hits).toBe(0);
 });

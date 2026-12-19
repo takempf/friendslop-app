@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { DROP_RESET, LAB, PEGS, POOL } from "@/constants/lab";
+import { BLAST_BAY, DROP_RESET, LAB, PEGS, POOL } from "@/constants/lab";
 import { PegShadows } from "./PegShadows";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { WorldSign } from "@/gameplay/WorldSign";
@@ -109,6 +109,17 @@ export function PhysicsLab({
           width={5.3}
           height={1.1}
           accent={accent}
+        />
+      </group>
+      <group
+        position={[BLAST_BAY.x, 3.45, LAB.z + LAB.halfWidth - 0.24]}
+        rotation-y={Math.PI}
+      >
+        <WorldSign
+          lines={["F   /   BLAST TEST", "SHOOT THE ORANGE DRUMS"]}
+          width={4.6}
+          height={1}
+          accent="#ff872f"
         />
       </group>
     </>

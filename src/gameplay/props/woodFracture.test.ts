@@ -62,6 +62,22 @@ it.each(crateFaces.map((face, i) => ({ ...face, i })))(
   },
 );
 
+it("preserves sheet volume with fewer, broader pieces under blast pressure", () => {
+  const face = crateFaces[0];
+  const hit = new Vector3(0.06, -0.04, crateHalf);
+  const blast = fractureSheet(face, hit, 0, "blast");
+  const shot = fractureSheet(face, hit);
+  expect(blast.pieces).toHaveLength(4);
+  expect(shot.pieces.length).toBeGreaterThan(blast.pieces.length);
+  expect(blast.pieces.reduce((n, p) => n + p.volume, 0)).toBeCloseTo(
+    face.area * thickness,
+    7,
+  );
+  expect(
+    blast.pieces.reduce((n, p) => n + p.plan.count, 0),
+  ).toBeLessThanOrEqual(3072);
+});
+
 it("recreates the same jagged cuts at a corner without degenerate physics bodies", () => {
   const cut = () => fractureSheet(crateFaces[1], new Vector3(0.38, 0.38, 0.38));
   const first = cut();

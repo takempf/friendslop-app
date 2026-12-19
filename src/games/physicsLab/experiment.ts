@@ -1,26 +1,30 @@
+import type { RigidBody } from "@dimforge/rapier3d-compat";
 import { Quaternion, Vector3 } from "three";
-import { BARREL_RAMP, DROP_SLOTS, LAB, PEGS, POOL } from "@/constants/lab";
+import {
+  BARREL_RAMP,
+  BLAST_BAY,
+  DROP_SLOTS,
+  LAB,
+  PEGS,
+  POOL,
+} from "@/constants/lab";
 import { props, type PropWorld } from "@/gameplay/props/PropWorld";
 import { buildRagdoll } from "@/gameplay/props/ragdoll";
-import { buildWall, wallSheets } from "@/gameplay/props/walls";
+import {
+  buildWall,
+  pinBoards,
+  shelfSpacing,
+  wallSheets,
+} from "@/gameplay/props/walls";
 
 // The experiment layout is the only part that gets rebuilt by Reset Lab.
 export function buildExperiment(state: PropWorld) {
   const { rapier, world, add } = state;
   const [px, py, pz] = LAB.pivot;
-  const shelfX = POOL.x + POOL.halfX + 0.44;
   const pivot = world.createRigidBody(
     rapier.RigidBodyDesc.fixed().setTranslation(...LAB.pivot),
   );
-  // Stable indices are shared in impact messages. Both halves of each
-  // upright give way together, leaving the load to topple under gravity.
-  for (const s of [-1, 1]) {
-    for (const y of [0.41, 1.23])
-      add("timber", shelfX, y, -16.75 + s * 1.47, s === 1 ? "left" : "right");
-  }
-  add("shelf", shelfX, 1.716, -16.75);
-  for (const z of [-18, -17.17, -16.34, -15.51])
-    add("drum", shelfX - 0.05, 2.25, z);
+  const addSideBoards = buildLoadTest(state);
   for (let row = 0; row < 3; row++)
     for (let i = 0; i < 3 - row; i++)
       add(
@@ -66,8 +70,79 @@ export function buildExperiment(state: PropWorld) {
   buildBarrelRamp(state);
   for (const { position, anchor } of additional)
     buildRagdoll(state, position, anchor);
+  buildBlastBay(state);
+  // Append the four new planks so all other experiments keep their network IDs.
+  addSideBoards();
 
   return () => world.removeRigidBody(pivot);
+}
+
+function orient(part: PropWorld["parts"][number], rotation: Quaternion) {
+  // Preserve individual drum spins and interpolate from the assembled pose.
+  part.rotation.premultiply(rotation);
+  part.before.copy(part.rotation);
+  part.body.setRotation(part.rotation, false);
+  return part;
+}
+
+function buildLoadTest(state: PropWorld) {
+  const { add, parts } = state;
+  const x = POOL.x + POOL.halfX + 0.44;
+  const z = -16.75;
+  const height = props.timber.size[1];
+  const [depth, width] = props.bearer.size;
+  const thickness = props.shelf.size[0];
+  const top = height + depth + thickness;
+  const flat = new Quaternion().setFromAxisAngle(
+    new Vector3(0, 0, 1),
+    Math.PI / 2,
+  );
+  const load: RigidBody[] = [];
+  // Each crossbeam is fastened to just one upright. Breaking either leg
+  // lets that end of the deck tip under the weight of the drums.
+  const beams = [-1, 1].map((side) => {
+    const at = z + side * shelfSpacing;
+    add("timber", x, height / 2, at);
+    const leg = parts.at(-1)!;
+    load.push(add("bearer", x, height + depth / 2, at));
+    const beam = orient(parts.at(-1)!, flat);
+    pinBoards(state, beam, leg, 0);
+    leg.board!.load = beam.board!.load = load;
+    return beam;
+  });
+  function plank(index: number) {
+    load.push(add("shelf", x + (index * width) / 5, top - thickness / 2, z));
+    const board = orient(parts.at(-1)!, flat);
+    board.board!.load = load;
+    beams.forEach((beam, i) => pinBoards(state, board, beam, i));
+  }
+  plank(0);
+  for (const dz of [-1.25, -0.42, 0.41, 1.24])
+    load.push(
+      add("drum", x - 0.05, top + props.drum.size[1] / 2 + 0.005, z + dz),
+    );
+  return () => [-2, -1, 1, 2].forEach(plank);
+}
+
+function buildBlastBay({ add }: PropWorld) {
+  const { single, pair, rear } = BLAST_BAY;
+  // Open towards the bridge. Expose the drums between stacks of plywood
+  // so the player can shoot either the charge or its surrounding cover.
+  const stack = (x: number, z: number, count = 1) => {
+    for (let i = 0; i < count; i++) add("crate", x, 0.382 + 0.765 * i, z);
+  };
+  add("explosive", ...single);
+  stack(single[0], single[2] - 0.96, 2);
+  stack(single[0] - 0.42, single[2] + 0.95);
+  stack(single[0] - 1.36, single[2] - 0.52);
+  add("drum", single[0] - 1.85, 0.456, single[2] + 0.68);
+
+  add("explosive", ...pair);
+  add("explosive", ...rear);
+  stack(pair[0] - 0.34, pair[2] - 1.1, 2);
+  stack(pair[0] - 1.17, pair[2] + 0.46);
+  stack(rear[0] - 0.95, rear[2], 2);
+  stack(rear[0] + 0.22, rear[2] + 0.94);
 }
 
 function buildBarrelRamp(state: PropWorld) {
@@ -92,18 +167,8 @@ function buildBarrelRamp(state: PropWorld) {
     rotation: Quaternion,
   ) {
     const center = new Vector3(0, y, z).applyQuaternion(slope);
-    const body = state.add(
-      model,
-      PEGS.wall + x,
-      height + center.y,
-      lip + center.z,
-    );
-    const part = state.parts.at(-1)!;
-    // Preserve the individual drum spins and interpolate from this pose.
-    part.rotation.premultiply(rotation);
-    part.before.copy(part.rotation);
-    body.setRotation(part.rotation, false);
-    return part;
+    state.add(model, PEGS.wall + x, height + center.y, lip + center.z);
+    return orient(state.parts.at(-1)!, rotation);
   }
 
   // Each section is independently socketed into the concrete. The stop

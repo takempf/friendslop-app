@@ -24,6 +24,15 @@ export const POOL = {
   bottom: -1.25,
   water: -0.26,
 };
+
+// Leave the middle aisle clear between the standing dummy and drop test.
+export const BLAST_BAY = {
+  x: -47,
+  z: -10,
+  single: [-46, 0.456, -13],
+  pair: [-46.4, 0.456, -7.85],
+  rear: [-47.55, 0.456, -5.75],
+} as const;
 // The upper four metres house the suspended dummies, ramp and brackets.
 // Keep two metres clear at both ends, including the steel mounting plates.
 const dropBayHeight = 4;

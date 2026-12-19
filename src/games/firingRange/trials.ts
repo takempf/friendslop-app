@@ -216,7 +216,9 @@ export function holesAfterHit(
   damage: number,
 ) {
   if (damage >= TARGET_HP) return;
-  return hit.bullet ? [...(previous ?? []), hit.contact] : previous;
+  if (!hit.bullet) return previous;
+  const { x, y } = hit.contact;
+  return [...(previous ?? []), { x, y }];
 }
 /** Intersect the actual rotating target plane, not a generous invisible hit sphere. */
 export function hitTarget(

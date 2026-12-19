@@ -17,17 +17,18 @@ export const timber = {
 };
 
 // Work down the pyramid in a zigzag. Shoot through the opening in each
-// front panel to reach the back, then aim lower inside each bottom crate.
+// front panel to reach the back. As the base crates skid away, aim a
+// little above their original floor so the shots still drop into them.
 const stack = [
   [0, 1.91, 4],
   [-0.39, 1.15, 4],
   [0.39, 1.15, 4],
-  [0.78, 0.39, 4],
-  [0.78, -0.08, 2],
+  [0.78, 0.33, 4],
+  [0.78, 0.15, 2],
   [0, 0.39, 4],
-  [0, -0.08, 2],
+  [0, 0.15, 2],
   [-0.78, 0.39, 4],
-  [-0.78, -0.08, 2],
+  [-0.78, 0.15, 2],
 ];
 const next = new Vector3();
 
@@ -39,17 +40,14 @@ export function timberView(time: number, eye: Vector3, focus: Vector3) {
   eye.x = -12 - 11 * ease(boxTime, 3.38, 4.83);
   eye.z = -26.5 - 3.5 * ease(boxTime, 3, 3.78);
   let at = 0;
-  let lead = 0.21;
   focus.set(-16, stack[0][1], -26.5);
   for (const [offset, y, rounds] of stack) {
     if (at)
       focus.lerp(
         next.set(-16, y, -26.5 + offset),
-        ease(boxTime, at - lead, at - lead + 0.1),
+        ease(boxTime, at - 0.19, at - 0.09),
       );
     at += rounds * rifle.interval;
-    // Wait a little longer on the small exposed floor of each crate.
-    lead = rounds === 2 ? 0.175 : 0.21;
   }
   // Pull the sight down as recoil builds. The live weapon still handles
   // each impulse, tracking lag and ballistic contact.

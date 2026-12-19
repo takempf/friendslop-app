@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, StrictMode, Suspense, useCallback, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { flushGlobalEffects, type RootState } from "@react-three/fiber";
 import type { WebGLRenderer } from "three";
 import { expect, it, vi } from "vitest";
 import { GameMenu } from "@/components/GameMenu/GameMenu";
@@ -25,12 +26,15 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
 
   // Exercise the actual Fiber renderer lifecycle without a GPU or a browser.
   const forceContextLoss = vi.fn();
+  const render = vi.fn();
+  const revealed = vi.fn();
+  let advance!: RootState["advance"];
   let skylineDepth = Infinity;
   const createRenderer = vi.fn(
     ({ canvas }: { canvas: unknown }) =>
       ({
         domElement: canvas,
-        render: vi.fn(),
+        render,
         setSize: vi.fn(),
         setPixelRatio: vi.fn(),
         xr: new EventTarget(),
@@ -63,13 +67,18 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
     const [open, setOpen] = useState(true);
     const [chat, setChat] = useState(false);
     const [diagnostics, setDiagnostics] = useState(false);
-    const onReady = useCallback(() => setReady(true), []);
+    const onReady = useCallback(() => {
+      revealed();
+      setReady(true);
+    }, []);
     return (
       <>
         <GameCanvas
           frameloop="never"
           gl={createRenderer}
-          onCreated={({ camera }) => {
+          onCreated={(state) => {
+            advance = state.advance;
+            const { camera } = state;
             // Check the actual Fiber projection. Its default far plane differs
             // from a standalone Three camera and clips the distant peaks.
             skylineDepth = camera.position
@@ -77,12 +86,12 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
               .set(0, 0, -2000)
               .applyMatrix4(camera.projectionMatrix).z;
           }}
-          onSceneReady={onReady}
+          onSceneReady={ready ? undefined : onReady}
         >
           <Scene playing={!open} />
           {diagnostics && <group />}
         </GameCanvas>
-        <GameMenu open={open} loading={!ready} onOpenChange={setOpen} />
+        <GameMenu open={ready && open} onOpenChange={setOpen} />
         {!open && (
           <>
             <span>Playing</span>
@@ -115,15 +124,23 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
     expect(createRenderer).toHaveBeenCalledTimes(1);
     expect(skylineDepth).toBeLessThan(1);
     expect(container.textContent).not.toContain("Lobby");
-    const play = Array.from(document.querySelectorAll("button")).find(
-      (button) => button.textContent === "Loading…",
-    );
-    expect(play?.disabled).toBe(true);
+    await act(async () => advance(0));
+    expect(revealed).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     await act(async () => {
       finishLoading();
       await pending;
     });
-    expect(play?.textContent).toBe("Play");
+    // Neither mounting the scene nor another canvas finishing is sufficient.
+    await act(async () => flushGlobalEffects("after", 1));
+    expect(revealed).not.toHaveBeenCalled();
+    render.mockClear();
+    await act(async () => advance(2));
+    expect(render).toHaveBeenCalledBefore(revealed);
+    const play = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent === "Play",
+    );
+    expect(play?.disabled).toBe(false);
     await act(async () => {
       play?.click();
     });
@@ -149,6 +166,8 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
       expect(container.querySelector("canvas")).toBe(canvas);
     }
     expect(createRenderer).toHaveBeenCalledOnce();
+    await act(async () => advance(3));
+    expect(revealed).toHaveBeenCalledOnce();
     // Fiber releases the WebGL context 500 ms after its unmount callback.
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(container.querySelector("canvas")).toBe(canvas);

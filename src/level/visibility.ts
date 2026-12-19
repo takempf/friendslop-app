@@ -49,8 +49,7 @@ export function exteriorVisible(camera: Camera) {
   if (inRange(camera.position) && !frustum.intersectsBox(rangeExit))
     return false;
   if (inLab(camera.position) && !frustum.intersectsBox(labExit)) return false;
-  // The long glazed sidelines extend beyond both sides of the gallery.
-  // From this side of the partition they're only visible through the gate.
+  // From inside the gallery the court windows are visible through the gate.
   const canSeeCourt =
     camera.position.z >= courtEntry.min.z || frustum.intersectsBox(courtEntry);
   return windows.some(

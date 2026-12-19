@@ -3,22 +3,23 @@ import {
   BufferGeometry,
   Color,
   Float32BufferAttribute,
+  Quaternion,
   Vector2,
-  type Vector3,
+  Vector3,
 } from "three";
 import { randomStream } from "@/level/geometry";
 import type { Sheet } from "./crate";
 
-const stain = new Color(0x784937);
-const inside = new Color(0x84513e);
-const fibres = new Color(0xf0c98f);
-const bevel = new Color(0x965f40);
-const edge = [0x754832, 0xc18a57, 0x875335, 0xc18a57, 0x754832].map(
+const stain = new Color(0xd4a26e);
+const inside = new Color(0xe0b788);
+const fibres = new Color(0xffdda2);
+const bevel = new Color(0xeac08c);
+const edge = [0xa57144, 0xe8bd82, 0xb18353, 0xe8bd82, 0xa57144].map(
   (hex) => new Color(hex),
 );
-const core = [new Color(0xce9e67)];
-const timber = new Color(0x71483a);
-const endGrain = [new Color(0x865539)];
+const core = [new Color(0xeac28a)];
+const timber = new Color(0xbf8c59);
+const endGrain = [new Color(0xa87848)];
 
 // Use the same part of the veneer map on intact timber and its splinters.
 export function grainOffset(id: number, target: Vector2) {
@@ -32,6 +33,7 @@ export function planPlywood(
   face: Sheet,
   polygon = face.outline,
   center = new Vector2(),
+  maxCuts = 40,
 ) {
   const corner = face.outline[2];
   const sides = polygon.map((a, i) => {
@@ -43,7 +45,7 @@ export function planPlywood(
     const alongGrain = Math.abs(b.y - a.y);
     const cuts = sawn
       ? 1
-      : Math.min(40, 3 + Math.floor(crossGrain * 96 + alongGrain * 7));
+      : Math.min(maxCuts, 3 + Math.floor(crossGrain * 96 + alongGrain * 7));
     const tear = crossGrain / (crossGrain + alongGrain);
     return {
       a,
@@ -157,6 +159,31 @@ export function plywood(face: Sheet) {
   return g;
 }
 
+// A level shot at the shelf usually hits the narrow edge. Keep the crack
+// in grain coordinates but put the puncture and reflected spray on that edge.
+export function impactPlane(face: Sheet, local: Vector3) {
+  const { x: w, y: h } = face.outline[2];
+  const half = face.depth / 2;
+  if (face.solid) {
+    const dx = w - Math.abs(local.x);
+    const dy = h - Math.abs(local.y);
+    const dz = half - Math.abs(local.z);
+    if (Math.min(dx, dy) < dz) {
+      const edge = dx < dy;
+      const turn = edge
+        ? new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2)
+        : new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
+      return {
+        rotation: face.rotation.clone().multiply(turn),
+        w: edge ? half : w,
+        h: edge ? h : half,
+        half: edge ? w : h,
+      };
+    }
+  }
+  return { rotation: face.rotation, w, h, half };
+}
+
 // Chipped veneer around a dark puncture, with the longest splits following
 // the grain. Clamp at the seam so damage never bleeds onto the next sheet.
 export function puncture(
@@ -166,8 +193,11 @@ export function puncture(
   layer: number,
 ) {
   const at = hit.clone().applyQuaternion(face.rotation.clone().invert());
+  const { rotation, w, h, half } = impactPlane(face, at);
+  if (rotation !== face.rotation)
+    at.copy(hit).applyQuaternion(rotation.clone().invert());
   const side = at.z >= face.offset ? 1 : -1;
-  const z = face.offset + side * (face.depth / 2 + 0.0005 + layer * 0.00025);
+  const z = face.offset + side * (half + 0.0005 + layer * 0.00025);
   const random = randomStream(
     Math.round(at.x * 1000) ^ Math.round(at.y * 500000),
   );
@@ -176,7 +206,6 @@ export function puncture(
     rgb: number[] = [],
     indices: number[] = [];
   const hole = new Color(0x26150e);
-  const { x: w, y: h } = face.outline[2];
   function vertex(x: number, y: number, color: Color) {
     xyz.push(
       Math.max(-w, Math.min(w, at.x + x)),
@@ -213,5 +242,5 @@ export function puncture(
   );
   g.setIndex(indices);
   g.computeVertexNormals();
-  return g.applyQuaternion(face.rotation);
+  return g.applyQuaternion(rotation);
 }

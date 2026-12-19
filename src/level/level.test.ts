@@ -47,6 +47,7 @@ beforeAll(async () => {
       center,
       size: [x, y, z],
       plate,
+      restitution,
     } of room.colliders)
       world.createCollider(
         (plate
@@ -57,7 +58,9 @@ beforeAll(async () => {
               w: Math.SQRT1_2,
             })
           : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2)
-        ).setTranslation(...center),
+        )
+          .setTranslation(...center)
+          .setRestitution(restitution),
       );
   }
   world.step();
@@ -379,10 +382,28 @@ it("gives the atrium and court one inch of glass with matching solid walls", () 
   }
 });
 
-it("keeps glass on the sidelines with slim clips every two metres", () => {
+it("continues the concrete entry wall across the side backed by the physics lab", () => {
+  const west = COURT.x - COURT.halfLength;
+  for (const x of [west + 0.5, (west + LAB.entrance) / 2, LAB.entrance - 0.5]) {
+    for (const y of [0.3, 6, courtHeight - 0.3]) {
+      const hit = ray([x, y, COURT.entryZ + 1], [x, y, COURT.entryZ - 1]);
+      expect(hit?.timeOfImpact).toBeCloseTo(1, 4);
+      expect(hit?.collider.restitution()).toBeCloseTo(0.5);
+    }
+  }
+  const alongLab = court.pieces.filter(
+    (piece) =>
+      ("bays" in piece || "clip" in piece) &&
+      piece.center[2] < COURT.z &&
+      piece.center[0] < LAB.entrance,
+  );
+  expect(alongLab).toHaveLength(0);
+});
+
+it("keeps glass on the exposed sidelines with slim clips every two metres", () => {
   const clips = court.pieces.filter((piece) => "clip" in piece);
   const glass = court.pieces.filter((piece) => "bays" in piece);
-  expect(glass).toHaveLength(3);
+  expect(glass).toHaveLength(2);
   for (const {
     center: [x, , z],
     size: [span, , thickness],

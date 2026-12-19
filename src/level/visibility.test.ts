@@ -20,6 +20,16 @@ it("skips the sky behind the gallery wall but keeps both actual sightlines", () 
   expect(exteriorVisible(camera)).toBe(false);
 });
 
+it("only sees sky through the exposed end of the gym entrance wall", () => {
+  const camera = new PerspectiveCamera(15, 1, 0.1, 2600);
+  for (const end of [-1, 1]) {
+    const x = COURT.x + end * (COURT.halfLength - 4);
+    camera.position.set(x, 1.83, COURT.z);
+    camera.lookAt(x, 5, COURT.entryZ);
+    expect(exteriorVisible(camera)).toBe(end === 1);
+  }
+});
+
 it("skips the outdoor passes downrange and restores them when turning to the exit", () => {
   const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 2600);
   camera.position.set(RANGE.x, 1.83, RANGE.firingLine);

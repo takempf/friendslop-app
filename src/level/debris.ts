@@ -129,7 +129,7 @@ class Debris {
         Math.imul(Math.round(origin.y * 1000), 131) ^
         Math.imul(Math.round(origin.z * 1000), 8191),
     );
-    this.particles.emit(origin, rotation, random, broken);
+    this.particles.emit(origin, rotation, random, broken, contact?.incoming);
     if (!broken) return;
 
     const cells = fracture(radius, hit, random).map((cell) => ({

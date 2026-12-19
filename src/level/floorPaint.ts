@@ -6,7 +6,7 @@ import {
   THREE_POINT_ARC_RADIUS,
   THREE_POINT_CORNER,
 } from "@/constants/basketball";
-import { PEGS, POOL } from "@/constants/lab";
+import { BLAST_BAY, PEGS, POOL } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import { gates } from "./fixtures";
 import { signal } from "./markings";
@@ -176,6 +176,10 @@ const lab = /* glsl */ `
                      abs(p.y) - ${((PEGS.columns / 2) * PEGS.pitch).toFixed(2)});
     float limit = max(drop.x,drop.y);
     float landing = max(stripe(limit, .05),stripe(limit+.21,.22)*dashes(point.x+point.y,.16,.32));
+    vec2 bay = abs(point - vec2(${BLAST_BAY.x.toFixed(2)},${BLAST_BAY.z.toFixed(2)})) - vec2(2.8,5.95);
+    float rim = max(bay.x,bay.y);
+    float hazard = max(stripe(rim,.05),stripe(rim+.21,.22)*dashes(point.x+point.y,.16,.32));
+    if(hazard>0.) return vec4(${rgb("#f77520")},hazard);
     return vec4(${rgb(signal.green)},max(warning,landing));
   }
 `;

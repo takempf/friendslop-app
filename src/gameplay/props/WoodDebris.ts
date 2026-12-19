@@ -14,7 +14,7 @@ import { DEBRIS_COLLISION_GROUPS, GRAVITY } from "@/constants/physics";
 import { type Buoyancy, float } from "./buoyancy";
 import { crateFaces, type Sheet } from "./crate";
 import { FractureMesh } from "./FractureMesh";
-import { fractureSheet, maxPieces } from "./woodFracture";
+import { fractureSheet, maxPieces, type BreakCause } from "./woodFracture";
 import { veneerTexture } from "./veneer";
 
 interface Fragment {
@@ -72,14 +72,17 @@ export class WoodDebris {
       .setSoftCcdPrediction(0.05);
   }
 
-  private batch(): Burst {
+  private batch(cause: BreakCause = "shot"): Burst {
     const spray = Array.from({ length: 18 }, () => new Vector3());
     const flakes = new InstancedMesh(this.fiber, this.sapwood, spray.length);
     flakes.frustumCulled = false;
     return {
       id: -1,
       age: 0,
-      boards: new FractureMesh(this.veneer),
+      boards: new FractureMesh(
+        this.veneer,
+        cause === "blast" ? 3072 : undefined,
+      ),
       parts: [],
       flakes,
       hit: new Vector3(),
@@ -134,11 +137,12 @@ export class WoodDebris {
     localHit: Vector3,
     localDirection: Vector3,
     strength: number,
+    cause: BreakCause = "shot",
   ) {
     const r = this.rapier;
     const origin = new Vector3().copy(source.translation());
     const orientation = new Quaternion().copy(source.rotation());
-    const burst = this.spare.pop() ?? this.batch();
+    const burst = this.spare.pop() ?? this.batch(cause);
     burst.id = id;
     burst.age = 0;
     const { boards, flakes, parts, hit, spray } = burst;
@@ -147,7 +151,7 @@ export class WoodDebris {
       .clone()
       .normalize()
       .applyQuaternion(orientation);
-    const fracture = fractureSheet(face, localHit, face.solid ? id : 0);
+    const fracture = fractureSheet(face, localHit, id, cause);
     boards.fill(fracture);
     boards.frustumCulled = true;
     boards.visible = false;
@@ -212,13 +216,20 @@ export class WoodDebris {
       part.before.copy(rotation);
       parts.push(part);
     }
-    // Fine fibres eject from the entry wound without solver contacts.
-    for (const v of spray)
-      v.set(random() - 0.5, random() - 0.5, random() - 0.5)
-        .multiplyScalar(3.8)
-        .addScaledVector(normal, 1.8 + random() * 3)
-        .multiplyScalar(energy)
-        .add(linear);
+    // Only the fine fibres follow the reflection. The broken boards
+    // still carry the impulse through the sheet.
+    const reflected = shot.reflect(normal);
+    for (const v of spray) {
+      v.set(random() - 0.5, random() - 0.5, random() - 0.5);
+      if (cause === "shot") {
+        v.multiplyScalar(0.24).add(reflected);
+        v.addScaledVector(normal, -Math.min(0, v.dot(normal)));
+        v.setLength(2.6 + random() * 4.2);
+      } else {
+        v.multiplyScalar(3.8).addScaledVector(normal, 1.8 + random() * 3);
+      }
+      v.multiplyScalar(energy).add(linear);
+    }
     flakes.count = spray.length;
     flakes.visible = false;
     this.group.add(boards, flakes);

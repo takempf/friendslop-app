@@ -1,6 +1,7 @@
 import type { ISharedWorld } from "@/sync/ISharedWorld";
 import { LAB_SCOPE, inLab } from "@/constants/lab";
 import { TARGETS } from "@/constants/range";
+import { GRAVITY } from "@/constants/physics";
 import {
   fractureAge,
   type Contact as PlateContact,
@@ -404,6 +405,7 @@ export class RangeSession {
     const contact: Contact = {};
     const blocked = cast(eye, reach.normalize(), length, contact);
     if (blocked !== undefined) {
+      contact.incoming = reach.toArray();
       this.effect(
         eye,
         reach.multiplyScalar(blocked).add(eye),
@@ -459,9 +461,16 @@ export class RangeSession {
             : null;
         const travel = hit?.distance ?? wall;
         if (travel === undefined) continue;
-        const at = time + age + travel * secondsPerMetre;
+        const flight = age + travel * secondsPerMetre;
+        const at = time + flight;
+        const tangent = velocity.clone();
+        tangent.y += GRAVITY * flight;
+        const incoming = tangent.normalize().toArray();
         const point = hit?.point ?? direction.multiplyScalar(travel).add(start);
-        if (hit) hit.bullet = true;
+        if (hit) {
+          hit.bullet = true;
+          hit.contact.incoming = incoming;
+        } else contact.incoming = incoming;
         const kind = hit
           ? this.credit(hit, at, bullet.scoring && this.canScore(at))
           : undefined;
@@ -539,10 +548,18 @@ export class RangeSession {
     now: number,
     explosion = false,
     id = `${this.myId}:${++this.effectSequence}:${now}`,
-    { prop, face, normal, localPoint, surface }: Contact = {},
+    {
+      prop,
+      face,
+      normal,
+      localPoint,
+      surface,
+      incoming,
+      worldNormal,
+    }: Contact = {},
     kind?: "melee" | "target" | "bullseye",
   ) {
-    strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0);
+    strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0, incoming);
     this.world?.emit(explosion ? SHOT_SCOPE : IMPACT_SCOPE, {
       id,
       owner: this.myId,
@@ -555,6 +572,12 @@ export class RangeSession {
       ...(surface && { surface }),
       ...(prop === undefined ? {} : { prop }),
       ...(face === undefined ? {} : { face }),
+      ...(!kind &&
+        !explosion &&
+        incoming && {
+          incoming,
+          ...(worldNormal && { worldNormal }),
+        }),
       ...(normal &&
         !kind &&
         !explosion && { normal, ...(localPoint && { localPoint }) }),

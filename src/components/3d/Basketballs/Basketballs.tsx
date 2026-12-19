@@ -15,7 +15,7 @@ import {
   BALL_COUNT,
   RACK_SLOT_POSITIONS,
 } from "@/constants/basketball";
-import { courtHeight, entranceHalfSpan } from "@/level/court";
+import { courtHeight, entryWindowStart } from "@/level/court";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import {
   sharedOutlineMat,
@@ -56,7 +56,7 @@ function detectSurface(pos: {
   if (
     Math.abs(Math.abs(pos.z - COURT.z) - COURT.halfWidth) < 0.35 &&
     pos.y < courtHeight &&
-    (pos.z > COURT.z || Math.abs(pos.x - COURT.x) > entranceHalfSpan)
+    (pos.z > COURT.z || pos.x > entryWindowStart)
   )
     return "window";
 

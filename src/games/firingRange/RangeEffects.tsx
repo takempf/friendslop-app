@@ -9,6 +9,7 @@ import { IMPACT_SCOPE, RELOAD_SCOPE, SHOT_SCOPE } from "./RangeSession";
 import { flightPosition, MAX_DISTANCE } from "./ballistics";
 import { WEAPONS } from "./weapons";
 import { useRangeSession } from "./FiringRangeProvider";
+import { ImpactParticles, impactSpray, sprayLifetime } from "./ImpactParticles";
 
 const capacity = 48;
 const trailSeconds = 0.022;
@@ -18,6 +19,7 @@ type Effect = {
   velocity: Vector3;
   stop: number;
   impact?: Vector3;
+  spray?: ReturnType<typeof impactSpray>;
   explosion: boolean;
 };
 function point(value: unknown): value is [number, number, number] {
@@ -42,6 +44,8 @@ export function RangeEffects() {
   const effects = useRef(new Map<string, Effect>());
   const trails = useRef<InstancedMesh>(null);
   const flashes = useRef<InstancedMesh>(null);
+  const particles = useMemo(() => new ImpactParticles(capacity), []);
+  useEffect(() => () => particles.dispose(), [particles]);
   const cameraPosition = useRef(new Vector3());
   useEffect(() => {
     const world = sync?.world;
@@ -122,7 +126,17 @@ export function RangeEffects() {
     });
     const stop = world.listen(
       IMPACT_SCOPE,
-      ({ id, time, to, kind, surface }) => {
+      ({
+        id,
+        time,
+        to,
+        kind,
+        surface,
+        incoming,
+        worldNormal,
+        normal,
+        localPoint,
+      }) => {
         if (
           typeof id !== "string" ||
           typeof time !== "number" ||
@@ -145,6 +159,9 @@ export function RangeEffects() {
           audioManager.playImpact(to, surface);
         item.stop = time;
         item.impact = new Vector3(...to);
+        const outward = worldNormal ?? (localPoint ? undefined : normal);
+        if (!kind && point(incoming) && point(outward))
+          item.spray = impactSpray(id, incoming, outward, surface);
       },
     );
     return () => {
@@ -161,6 +178,7 @@ export function RangeEffects() {
       sparks = flashes.current;
     if (!streaks || !sparks) return;
     streaks.count = sparks.count = 0;
+    particles.begin();
     // Sample the same clock as the muzzle flash and slide, including the
     // partial frame immediately after launch, before the barrel kicks up.
     const now = range.now();
@@ -168,12 +186,14 @@ export function RangeEffects() {
       audioManager.playCasing(point, speed, pitch),
     );
     for (const [id, fx] of effects.current) {
-      const duration = fx.explosion ? 0.45 : 0.105;
+      const duration = fx.spray ? sprayLifetime : fx.explosion ? 0.45 : 0.105;
       if (now >= fx.stop + duration) {
         effects.current.delete(id);
         continue;
       }
-      if (now >= fx.stop && fx.impact) {
+      if (now >= fx.stop && fx.impact && fx.spray) {
+        particles.emit(fx.impact, now - fx.stop, fx.spray);
+      } else if (now >= fx.stop && fx.impact) {
         transform.position.copy(fx.impact);
         transform.scale.setScalar(
           (fx.explosion ? 2 : 0.085) * (1 - (now - fx.stop) / duration),
@@ -210,11 +230,13 @@ export function RangeEffects() {
       transform.updateMatrix();
       streaks.setMatrixAt(streaks.count++, transform.matrix);
     }
+    particles.finish();
     if (streaks.count) streaks.instanceMatrix.needsUpdate = true;
     if (sparks.count) sparks.instanceMatrix.needsUpdate = true;
   });
   return (
     <>
+      <primitive object={particles} />
       <instancedMesh
         name="range:trails"
         ref={trails}

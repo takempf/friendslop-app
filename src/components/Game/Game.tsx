@@ -69,7 +69,12 @@ function InputTicker({
   return null;
 }
 
-export function Game(): JSX.Element {
+export interface GameProps {
+  sceneReady: boolean;
+  onSceneReady: () => void;
+}
+
+export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
   const gameContainerRef = useRef<HTMLCanvasElement>(null);
   const [held, setHeld] = useState<string>();
   const [lost, setLost] = useState(false);
@@ -79,11 +84,6 @@ export function Game(): JSX.Element {
   const bindCanvas = useCallback((node: HTMLCanvasElement | null) => {
     gameContainerRef.current = node;
     setCanvas(node);
-  }, []);
-  const [sceneReady, setSceneReady] = useState(false);
-  const handleSceneReady = useCallback(() => {
-    performance.mark("friendslop-scene");
-    setSceneReady(true);
   }, []);
   const { locked, setPointerLockOnElement } = usePointerLock();
   const [mode, setMode] = useState<UiMode>("menu");
@@ -279,10 +279,15 @@ export function Game(): JSX.Element {
   return (
     <div
       data-input={activeDevice}
+      inert={!sceneReady}
       className={`${css.gameContainer} ${shouldHideCursor ? css.hideCursor : ""}`}
       onClick={handleContainerClick}
     >
-      <GameCanvas ref={bindCanvas} dpr={dpr} onSceneReady={handleSceneReady}>
+      <GameCanvas
+        ref={bindCanvas}
+        dpr={dpr}
+        onSceneReady={sceneReady || lost ? undefined : onSceneReady}
+      >
         {gameConfig.diagnostics && <Diagnostics sceneHeight={sceneHeight} />}
         <GameScene
           active={mode === "playing"}
@@ -294,7 +299,7 @@ export function Game(): JSX.Element {
             onHeld={setHeld}
             onMenu={handleMenuAction}
             onButton={(button) => {
-              if (lost) return;
+              if (!sceneReady || lost) return;
               if (modeRef.current === "menu")
                 navigate(button, handleMenuAction);
               else if (modeRef.current === "chat") {
@@ -308,8 +313,8 @@ export function Game(): JSX.Element {
             }}
           />
         </GameScene>
-        {gameConfig.showFps && <Stats className={css.stats} />}
-        {gameConfig.showPerf && (
+        {sceneReady && gameConfig.showFps && <Stats className={css.stats} />}
+        {sceneReady && gameConfig.showPerf && (
           <Suspense fallback={null}>
             <Perf position="top-left" />
           </Suspense>
@@ -379,7 +384,7 @@ export function Game(): JSX.Element {
       <GameMenu
         lost={lost}
         loading={!sceneReady || lost}
-        open={mode === "menu"}
+        open={mode === "menu" && (sceneReady || lost)}
         onOpenChange={handleMenuOpenChange}
       />
     </div>

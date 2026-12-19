@@ -1,8 +1,27 @@
-import { expect, it } from "vitest";
-import { Vector2 } from "three";
+import { expect, it, onTestFinished } from "vitest";
+import { Quaternion, Vector2, Vector3 } from "three";
 import { TARGET_RADIUS } from "@/constants/range";
 import { fracture } from "./ceramic";
+import { CeramicParticles } from "./ceramicParticles";
 import { randomStream } from "./geometry";
+
+it("reflects powder in a narrow cone off a rotated ceramic plate", () => {
+  const particles = new CeramicParticles();
+  onTestFinished(() => particles.dispose());
+  const turn = new Quaternion().setFromAxisAngle(
+    new Vector3(0, 1, 0),
+    Math.PI / 4,
+  );
+  particles.emit(new Vector3(), turn, randomStream(7), false, [0, 0, -1]);
+  particles.step(0.04);
+  particles.draw();
+  const { attributes, drawRange } = particles.dust.geometry;
+  expect(drawRange.count).toBeGreaterThan(0);
+  for (let i = 0; i < drawRange.count; i++) {
+    const travel = new Vector3().fromBufferAttribute(attributes.position, i);
+    expect(travel.normalize().x).toBeGreaterThan(0.99);
+  }
+});
 
 it("meets at the strike and partitions the disc into small local chips and larger outer pieces", () => {
   const hit = new Vector2(0.39, -0.18);

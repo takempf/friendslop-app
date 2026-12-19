@@ -1,9 +1,27 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, useLayoutEffect, useRef } from "react";
 import { gameCamera } from "./camera";
-import { Canvas, type CanvasProps } from "@react-three/fiber";
+import {
+  addAfterEffect,
+  Canvas,
+  type CanvasProps,
+  useFrame,
+} from "@react-three/fiber";
 
 function SceneReady({ onReady }: { onReady: () => void }) {
-  useEffect(onReady, [onReady]);
+  // The after-effect is global. Only reveal the game after this canvas has
+  // run a frame with the resolved scene, including any post-processing.
+  const started = useRef(false);
+  useFrame(() => {
+    started.current = true;
+  });
+  useLayoutEffect(() => {
+    const unsubscribe = addAfterEffect(() => {
+      if (!started.current) return;
+      unsubscribe();
+      onReady();
+    });
+    return unsubscribe;
+  }, [onReady]);
   return null;
 }
 

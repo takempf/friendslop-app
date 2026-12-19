@@ -4,6 +4,10 @@
   height: 100%;
   background: var(--tk-surface);
 }
+/* Keep the canvas measurable while the first scene renders behind the lobby. */
+.gameContainer[inert] {
+  visibility: hidden;
+}
 .controls {
   position: absolute;
   left: max(var(--tk-space-3), env(safe-area-inset-left));

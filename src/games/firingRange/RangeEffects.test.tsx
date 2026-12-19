@@ -21,6 +21,7 @@ import { HeldAim } from "@/gameplay/HeldAim";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import { useGunBehavior } from "./useGunBehavior";
 import { RangeEffects } from "./RangeEffects";
+import { impactSpray, type ImpactParticles } from "./ImpactParticles";
 import { IMPACT_SCOPE, SHOT_SCOPE, type RangeSession } from "./RangeSession";
 import { flightPosition } from "./ballistics";
 import { boreY } from "./gunModels";
@@ -45,6 +46,23 @@ vi.mock("@/audio/AudioManager", () => ({
     playReload: vi.fn(),
   },
 }));
+
+it("reflects the spray at the angle of incidence, even from inside a sheet", () => {
+  const normal: [number, number, number] = [0, 0, 1];
+  const straight = impactSpray("a", [0, 0, -10], normal, "steel")!;
+  expect(straight.reflected.toArray()).toEqual(normal);
+  const right = impactSpray("b", [1, 0, -1], normal, "steel")!;
+  expect(right.reflected.x).toBeCloseTo(Math.SQRT1_2);
+  expect(right.reflected.z).toBeCloseTo(Math.SQRT1_2);
+  const left = impactSpray("c", [-4, 0, 3], normal, "steel")!;
+  expect(left.reflected.x).toBeCloseTo(-0.8);
+  expect(left.reflected.z).toBeCloseTo(-0.6);
+  expect(left.normal.z).toBe(-1);
+  const floor = impactSpray("d", [0, -1, -1], [0, 2, 0], "concrete")!;
+  expect(floor.reflected.y).toBeCloseTo(Math.SQRT1_2);
+  expect(floor.reflected.z).toBeCloseTo(-Math.SQRT1_2);
+  expect(impactSpray("e", [0, 0, 0], normal, "steel")).toBeUndefined();
+});
 
 it("aligns launch and moving tracers with the held barrel, including recoil on the next shot", async () => {
   let range!: RangeSession;
@@ -203,7 +221,16 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   );
   expect(audioManager.playImpact).not.toHaveBeenCalled();
   for (const surface of ["concrete", "plywood", "steel"]) {
-    const contact = { id: surface, time: now, to, surface };
+    const contact = {
+      id: surface,
+      time: now,
+      to,
+      surface,
+      incoming: [4, 0, -3],
+      ...(surface === "concrete"
+        ? { normal: [0, 0, 1] }
+        : { worldNormal: [0, 0, 1], normal: [1, 0, 0], localPoint: [0, 0, 0] }),
+    };
     sync.world.receive(IMPACT_SCOPE, contact);
     sync.world.receive(IMPACT_SCOPE, contact);
     expect(audioManager.playImpact).toHaveBeenLastCalledWith(to, surface);
@@ -211,6 +238,8 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   sync.world.receive(IMPACT_SCOPE, {
     id: "old",
     time: now - 1,
+    normal: [0, 0, 1],
+    incoming: [4, 0, -3],
     to,
     surface: "steel",
   });
@@ -221,6 +250,15 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     surface: "rifle",
   });
   expect(audioManager.playImpact).toHaveBeenCalledTimes(3);
+  advance(6 * PHYSICS_STEP + frame);
+  const particles = scene.getObjectByName("range:particles") as ImpactParticles;
+  const reflection = particles.geometry.attributes.reflectionMaterial;
+  expect(particles.geometry.instanceCount).toBe(3 * 24);
+  for (let i = 0; i < 3; i++) {
+    expect(reflection.getX(i)).toBeCloseTo(0.8);
+    expect(reflection.getZ(i)).toBeCloseTo(0.6);
+    expect(reflection.getW(i)).toBe(i);
+  }
   range.reloadAction("falcon9", camera.position);
   expect(audioManager.playReload).toHaveBeenCalledExactlyOnceWith(
     camera.position.toArray(),
@@ -231,4 +269,8 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     camera.position.toArray(),
     false,
   );
+  now += 0.5;
+  advance(6 * PHYSICS_STEP + 0.5);
+  expect(particles.geometry.instanceCount).toBe(0);
+  expect(particles.visible).toBe(false);
 });

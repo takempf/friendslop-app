@@ -10,11 +10,12 @@ import {
   Points,
   PointsMaterial,
   Vector3,
-  type Quaternion,
+  Quaternion,
 } from "three";
 import { GRAVITY } from "@/constants/physics";
 
 const capacity = 384;
+const forward = new Vector3(0, 0, 1);
 function powderMap() {
   const data = new Uint8Array(32 * 32 * 4);
   for (let i = 0; i < 1024; i++) {
@@ -38,7 +39,7 @@ export class CeramicParticles {
   readonly dust = new Points(
     new BufferGeometry(),
     new PointsMaterial({
-      size: 0.42,
+      size: 0.14,
       alphaMap: powderMap(),
       vertexColors: true,
       transparent: true,
@@ -68,24 +69,47 @@ export class CeramicParticles {
     rotation: Quaternion,
     random: () => number,
     broken: boolean,
+    incoming?: [number, number, number],
   ) {
+    const normal = forward.clone().applyQuaternion(rotation);
+    let cone: Quaternion | undefined;
+    if (
+      Array.isArray(incoming) &&
+      incoming.length === 3 &&
+      incoming.every(Number.isFinite)
+    ) {
+      const reflected = new Vector3(...incoming).normalize().reflect(normal);
+      if (reflected.dot(normal) < 0) normal.negate();
+      if (reflected.lengthSq())
+        cone = new Quaternion().setFromUnitVectors(forward, reflected);
+    }
     const count = broken ? 40 : 20;
     if (this.particles.length + count > capacity)
       this.particles.splice(0, this.particles.length + count - capacity);
     for (let i = 0; i < count; i++) {
       const dust = i % 3 === 0;
       const a = random() * 2 * Math.PI;
-      const speed = (0.35 + random()) * (dust ? 1.25 : 3.2);
-      const velocity = new Vector3(
-        Math.cos(a) * speed,
-        Math.sin(a) * speed,
-        0.4 + random() * 2.6,
-      ).applyQuaternion(rotation);
+      // Keep the same number of random samples as a non-ballistic strike.
+      // The fracture pattern uses the rest of this stream.
+      const radius = random(),
+        depth = random();
+      const velocity = new Vector3(Math.cos(a), Math.sin(a), 0);
+      if (cone) {
+        velocity.multiplyScalar(radius * (dust ? 0.08 : 0.17));
+        velocity.z = 1;
+        velocity.applyQuaternion(cone);
+        velocity.addScaledVector(normal, -Math.min(0, velocity.dot(normal)));
+        velocity.setLength((0.42 + depth) * (dust ? 2.7 : 5));
+      } else {
+        velocity.multiplyScalar((0.35 + radius) * (dust ? 1.25 : 3.2));
+        velocity.z = 0.4 + depth * 2.6;
+        velocity.applyQuaternion(rotation);
+      }
       this.particles.push({
         origin,
         velocity,
         age: 0,
-        life: (dust ? 0.42 : 0.18) + random() * 0.24,
+        life: dust ? 0.14 + random() * 0.12 : 0.18 + random() * 0.24,
         size: dust ? 0 : 0.006 + random() * 0.014,
       });
     }
@@ -111,7 +135,7 @@ export class CeramicParticles {
         p.addScaledVector(velocity, (1 - Math.exp(-5 * age)) / 5);
         p.y -= 0.38 * age * age;
         this.positions.setXYZ(dust, p.x, p.y, p.z);
-        this.colors.setXYZW(dust++, 1, 0.9, 0.78, 0.46 * fade * fade);
+        this.colors.setXYZW(dust++, 1, 0.9, 0.78, 0.32 * fade * fade);
       } else {
         p.addScaledVector(velocity, age);
         p.y += GRAVITY * age * age * 0.5;

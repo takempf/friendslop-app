@@ -2,7 +2,7 @@ import { metrics } from "@/gameplay/metrics";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { EQUIPMENT } from "@/gameplay/equipment";
 import type { EquipmentBehaviors } from "@/gameplay/EquipmentBehavior";
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useLayoutEffect, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { SmoothedPointerLockControls } from "@/components/3d/SmoothedPointerLockControls/SmoothedPointerLockControls";
 import {
@@ -84,10 +84,12 @@ export function PlayerController({
   });
   const eyeHeight = () => 0.83 + (CROUCH_CAM_HEIGHT - 0.83) * crouchRef.current;
 
-  useEffect(() => {
+  // Set the spawn view before the first frame, even while the menu is open.
+  useLayoutEffect(() => {
     camera.rotation.set(0, spawn.yaw, 0);
     camera.position.set(...spawn.position);
     camera.position.addScaledVector(THREE.Object3D.DEFAULT_UP, 0.83);
+    camera.updateMatrixWorld();
   }, [camera, spawn]);
 
   // Keep the subscription and clock alive across menu, chat and resume.
