@@ -1,15 +1,54 @@
 import {
+  Box3,
   DirectionalLight,
   Group,
   Mesh,
   MeshBasicMaterial,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
   PerspectiveCamera,
   Scene,
+  Vector3,
   WebGLRenderTarget,
   type WebGLRenderer,
 } from "three";
 import { expect, it, vi } from "vitest";
 import { cacheDaylightShadows } from "./shadowCache";
+import { DAY_MS, Daylight } from "./Daylight";
+import { rooms } from "./layout";
+import { glazing } from "./visibility";
+import { configureDaylightShadow, daylightDistance } from "./windowLight";
+
+it("fits every window and the full depth of both wings at sun and moon angles", () => {
+  const light = new DirectionalLight();
+  configureDaylightShadow(light);
+  light.target.updateMatrixWorld();
+  const sky = new Daylight();
+  const envelopes = rooms.map(({ floor, ceiling }) => {
+    const box = new Box3().setFromCenterAndSize(
+      new Vector3(...floor.center),
+      new Vector3(...floor.size),
+    );
+    box.max.y = ceiling + 0.4;
+    return box;
+  });
+  const uv = new Box3(),
+    depth = new Box3();
+  for (let hour = 0; hour < 24 * 12; hour++) {
+    sky.update((DAY_MS * hour) / 24);
+    light.position
+      .copy(light.target.position)
+      .addScaledVector(sky.lightDirection, daylightDistance);
+    light.updateMatrixWorld();
+    light.shadow.updateMatrices(light);
+    for (const pane of glazing)
+      uv.union(pane.clone().applyMatrix4(light.shadow.matrix));
+    for (const room of envelopes)
+      depth.union(room.clone().applyMatrix4(light.shadow.matrix));
+  }
+  expect(Math.min(uv.min.x, uv.min.y, depth.min.z)).toBeGreaterThan(0);
+  expect(Math.max(uv.max.x, uv.max.y, depth.max.z)).toBeLessThan(1);
+});
 
 function setup(scene = new Scene()) {
   const light = new DirectionalLight();
@@ -124,4 +163,22 @@ it("refreshes immediately for moving, hidden, reappearing or removed casters", (
   caster.removeFromParent();
   expect(frame()).toBe(true);
   expect(frame()).toBe(false);
+});
+
+it("adds daylight once to late and shared materials, leaving outdoor shading alone", () => {
+  const { frame, scene, cleanup } = setup();
+  frame();
+  const indoor = new MeshStandardMaterial();
+  const outdoor = new MeshLambertMaterial();
+  const original = outdoor.onBeforeCompile;
+  const first = new Mesh(undefined, [indoor]);
+  const second = new Mesh(undefined, indoor);
+  scene.add(first, second, new Mesh(undefined, outdoor));
+  frame();
+  const installed = indoor.onBeforeCompile;
+  frame();
+  expect(first.receiveShadow && second.receiveShadow).toBe(true);
+  expect(indoor.onBeforeCompile).toBe(installed);
+  expect(outdoor.onBeforeCompile).toBe(original);
+  cleanup();
 });

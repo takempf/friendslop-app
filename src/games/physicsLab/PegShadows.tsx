@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { InstancedMesh, Matrix4 } from "three";
 import { LAB, PEGS, pegCenters } from "@/constants/lab";
+import { panelBanks, panelPitch } from "@/level/fixtures";
 
 // The ceiling panels don't have shadow maps. Project the fixed arms down
 // the wall in a single draw, widening the penumbra away from the mounts.
@@ -9,16 +10,30 @@ export function PegShadows() {
   useLayoutEffect(() => {
     const mesh = shadows.current!;
     const matrix = new Matrix4();
+    const { centers, rows } = panelBanks.lab;
     pegCenters.forEach(({ y, z }, i) => {
-      const drop = Math.min(2.25, 0.65 + (LAB.ceiling - y) * 0.18);
-      const drift = 0.58 * drop;
-      // The top edge starts just above the mounting plate. Shear the
-      // bottom toward -Z, away from the bank of lights on the left.
+      // Weight the incident directions by distance and the two facing
+      // cosines. The common ceiling height cancels out of the average.
+      const dy = LAB.ceiling - y;
+      let total = 0,
+        offset = 0;
+      for (const [x, panelZ] of centers) {
+        const dx = x - PEGS.wall,
+          dz = z - panelZ;
+        const weight = dx / (dx * dx + dy * dy + dz * dz) ** 2;
+        total += weight;
+        offset += weight * dz;
+      }
+      // Fade the projection once the broad diffuser blurs it across
+      // the width of the decal. Keep the top anchored to the mount.
+      const width = 1.45;
+      const drop = Math.min(PEGS.rise, y, (dy * width) / (rows * panelPitch));
+      const drift = (drop * offset) / (dy * total);
       // prettier-ignore
       matrix.set(
         0, 0, 1, PEGS.wall + 0.002,
-        0, drop, 0, y - 0.39 * drop,
-        -1.45, drift, 0, z - 0.39 * drift,
+        0, drop, 0, y - 0.5 * drop,
+        -width, -drift, 0, z + 0.5 * drift,
         0, 0, 0, 1,
       );
       mesh.setMatrixAt(i, matrix);

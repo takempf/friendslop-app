@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type JSX } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, type JSX } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import {
   BackSide,
@@ -7,6 +7,7 @@ import {
   Object3D,
   TextureLoader,
 } from "three";
+import { configureDaylightShadow, daylightDistance } from "@/level/windowLight";
 import { cacheDaylightShadows } from "@/level/shadowCache";
 import { Landscape } from "@/level/Landscape";
 import moonUrl from "@/level/sky/moon.webp";
@@ -27,11 +28,7 @@ export function PartlyCloudySky({
     ...sky.uniforms,
     moonSurface: { value: moonSurface },
   }));
-  const [target] = useState(() => {
-    const center = new Object3D();
-    center.position.set(0, 0, -10);
-    return center;
-  });
+  const [target] = useState(() => new Object3D());
   const keyLight = useRef<DirectionalLight>(null);
   const fill = useRef<HemisphereLight>(null);
   useFrame(() => {
@@ -40,7 +37,7 @@ export function PartlyCloudySky({
       const light = keyLight.current;
       light.position
         .copy(target.position)
-        .addScaledVector(sky.lightDirection, 75);
+        .addScaledVector(sky.lightDirection, daylightDistance);
       light.color.copy(sky.lightColor);
       light.intensity = sky.intensity;
     }
@@ -52,9 +49,11 @@ export function PartlyCloudySky({
 
   const scene = useThree((s) => s.scene);
   const size = gameConfig.shadowSize;
-  useEffect(() => {
-    if (size && keyLight.current)
-      return cacheDaylightShadows(scene, keyLight.current);
+  useLayoutEffect(() => {
+    const light = keyLight.current;
+    if (!light) return;
+    configureDaylightShadow(light);
+    return cacheDaylightShadows(scene, light);
   }, [scene, size]);
 
   const [, tick] = useState(0);
@@ -75,14 +74,6 @@ export function PartlyCloudySky({
         castShadow={size > 0}
         shadow-mapSize-width={size || 1024}
         shadow-mapSize-height={size || 1024}
-        shadow-camera-near={28}
-        shadow-camera-far={126}
-        shadow-camera-left={-26}
-        shadow-camera-right={26}
-        shadow-camera-top={26}
-        shadow-camera-bottom={-26}
-        shadow-bias={-0.00018}
-        shadow-normalBias={0.035}
       />
 
       <Landscape>

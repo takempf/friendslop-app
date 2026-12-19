@@ -13,7 +13,8 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["bench/render.bench.tsx"],
+    include: ["bench/*.bench.{ts,tsx}"],
+    fileParallelism: false,
     environment: "happy-dom",
     silent: false,
     reporters: ["verbose"],

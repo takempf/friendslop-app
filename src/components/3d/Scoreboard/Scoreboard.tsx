@@ -183,7 +183,7 @@ export function Scoreboard() {
       {/* Backing frame behind the display */}
       <mesh position={[0, 0, -0.012]}>
         <boxGeometry args={[BOARD_W + 0.06, BOARD_H + 0.06, 0.02]} />
-        <meshLambertMaterial color="#112030" />
+        <meshStandardMaterial color="#112030" roughness={1} />
       </mesh>
       {/* Canvas display */}
       <mesh>

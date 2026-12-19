@@ -1,9 +1,11 @@
 import {
   Matrix4,
+  Mesh,
   type DirectionalLight,
   type Object3D,
   type Scene,
 } from "three";
+import { applyWindowLight } from "./windowLight";
 
 // Summit's directional shadow camera follows the sun or moon around a fixed
 // target. The player's view can move freely without changing that projection.
@@ -15,7 +17,10 @@ export function cacheDaylightShadows(scene: Scene, light: DirectionalLight) {
   const casters: { id: number; matrix: Matrix4 }[] = [];
   let count = 0;
   function check(object: Object3D) {
-    if (!object.castShadow || !("isMesh" in object)) return;
+    if (!(object instanceof Mesh)) return;
+    // Include late-mounted equipment and debris in the same lighting pass.
+    applyWindowLight(object);
+    if (!object.castShadow) return;
     const index = count++;
     const entry = (casters[index] ??= { id: -1, matrix: new Matrix4() });
     // Skinned and instanced geometry can move independently of the object.
