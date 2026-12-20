@@ -146,6 +146,12 @@ function section([, w, b, t, r]: Station) {
 
 export class WeaponMesh {
   private batch = new Assembly();
+  private readonly smoothEdges: boolean;
+
+  constructor({ smoothEdges = false } = {}) {
+    this.smoothEdges = smoothEdges;
+  }
+
   add(surface: Surface, geometry: BufferGeometry, wrappedU?: number[]) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
     const { position: p, normal: n } = g.attributes;
@@ -181,10 +187,13 @@ export class WeaponMesh {
               );
           uv.setXY(j, x / 256, (band + y / 96) / finishes.length);
         } else if (surface === "obsidian") {
+          // One oblique projection follows the guard from the front wall
+          // around to the floor without a texture seam at the bend.
+          const across = p.getX(j);
           uv.setXY(
             j,
-            0.5 + u / 225,
-            (band + (top ? 0.5 : 0.89) + v / 180) / finishes.length,
+            0.5 + (p.getZ(j) + across) / 256,
+            (band + 0.86 + (p.getY(j) + across) / 192) / finishes.length,
           );
         } else {
           uv.setXY(
@@ -255,14 +264,28 @@ export class WeaponMesh {
 
   // The path describes the flat face. The bevel grows around that path.
   private extrude(path: Shape, depth: number, edge: number) {
-    return new ExtrudeGeometry(path, {
+    const rounded = this.smoothEdges && edge >= 0.4;
+    const geometry = new ExtrudeGeometry(path, {
       depth: depth - 2 * edge,
       bevelEnabled: edge > 0,
       bevelSize: edge,
       bevelThickness: edge,
-      bevelSegments: edge < 0.9 ? 1 : 2,
-      curveSegments: edge < 0.9 ? 3 : 5,
+      bevelSegments: rounded ? 3 : edge < 0.9 ? 1 : 2,
+      curveSegments: rounded ? 12 : edge < 0.9 ? 3 : 5,
     }).translate(0, 0, edge - depth / 2);
+    if (!this.smoothEdges || !edge) return geometry;
+
+    // Smooth each part in millimetres, before merging coincident pieces.
+    // Keep the ends of the round-over tangent to the flat cap and wall.
+    const smooth = toCreasedNormals(geometry, 0.66);
+    const { position, normal } = smooth.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const z = position.getZ(i);
+      if (Math.abs(z) >= depth / 2 - 1e-5) normal.setXYZ(i, 0, 0, Math.sign(z));
+      else if (Math.abs(z) <= depth / 2 - edge + 1e-5) normal.setZ(i, 0);
+    }
+    smooth.normalizeNormals();
+    return smooth;
   }
   side(surface: Surface, path: Shape, width: number, edge = 1, x = 0) {
     this.add(

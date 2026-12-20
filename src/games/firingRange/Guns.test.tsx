@@ -128,6 +128,39 @@ it("keeps the curved crown intact left of the port and widens the grip below the
   expect(model.halfSize[0]).toBeGreaterThan(0.019);
 });
 
+it("keeps the pistol trigger guard open with a continuous inner wall", () => {
+  const body = new Mesh(gunModel("falcon9").body);
+  const ray = new Raycaster();
+  // Look into the guard ahead of the trigger with normal back-face culling.
+  ray.set(new Vector3(-0.05, -0.033, -0.015), new Vector3(1, 0, 0));
+  expect(ray.intersectObject(body)).toHaveLength(0);
+  for (const x of [-0.008, 0, 0.008]) {
+    const inside = new Vector3(x, -0.033, -0.015);
+    ray.set(inside, new Vector3(0, 0, -1));
+    expect(ray.intersectObject(body)[0]?.face?.normal.z).toBeGreaterThan(0.9);
+    ray.set(inside, new Vector3(0, -1, 0));
+    expect(ray.intersectObject(body)[0]?.face?.normal.y).toBeGreaterThan(0.9);
+  }
+
+  // Sweep around the bend. Neither shading nor the grip texture should
+  // jump when the ray crosses a triangle or passes the 45 degree mark.
+  const sample = (degrees: number) => {
+    const angle = (degrees * Math.PI) / 180;
+    ray.set(
+      new Vector3(0, -0.033, -0.015),
+      new Vector3(0, -Math.sin(angle), -Math.cos(angle)),
+    );
+    return ray.intersectObject(body)[0];
+  };
+  let previous = sample(0);
+  for (let i = 1; i <= 90; i++) {
+    const current = sample(i);
+    expect(current.normal!.angleTo(previous.normal!)).toBeLessThan(0.04);
+    expect(current.uv!.distanceTo(previous.uv!)).toBeLessThan(0.002);
+    previous = current;
+  }
+});
+
 it("seats each model on the rack and cycles only the firing pistol's slide and hammer", async () => {
   let equipment!: ReturnType<typeof useEquipment>;
   function Fixture() {

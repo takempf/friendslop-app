@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CanvasTexture, SRGBColorSpace } from "three";
+import { gameFont } from "@/utils/gameFont";
 
 /** Canvas lettering stays local/offline and deliberately crisp at low resolution. */
 export function WorldSign({
@@ -32,17 +33,23 @@ export function WorldSign({
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = accent;
     ctx.fillRect(0, 0, 0.018 * w, h);
-    const row = (h * 0.84) / Math.max(1, lines.length);
+    const row = (h * 0.8) / Math.max(1, lines.length);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     lines.forEach((line, i) => {
       ctx.fillStyle = i === 0 ? accent : "#faf5e6";
-      const fontSize = Math.min(
-        row * (i === 0 ? 0.86 : 0.72),
-        (w * 1.52) / Math.max(1, line.length),
+      const weight = i === 0 ? 800 : 600;
+      // Give all three rack labels the same type size as "Machine Pistol".
+      const size = Math.min(
+        row * (i === 0 ? 0.7 : 0.58),
+        (w * 1.34) / Math.max(14, line.length),
       );
-      ctx.font = `${i === 0 ? 900 : 600} ${fontSize}px Arial, sans-serif`;
-      ctx.fillText(line, w * 0.51, h * 0.08 + row * (i + 0.52), w * 0.92);
+      ctx.font = gameFont(size, weight);
+      // Fit long labels at their natural proportions, including player names.
+      const measured = ctx.measureText(line).width;
+      if (measured > w * 0.8)
+        ctx.font = gameFont((size * w * 0.8) / measured, weight);
+      ctx.fillText(line, w * 0.51, h * 0.1 + row * (i + 0.5));
     });
     t.needsUpdate = true;
   }, [lines, accent]);

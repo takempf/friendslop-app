@@ -26,7 +26,7 @@ export function hammerAngle(travel: number) {
 }
 
 export function gunModel(weapon: WeaponId) {
-  const kit = new WeaponMesh();
+  const kit = new WeaponMesh({ smoothEdges: weapon === "falcon9" });
   const build = { falcon9: falcon, dragon, cmp150: cmp };
   build[weapon](kit);
   const body = kit.finish();

@@ -25,17 +25,32 @@ vi.mock("./benchmark/Benchmark", () => ({
   default: () => <div>Offline benchmark</div>,
 }));
 
-it("starts the benchmark without joining the lobby or initializing audio", async () => {
+it("loads Geist before the benchmark draws signs without joining the lobby or starting audio", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
   const previous = window.location.href;
+  let ready!: () => void;
+  const loaded = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  const load = vi.fn(() => loaded);
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { load },
+  });
   try {
     history.replaceState(null, "", "?benchmark");
     await act(async () => root.render(<App />));
+    expect(load).toHaveBeenCalledWith(
+      expect.stringContaining('"Geist Variable"'),
+    );
+    expect(container.textContent).toBe("Loading benchmark…");
+    await act(async () => ready());
     expect(container.textContent).toBe("Offline benchmark");
     expect(audioManager.init).not.toHaveBeenCalled();
   } finally {
+    Reflect.deleteProperty(document, "fonts");
     history.replaceState(null, "", previous);
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

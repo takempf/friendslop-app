@@ -168,7 +168,7 @@ export function FiringRange({
       updateText(
         readout.current,
         here && range.recoverUntil > now
-          ? `RECOVER DRAGON FROM RACK · ${Math.ceil(range.recoverUntil - now)}s`
+          ? `Recover ${WEAPONS.dragon.name} from rack · ${Math.ceil(range.recoverUntil - now)}s`
           : "",
       );
     const trial = range.winner;

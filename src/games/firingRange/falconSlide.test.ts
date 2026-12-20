@@ -1,6 +1,7 @@
 import { Mesh, Raycaster, Vector3, type BufferGeometry } from "three";
 import { expect, it } from "vitest";
 import { barrel, falconProfile, profile, slide } from "./falconSlide";
+import { gunModel } from "./gunModels";
 import { WeaponMesh } from "./weaponMesh";
 
 // The draw batch duplicates vertices for hard edges and different finishes.
@@ -37,6 +38,12 @@ function checkSkin(g: BufferGeometry) {
   expect(unmatched.slice(0, 6)).toEqual([]);
   expect(minNormal).toBeGreaterThan(0);
 }
+
+it("keeps the pistol body and hammer closed with outward-facing normals", () => {
+  const model = gunModel("falcon9");
+  checkSkin(model.body);
+  checkSkin(model.hammer!);
+});
 
 it.each([
   profile,

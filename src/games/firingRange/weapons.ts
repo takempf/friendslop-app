@@ -20,7 +20,7 @@ export interface WeaponDefinition extends Handling {
 }
 export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   falcon9: {
-    name: "FALCON 9",
+    name: "Pistol",
     magazine: 8,
     reserve: 80,
     interval: 0.12,
@@ -35,7 +35,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     hold: [0.115, -0.151, -0.292],
   },
   dragon: {
-    name: "DRAGON",
+    name: "Rifle",
     magazine: 30,
     reserve: 240,
     interval: 0.1,
@@ -50,7 +50,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     hold: [0.18, -0.224, -0.485],
   },
   cmp150: {
-    name: "CMP150",
+    name: "Machine Pistol",
     magazine: 32,
     reserve: 256,
     interval: 0.075,
@@ -139,7 +139,7 @@ export function advanceWeapon(
   }
   if (now + 1e-8 < state.nextShot) return 0;
   // Rapier delivers catch-up ticks individually. Carry fractional intervals
-  // (the CMP150 needs 4.5 ticks), but never replay skipped time in one tick.
+  // (the machine pistol needs 4.5 ticks), but never replay skipped time in one tick.
   if (now - state.nextShot >= weapon.interval) state.nextShot = now;
   state.nextShot += weapon.interval;
   state.ammo--;

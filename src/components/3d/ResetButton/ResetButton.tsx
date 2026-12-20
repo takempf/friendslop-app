@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -13,6 +13,7 @@ import {
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { aimState } from "@/targeting/aimState";
+import { gameFont } from "@/utils/gameFont";
 import { sharedOutlineMat, sharedStrokeMat } from "@/utils/outlineMaterial";
 import { led } from "../ledDisplay";
 
@@ -35,7 +36,7 @@ function createLabelTexture() {
   ctx.lineTo(21, 53);
   ctx.lineTo(60, 53);
   ctx.fill();
-  ctx.font = "bold 112px monospace";
+  ctx.font = gameFont(88, 800);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText("RESET", 319, 69);
@@ -44,7 +45,6 @@ function createLabelTexture() {
   return tex;
 }
 
-const label = createLabelTexture();
 const idle = new THREE.Color("#243344");
 const available = new THREE.Color(led.cyan);
 const selected = new THREE.Color(led.gold);
@@ -83,6 +83,8 @@ export function ResetButton({
   const outline = useRef<THREE.Group>(null);
   const dots = useRef<THREE.MeshBasicMaterial>(null);
   const feedback = useRef(0);
+  const [label] = useState(createLabelTexture);
+  useEffect(() => () => label.dispose(), [label]);
 
   useEffect(
     () =>

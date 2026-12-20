@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { gameFont } from "@/utils/gameFont";
 import { drawDiamond, led } from "../ledDisplay";
 import { createMarquee, ROW_HEIGHT } from "./marquee";
 
@@ -128,7 +129,7 @@ function renderAtlas(canvas: HTMLCanvasElement, segments: Segment[]) {
   if (!ctx) return 1;
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, ATLAS_W, ATLAS_H);
-  ctx.font = "bold 28px monospace";
+  ctx.font = gameFont(25, 800);
   ctx.textBaseline = "middle";
   let x = 0;
   for (const segment of segments) {

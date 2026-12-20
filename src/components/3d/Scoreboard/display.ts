@@ -1,6 +1,7 @@
 import { CanvasTexture, PlaneGeometry, SRGBColorSpace } from "three";
 import { GOAL_BAY } from "@/constants/basketball";
 import { getPlayerColor, getPlayerEmoji } from "@/utils/colors";
+import { gameFont } from "@/utils/gameFont";
 import { led, ledMaterial } from "../ledDisplay";
 
 const bezel = 0.075;
@@ -56,7 +57,7 @@ function drawScoreboard(
     align: CanvasTextAlign,
     limit: number,
   ) => {
-    ctx.font = `bold ${size}px monospace`;
+    ctx.font = gameFont(size);
     ctx.textAlign = align;
     ctx.fillStyle = color;
     ctx.fillText(label, x, y + size * 0.04, limit);
@@ -69,12 +70,12 @@ function drawScoreboard(
   const solo = players.length === 1;
   const scoreWidth = 42;
   const rowHeight = (rows - 2 * pad) / players.length;
-  const nameSize = solo ? 20 : Math.min(17, rowHeight * 0.7);
+  const nameSize = solo ? 18 : Math.min(15, rowHeight * 0.64);
   const icon = nameSize * 1.13;
   const nameLimit = columns - 2 * pad - icon - 4 - (solo ? 0 : scoreWidth + 5);
   players.forEach((player, index) => {
     const y = solo ? rows * 0.2 : pad + (index + 0.5) * rowHeight;
-    ctx.font = `bold ${nameSize}px monospace`;
+    ctx.font = gameFont(nameSize);
     // Allow modest compression, then abbreviate before the letters merge.
     const chars = Array.from(player.name);
     let name = player.name;
@@ -104,12 +105,12 @@ function drawScoreboard(
 
     const score = String(player.points).padStart(2, "0");
     if (solo) {
-      text(score, led.gold, 94, mid, rows * 0.62, "center", columns - 2 * pad);
+      text(score, led.gold, 82, mid, rows * 0.62, "center", columns - 2 * pad);
     } else {
       text(
         score,
         led.gold,
-        Math.min(31, rowHeight * 0.88),
+        Math.min(28, rowHeight * 0.8),
         columns - pad,
         y,
         "right",

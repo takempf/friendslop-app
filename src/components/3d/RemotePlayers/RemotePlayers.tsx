@@ -7,6 +7,7 @@ import type { RapierRigidBody } from "@react-three/rapier";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { audioManager } from "@/audio/AudioManager";
 import { getPlayerColor } from "@/utils/colors";
+import { gameFont } from "@/utils/gameFont";
 import { createAvatar, updateAvatar, type Avatar, type Probes } from "./avatar";
 import { REMOTE_PLAYER_COLLISION_GROUPS } from "@/constants/physics";
 import { impactTags } from "@/level/impactSurface";
@@ -48,7 +49,7 @@ function createNameTexture(
   ctx.fill();
 
   ctx.fillStyle = colorHex;
-  ctx.font = "bold 30px sans-serif";
+  ctx.font = gameFont(27);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(name, 128, 34, 240);

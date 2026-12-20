@@ -8,10 +8,22 @@ import {
 } from "react";
 import { Button, Progress, Stack } from "tk-design-system";
 import { audioManager } from "./audio/AudioManager";
+import { gameFont } from "./utils/gameFont";
 import css from "./App.module.css";
 
-// Keep the lobby screen independent of the 3D, physics and networking bundles.
-const GameSession = lazy(() => import("./components/Game/GameSession"));
+// Canvas textures keep the font used on first draw. Load the variable face
+// alongside the scene bundle and allow the system fallback if it fails.
+async function withGameFont<T>(bundle: Promise<T>) {
+  const [scene] = await Promise.all([
+    bundle,
+    document.fonts?.load(gameFont(16)).catch(() => undefined),
+  ]);
+  return scene;
+}
+
+const GameSession = lazy(() =>
+  withGameFont(import("./components/Game/GameSession")),
+);
 
 function SessionLoadError() {
   return (
@@ -37,7 +49,7 @@ class SessionBoundary extends Component<{ children: React.ReactNode }> {
     return this.state.failed ? <SessionLoadError /> : this.props.children;
   }
 }
-const Benchmark = lazy(() => import("./benchmark/Benchmark"));
+const Benchmark = lazy(() => withGameFont(import("./benchmark/Benchmark")));
 type JoinState = "idle" | "starting" | "loading" | "ready" | "error";
 
 function App() {

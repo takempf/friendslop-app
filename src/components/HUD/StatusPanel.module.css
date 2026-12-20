@@ -8,7 +8,8 @@
   padding: var(--tk-space-2) var(--tk-space-4);
   border-top: 2px solid var(--tk-label);
   background: color-mix(in srgb, var(--tk-surface) 92%, transparent);
-  font-family: var(--tk-font-mono);
+  font-family: var(--tk-font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--tk-text-sm);
   text-align: center;
   pointer-events: none;

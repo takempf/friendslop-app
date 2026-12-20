@@ -1,5 +1,6 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
 import { BULLSEYE_RADIUS_RATIO } from "@/constants/range";
+import { gameFont } from "@/utils/gameFont";
 import { gates } from "./fixtures";
 
 export const signal = { orange: "#ff4b16", blue: "#104fef", green: "#008568" };
@@ -143,7 +144,7 @@ function symbol(
 
 export function directionsInk(returning = false) {
   const { map, ctx } = sheet(1536, 144);
-  ctx.font = "900 62px Arial, sans-serif";
+  ctx.font = gameFont(50, 800);
   ctx.textBaseline = "middle";
   const order = [gates.court, gates.lab, gates.range];
   if (returning) order.reverse();
@@ -181,8 +182,8 @@ export function gateInk(gate: Gate, returning: boolean, height: number) {
   ctx.fillStyle = ctx.strokeStyle = "#ffffff";
   ctx.textBaseline = "middle";
   if (returning) {
-    ctx.font = `900 ${h * 0.78}px Arial, sans-serif`;
-    ctx.fillText("ATRIUM", w * 0.04, h * 0.55, w * 0.65);
+    ctx.font = gameFont(h * 0.63, 800);
+    ctx.fillText("ATRIUM", w * 0.08, h * 0.54, w * 0.65);
     ctx.lineWidth = h * 0.09;
     ctx.beginPath();
     ctx.moveTo(w * 0.88, h * 0.86);
@@ -193,12 +194,13 @@ export function gateInk(gate: Gate, returning: boolean, height: number) {
     ctx.stroke();
   } else {
     ctx.fillStyle = signal[gate.accent];
-    ctx.font = `900 ${h * 0.91}px Arial, sans-serif`;
-    ctx.fillText(gate.number, 46, h * 0.54, 265);
+    ctx.font = gameFont(h * 0.72, 800);
+    ctx.textAlign = "center";
+    ctx.fillText(gate.number, 176, h * 0.54, 265);
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(352, h * 0.15, 3, h * 0.7);
-    ctx.font = "800 96px Arial, sans-serif";
-    ctx.fillText(gate.label, 393, h * 0.55, 416);
+    ctx.font = gameFont(76, 800);
+    ctx.fillText(gate.label, 601, h * 0.54, 416);
     symbol(ctx, gate, 916, h / 2, 65);
   }
   return map;

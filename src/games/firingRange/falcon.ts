@@ -29,14 +29,14 @@ function palm([, w, lo, hi, corner]: number[]) {
 
 export function falcon(kit: WeaponMesh) {
   const { frameFront } = profile;
+  // Wind the cutout opposite the frame so its walls face into the opening.
   const guard = shape([
     [-26, -21],
-    [-8, -21],
-    [8, -20, 15, -28],
-    [20, -39, 17, -43],
-    [-5, -47],
-    [-21, -50, -24, -37],
-    [-28, -27, -26, -21],
+    [-28, -27, -24, -37],
+    [-21, -50, -5, -47],
+    [17, -43],
+    [20, -39, 15, -28],
+    [8, -20, -8, -21],
   ]);
   kit.side(
     "obsidian",
@@ -50,8 +50,7 @@ export function falcon(kit: WeaponMesh) {
         [-6, -51],
         [-26, -55, -31, -33],
         [-36, -22],
-        [-36, -20, -33, -20],
-        [-34, -18],
+        [-38, -18, -42, -18],
         [frameFront + 4, -18],
         [frameFront, -16],
       ],
@@ -193,7 +192,7 @@ export function falcon(kit: WeaponMesh) {
 }
 
 export function hammer() {
-  const kit = new WeaponMesh();
+  const kit = new WeaponMesh({ smoothEdges: true });
   // Draw about the pin so recoil can fold the spur under the slide.
   kit.side(
     "silver",
