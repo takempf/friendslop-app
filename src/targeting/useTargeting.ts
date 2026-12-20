@@ -177,6 +177,8 @@ export function useTargeting(): void {
     if (prompt) {
       let label = "";
       if (screens.hovered) label = screens.focused ? "Back" : "Focus";
+      else if (aimState.targetKind === TARGET_KINDS.worldAction)
+        label = "Press button";
       else if (rack && heldEntityRef.current >= 0) label = "Return";
       else if (
         heldEntityRef.current < 0 &&

@@ -5,13 +5,14 @@ import {
   CuboidCollider,
   RigidBody,
 } from "@react-three/rapier";
-import { Group, Mesh, MeshStandardMaterial, type Texture } from "three";
+import { Mesh, MeshStandardMaterial, type Texture } from "three";
 import { useEquipment } from "@/gameplay/EquipmentContext";
-import { GUNS } from "@/gameplay/equipment";
+import { EQUIPMENT, GUNS } from "@/gameplay/equipment";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import { impactTags } from "@/level/impactSurface";
 import { WEAPONS, type WeaponId } from "./weapons";
-import { gunModel, boreY, slideTravel, hammerAngle } from "./gunModels";
+import { muzzleFlash } from "./muzzleFlash";
+import { gunModel, slideTravel, hammerAngle } from "./gunModels";
 import { hammerPivot } from "./falcon";
 import { finishMap } from "./weaponMesh";
 import { useRangeSession } from "./FiringRangeProvider";
@@ -49,7 +50,8 @@ function Gun({
   const model = parts[weapon];
   const slide = useRef<Mesh>(null);
   const hammer = useRef<Mesh>(null);
-  const flash = useRef<Group>(null);
+  const [flash] = useState(() => muzzleFlash(weapon));
+  useEffect(() => () => flash.mesh.material.dispose(), [flash]);
   const metal = useRef<MeshStandardMaterial>(null);
   useFrame(() => {
     const now = range.now();
@@ -59,11 +61,9 @@ function Gun({
       owner !== undefined && owner !== range.myId
         ? (range.world?.offsetMs(owner) ?? 0) / 1000
         : 0;
-    const age =
-      typeof data?.lastFire === "number"
-        ? now - data.lastFire - correction
-        : Infinity;
-    if (flash.current) flash.current.visible = age >= 0 && age < 0.042;
+    const shot = typeof data?.lastFire === "number" ? data.lastFire : -Infinity;
+    const age = now - shot - correction;
+    flash.update(shot, age);
     if (slide.current && hammer.current) {
       const travel = slideTravel(age);
       slide.current.position.z = travel;
@@ -85,6 +85,7 @@ function Gun({
         registerBody(id, body);
       }}
       position={spawn}
+      quaternion={EQUIPMENT[id].rackRotation}
       type="kinematicPosition"
       colliders={false}
       ccd
@@ -110,6 +111,7 @@ function Gun({
         <mesh geometry={model.body} castShadow>
           <meshStandardMaterial
             ref={metal}
+            onBeforeCompile={flash.illuminate}
             vertexColors
             envMap={environment}
             metalness={1}
@@ -132,6 +134,7 @@ function Gun({
               metalnessMap={parts.finish}
               bumpMap={parts.finish}
               bumpScale={0.18}
+              onBeforeCompile={flash.illuminate}
               metalness={0.96}
               envMap={environment}
               envMapIntensity={1.1}
@@ -155,16 +158,7 @@ function Gun({
             />
           </mesh>
         )}
-        <group
-          ref={flash}
-          visible={false}
-          position={[0, boreY, WEAPONS[weapon].muzzleZ]}
-        >
-          <mesh position-z={-0.055} rotation={[-Math.PI / 2, 0, 0]}>
-            <coneGeometry args={[0.034, 0.11, 7]} />
-            <meshBasicMaterial color="#fff1a0" />
-          </mesh>
-        </group>
+        <primitive object={flash.mesh} />
       </group>
     </RigidBody>
   );

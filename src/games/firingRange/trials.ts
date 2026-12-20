@@ -1,6 +1,8 @@
 import {
   BULLSEYE_RADIUS_RATIO,
   inRange,
+  LANES,
+  LANE_TARGETS,
   RANGE,
   TARGET_RADIUS,
   TARGETS,
@@ -10,26 +12,25 @@ import type { Contact } from "@/level/plates";
 import type { SessionRecord } from "@/sync/ISharedWorld";
 import type { WeaponId } from "./weapons";
 
-export const RANGE_SCOPE = "firing-range:v2";
+export const RANGE_SCOPE = "firing-range:v3";
 export const TARGET_HP = 4;
 export const BULLSEYE_DAMAGE = 2;
-// Keep a perfect target worth 40 points so the existing tiers stay attainable.
-export const BULLSEYE_POINTS = 10 * BULLSEYE_DAMAGE;
-export type Tier = "bronze" | "silver" | "gold";
-export const TIERS: Record<
-  Tier,
-  { seconds: number; score: number; accuracy: number; destroyed: number }
-> = {
-  bronze: { seconds: 40, score: 80, accuracy: 30, destroyed: 2 },
-  silver: { seconds: 30, score: 150, accuracy: 50, destroyed: 4 },
-  gold: { seconds: 30, score: 220, accuracy: 65, destroyed: 6 },
-};
+const BULLSEYE_POINTS = 10 * BULLSEYE_DAMAGE;
+export const RUN_SECONDS = 60;
+export const COUNTDOWN = 3;
+
+export function formatTime(seconds: number) {
+  return Math.max(0, seconds).toFixed(2) + " s";
+}
 export interface Trial extends SessionRecord {
   id: string;
   owner: number;
   name: string;
   weapon: WeaponId;
-  tier: Tier;
+  lane: number;
+  // A duration, so translating a remote clock never changes the result.
+  elapsed?: number;
+  bests: (number | null)[];
   start: number;
   end: number;
   status: "active" | "passed" | "failed" | "aborted";
@@ -66,7 +67,19 @@ export function isTrial(t: Trial) {
     Number.isFinite(t.start) &&
     Number.isFinite(t.end) &&
     t.start < t.end &&
-    Object.hasOwn(TIERS, t.tier) &&
+    Number.isInteger(t.lane) &&
+    !!LANE_TARGETS[t.lane] &&
+    Array.isArray(t.bests) &&
+    t.bests.length === LANES.length &&
+    t.bests.every(
+      (v) => v === null || (Number.isFinite(v) && v >= 0 && v <= RUN_SECONDS),
+    ) &&
+    (t.status === "passed"
+      ? typeof t.elapsed === "number" &&
+        t.elapsed >= 0 &&
+        t.elapsed <= RUN_SECONDS &&
+        t.bests[t.lane] !== null
+      : t.elapsed === undefined) &&
     ["falcon9", "dragon", "cmp150"].includes(t.weapon) &&
     ["active", "passed", "failed", "aborted"].includes(t.status) &&
     [t.score, t.hits, t.shots, t.destroyed].every(
@@ -75,6 +88,9 @@ export function isTrial(t: Trial) {
     Array.isArray(t.damage) &&
     t.damage.length === TARGETS.length &&
     t.damage.every((n) => Number.isInteger(n) && n >= 0 && n <= TARGET_HP) &&
+    t.damage.every((n, i) => !n || TARGETS[i].lane === t.lane) &&
+    t.destroyed === t.damage.filter((n) => n === TARGET_HP).length &&
+    (t.status === "passed") === (t.destroyed === LANE_TARGETS[t.lane].length) &&
     (t.impacts === undefined ||
       (Array.isArray(t.impacts) &&
         t.impacts.length === TARGETS.length &&
@@ -95,18 +111,20 @@ export function createTrial(
   owner: number,
   name: string,
   weapon: WeaponId,
-  tier: Tier,
+  lane: number,
   now: number,
+  bests: Trial["bests"] = LANES.map(() => null),
 ): Trial {
-  const start = now + 3;
+  const start = now + COUNTDOWN;
   return {
     id: `${owner}:${now}`,
     owner,
     name,
     weapon,
-    tier,
+    lane,
+    bests,
     start,
-    end: start + TIERS[tier].seconds,
+    end: start + RUN_SECONDS,
     status: "active",
     reason: "",
     shots: 0,
@@ -122,27 +140,24 @@ export function accuracy(trial: Trial): number {
 }
 export function finishTrial(trial: Trial, reason = ""): Trial {
   if (trial.status !== "active") return trial;
-  const goal = TIERS[trial.tier];
-  const passed =
-    trial.score >= goal.score &&
-    accuracy(trial) >= goal.accuracy &&
-    trial.destroyed >= goal.destroyed;
   return {
     ...trial,
-    status: reason ? "aborted" : passed ? "passed" : "failed",
-    reason,
+    status: reason ? "aborted" : "failed",
+    reason: reason || "Time up",
   };
 }
-/** A deterministic winner for simultaneous P2P starts; departed/expired runs cannot hold the range. */
+/** Resolve each lane independently, with the same tie-break for every peer. */
 export function activeTrial(
   records: Iterable<Trial>,
   now: number,
   connected: ReadonlySet<number>,
+  lane: number,
 ): Trial | undefined {
   let winner: Trial | undefined;
   for (const t of records)
     if (
-      t?.status === "active" &&
+      t.lane === lane &&
+      (t.status === "active" || t.status === "passed") &&
       now < t.end &&
       connected.has(t.owner) &&
       (!winner ||
@@ -169,23 +184,23 @@ export function targetAt(
   now: number,
 ): RangeTarget {
   const face = TARGETS[index];
+  if (trial?.lane !== face.lane) trial = undefined;
   const damage = trial?.damage[index] ?? 0;
   const elapsed = trial ? Math.max(0, now - trial.start) : 0;
-  const tier = trial?.tier ?? "bronze";
-  const moving = tier !== "bronze";
+  // The longer lanes add lateral and then vertical travel. Keep faces
+  // shootable throughout the sweep so a fast clear never depends on waiting.
+  const moving = trial && face.lane > 0;
+  const offset = index - face.lane;
+  const far = moving && face.lane === 2;
   const angle = moving
-    ? Math.PI *
-      Math.max(
-        0,
-        Math.sin(elapsed * (tier === "gold" ? 1.8 : 1.1) + index * 1.6),
-      )
+    ? 0.65 * Math.sin(elapsed * (far ? 1.8 : 1.1) + offset * 1.6)
     : 0;
   return {
     index,
     point: new Vector3(
-      face.x - (moving ? 0.8 * Math.sin(elapsed * 1.2 + index * 2) : 0),
-      face.y + (tier === "gold" ? 0.35 * Math.sin(elapsed * 1.6 + index) : 0),
-      face.z + (tier === "gold" ? 2 * Math.sin(elapsed * 0.7 + index) : 0),
+      face.x - (moving ? 0.8 * Math.sin(elapsed * 1.2 + offset * 2) : 0),
+      face.y + (far ? 0.35 * Math.sin(elapsed * 1.6 + index) : 0),
+      face.z + (far ? 2 * Math.sin(elapsed * 0.7 + index) : 0),
     ),
     angle,
     damage,
@@ -282,12 +297,7 @@ export function recordShot(
   now: number,
   addShot = true,
 ): Trial {
-  if (
-    trial.status !== "active" ||
-    trial.destroyed === TARGETS.length ||
-    now < trial.start ||
-    now >= trial.end
-  )
+  if (trial.status !== "active" || now < trial.start || now >= trial.end)
     return trial;
   const next = {
     ...trial,
@@ -297,7 +307,7 @@ export function recordShot(
   const credited = new Set<number>();
   for (const hit of hits) {
     if (
-      !TARGETS[hit.index] ||
+      TARGETS[hit.index]?.lane !== trial.lane ||
       credited.has(hit.index) ||
       next.damage[hit.index] >= TARGET_HP
     )
@@ -317,8 +327,20 @@ export function recordShot(
     next.score += hit.points;
     if (damage === TARGET_HP) next.destroyed++;
   }
-  // Leave time for the last burst of chips before restoring the practice bank.
-  if (next.destroyed === TARGETS.length)
-    next.end = Math.min(next.end, now + 1.5);
+  if (next.destroyed === LANE_TARGETS[trial.lane].length) {
+    // Freeze on impact, including fractional bullet flight time. Keep the
+    // faces down briefly so every peer can render the final shatter.
+    next.status = "passed";
+    // Two rounds may cross different faces in the same physics step.
+    next.elapsed = Math.max(
+      ...LANE_TARGETS[trial.lane].map((i) => next.impacts?.[i]?.elapsed ?? 0),
+    );
+    next.end = trial.start + next.elapsed + 1.5;
+    next.bests = [...trial.bests];
+    next.bests[trial.lane] = Math.min(
+      next.elapsed,
+      trial.bests[trial.lane] ?? Infinity,
+    );
+  }
   return next;
 }

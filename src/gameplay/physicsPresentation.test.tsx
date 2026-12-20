@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import {
-  ConeGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -48,7 +47,7 @@ import { TargetingManager } from "@/targeting/TargetingManager";
 import { aimState } from "@/targeting/aimState";
 
 let input = new InputManager();
-extend({ ConeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
+extend({ Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
 const snapshots = new Map<number, OwnedSnapshot>();
 const bounce = vi.hoisted(() => vi.fn());
 const checkpoint = vi.hoisted(() => vi.fn());
@@ -645,7 +644,7 @@ it.each([
         held: false,
         vel: [0, 0, 0],
         angvel: [0, 0, 0],
-        rot: [0, 0, 0, 1],
+        rot: EQUIPMENT[slot].rackRotation.toArray(),
       }),
     );
     if (!ball) expect(api.entityGameData.current.get(id)).toEqual(data);

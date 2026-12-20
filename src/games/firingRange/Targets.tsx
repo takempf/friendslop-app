@@ -17,6 +17,7 @@ function useTargetHealth(targets: RefObject<RangeTarget[]>) {
   const layer = useRef<HTMLElement | null>(null);
   const projection = useRef<Vector3>(null);
   const cast = useRangeCast();
+  const range = useRangeSession();
   useLayoutEffect(() => {
     const hud = document.getElementById("range-health");
     layer.current = hud;
@@ -47,6 +48,7 @@ function useTargetHealth(targets: RefObject<RangeTarget[]>) {
       const y = (1 - point.y) * size.height * 0.5;
       let hideBar =
         !target.visible ||
+        (!!range.run && !range.canAimAt(target.index)) ||
         Math.abs(point.z) > 1 ||
         Math.abs(point.x) > 1 ||
         Math.abs(point.y) > 1;

@@ -187,7 +187,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   sync.world.listen(SHOT_SCOPE, shots);
   const trails = scene.getObjectByName("range:trails") as InstancedMesh;
   const impacts = scene.getObjectByName("range:impacts") as InstancedMesh;
-  range.start("dragon", "bronze", 0, camera.position);
+  range.start("dragon", 0, 0, camera.position);
   advance(0);
 
   const position = new Vector3(),

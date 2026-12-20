@@ -1,3 +1,5 @@
+import { LAB_STANDS } from "@/constants/weaponStands";
+import { weaponStands } from "./weaponStands";
 import { BoxGeometry } from "three";
 import { COURT } from "@/constants/basketball";
 import {
@@ -194,8 +196,6 @@ export function fitLab(room: Room) {
     halfWidth,
     entryHalfWidth,
     z,
-    rackX,
-    rackZ,
     reset,
     pivot,
   } = LAB;
@@ -238,12 +238,7 @@ export function fitLab(room: Room) {
 
   controlDesk(room, reset);
   controlDesk(room, DROP_RESET);
-  room.solid("steel", [rackX, 0.055, rackZ], [0.94, 0.11, 3.73]);
-  room.solid("concrete", [rackX, 0.465, rackZ], [1.06, 0.71, 3.85]);
-  room.solid("obsidian", [rackX, 0.865, rackZ], [1.1, 0.09, 3.9]);
-  room.trim("warm", [rackX + 0.532, 0.809, rackZ], [0.015, 0.021, 3.74]);
-  for (const i of [-1, 0, 1])
-    room.trim("rubber", [rackX, 0.91, rackZ + i * 1.25], [0.75, 0.018, 1.15]);
+  weaponStands(room, LAB_STANDS);
 
   // The impact rig occupies one side bay, leaving a clear view down
   // the centre of the hall to the drop wall.

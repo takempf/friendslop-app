@@ -1,5 +1,5 @@
-import { LAB } from "@/constants/lab";
-import { LANES, RANGE } from "@/constants/range";
+import { Quaternion } from "three";
+import { LAB_STANDS, RANGE_STANDS } from "@/constants/weaponStands";
 import {
   BALL_MASS,
   BALL_RADIUS,
@@ -13,6 +13,7 @@ export interface EquipmentDefinition {
   id: number;
   kind: EquipmentKind;
   spawn: [number, number, number];
+  rackRotation: Quaternion;
   variant?: WeaponId;
   handling: Handling;
 }
@@ -20,35 +21,51 @@ export interface EquipmentDefinition {
 const balls: EquipmentDefinition[] = RACK_SLOT_POSITIONS.map((spawn, id) => ({
   id,
   kind: "basketball",
+  rackRotation: new Quaternion(),
   handling: { massKg: BALL_MASS, lengthM: BALL_RADIUS * 2 },
   spawn,
 }));
 
 // IDs 8–15 and 22 are retired. Never shift a live network identity into an old slot.
 const FIRST_GUN_ID = 16;
-const variants = ["falcon9", "dragon", "cmp150"] as const;
 const heights = [1.06, 1.141, 1.105];
-const rangeGuns: EquipmentDefinition[] = variants.flatMap((variant, i) =>
-  Array.from({ length: 2 }, (_, copy) => ({
-    id: FIRST_GUN_ID + i * 2 + copy,
-    kind: "gun" as const,
+// Centre each silhouette on its light table with the barrel to the viewer's right.
+function gun(
+  id: number,
+  variant: WeaponId,
+  x: number,
+  y: number,
+  z: number,
+  side: boolean,
+): EquipmentDefinition {
+  const handling = WEAPONS[variant];
+  const offset = handling.muzzleZ + handling.lengthM / 2;
+  return {
+    id,
+    kind: "gun",
     variant,
-    handling: WEAPONS[variant],
-    spawn: [
-      LANES[i] + RANGE.rackOffset + (copy - 0.5) * 0.85,
+    handling,
+    spawn: side ? [x, y, z - offset] : [x + offset, y, z],
+    rackRotation: side
+      ? new Quaternion()
+      : new Quaternion(0, -Math.SQRT1_2, 0, Math.SQRT1_2),
+  };
+}
+const rangeGuns = RANGE_STANDS.flatMap(({ weapon, x, z, side }, i) =>
+  [0, 1].map((copy) =>
+    gun(
+      FIRST_GUN_ID + i * 2 + copy,
+      weapon,
+      x + (copy - 0.5),
       heights[i],
-      RANGE.rackZ,
-    ] as [number, number, number],
-  })),
+      z,
+      side,
+    ),
+  ),
 );
-
-export const LAB_GUNS: EquipmentDefinition[] = variants.map((variant, i) => ({
-  id: 23 + i,
-  kind: "gun",
-  variant,
-  handling: WEAPONS[variant],
-  spawn: [LAB.rackX, heights[i], LAB.rackZ + (1 - i) * 1.25],
-}));
+export const LAB_GUNS = LAB_STANDS.map(({ weapon, x, z, side }, i) =>
+  gun(23 + i, weapon, x, heights[i], z, side),
+);
 export const GUNS = [...rangeGuns, ...LAB_GUNS];
 
 const definitions = [...balls, ...GUNS];

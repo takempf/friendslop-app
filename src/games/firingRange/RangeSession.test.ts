@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { Vector3 } from "three";
 import { SharedWorld } from "@/sync/SharedWorld";
-import { LANES, RANGE, TARGETS } from "@/constants/range";
-import { REPAIR_SECONDS } from "@/level/plates";
+import { LANES, LANE_TARGETS, RANGE, TARGETS } from "@/constants/range";
+import { PLATE_SCOPE, REPAIR_SECONDS } from "@/level/plates";
+import { Simulation } from "@/engine/Simulation";
+import { GUNS, LAB_GUNS } from "@/gameplay/equipment";
+import { gunRules } from "./projectiles";
 import { RangeSession } from "./RangeSession";
 import { RANGE_SCOPE, type Trial } from "./trials";
 const bay = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 2),
@@ -45,7 +48,7 @@ describe("shared firing trial lifecycle", () => {
     (mode) => {
       const { session: s, doc } = setup();
       const peer = setup(2, doc).session;
-      if (mode === "trial") s.start("falcon9", "bronze", 0, bay);
+      if (mode === "trial") s.start("falcon9", 0, 0, bay);
       const white = bay.clone().add(new Vector3(0.25, 0, 0));
       s.shoot(bay, downrange, 100, 4, "falcon9");
       expect(s.target(0, 4)).toMatchObject({ damage: 2, visible: true });
@@ -60,7 +63,7 @@ describe("shared firing trial lifecycle", () => {
         expect(s.mine).toMatchObject({ hits: 3, shots: 3, destroyed: 1 });
     },
   );
-  it("clears partial damage and shattered practice targets for the next run", () => {
+  it("refreshes only the chosen lane and preserves practice damage elsewhere", () => {
     const { session: s, doc } = setup();
     const peer = setup(2, doc).session;
     s.shoot(bay, downrange, 100, 13, "falcon9");
@@ -73,10 +76,10 @@ describe("shared firing trial lifecycle", () => {
     );
     peer.explode(peer.target(5, 15).point, 15, undefined);
     expect(s.target(5, 16).visible).toBe(false);
-    s.start("falcon9", "bronze", 16, bay);
+    s.start("falcon9", 0, 16, bay);
     s.update(20, bay, "falcon9");
     expect(s.target(0, 20).damage).toBe(0);
-    expect(s.target(5, 20).visible).toBe(true);
+    expect(s.target(5, 20).visible).toBe(false);
     for (let i = 0; i < 2; i++) s.shoot(bay, downrange, 100, 20 + i, "falcon9");
     peer.update(26, bay, undefined);
     expect(peer.target(0, 26).visible).toBe(false);
@@ -92,8 +95,8 @@ describe("shared firing trial lifecycle", () => {
       guest = setup(2);
     const range = owner.session;
     const time = 3.19;
-    range.start("falcon9", "gold", 0, bay);
-    const face = range.target(0, time);
+    range.start("falcon9", 2, 0, bay);
+    const face = range.target(2, time);
     const origin = face.point
       .clone()
       .add(
@@ -108,7 +111,7 @@ describe("shared firing trial lifecycle", () => {
     Y.applyUpdate(guest.doc, Y.encodeStateAsUpdate(owner.doc));
     const now = time + 2.15;
     guest.session.update(now, bay, undefined);
-    const hit = guest.session.impact(0, now);
+    const hit = guest.session.impact(2, now);
     expect(hit.contact?.x).toBeCloseTo(0.35);
     expect(hit.contact?.y).toBeCloseTo(-0.19);
     expect(hit.angle).toBeCloseTo(face.angle);
@@ -119,7 +122,7 @@ describe("shared firing trial lifecycle", () => {
   it("restores a late spectator's targets when the trial owner disconnects", () => {
     const owner = setup(),
       guest = setup(2);
-    owner.session.start("dragon", "bronze", 0, bay);
+    owner.session.start("dragon", 0, 0, bay);
     owner.session.launchMine("charge", 4);
     owner.session.explode(
       owner.session.target(0, 5).point,
@@ -133,91 +136,98 @@ describe("shared firing trial lifecycle", () => {
     expect(s.target(0, 7).visible).toBe(false);
     s.setConnected([]);
     s.update(8, bay, undefined);
-    expect(s.winner).toBeUndefined();
+    expect(s.lanes[0]).toBeUndefined();
     expect(s.target(0, 8).visible).toBe(true);
-    s.start("falcon9", "silver", 9, bay);
-    expect(s.winner?.owner).toBe(2);
+    s.start("falcon9", 1, 9, bay);
+    expect(s.lanes[1]?.owner).toBe(2);
     expect(s.target(0, 12)).toMatchObject({ visible: true, damage: 0 });
   });
-  it("allows a full Gold clear from the three booths before the deadline", () => {
-    const { session: s } = setup();
-    s.start("falcon9", "gold", 0, bay);
-    const deadline = s.mine!.end;
-    let now = 4;
-    for (const [lane, x] of LANES.entries()) {
+  it.each(LANES.map((x, lane) => ({ x, lane })))(
+    "times both faces in lane $lane and restores them after the shatter",
+    ({ x, lane }) => {
+      const { session: s } = setup();
       const eye = new Vector3(x, 1.83, RANGE.firingLine + 1.4);
-      for (const index of [lane, lane + LANES.length]) {
+      s.start("falcon9", lane, 0, eye);
+      let now = 4;
+      for (const index of LANE_TARGETS[lane]) {
         for (let count = 0; count < 2; count++) {
-          while (now < deadline && Math.cos(s.target(index, now).angle) < 0.95)
-            now += 0.05;
-          expect(now).toBeLessThan(deadline);
           s.update(now, eye, "falcon9");
           const aim = s.target(index, now).point.sub(eye).normalize();
           expect(s.shoot(eye, aim, 100, now, "falcon9")?.index).toBe(index);
-          now += 0.24;
+          now += 0.25;
         }
+        expect(s.target(index, now).visible).toBe(false);
       }
-      now += 2.5; // Change booths and reload.
-    }
-    s.update(now, bay, "falcon9");
-    expect(s.mine).toMatchObject({
-      status: "passed",
-      destroyed: 6,
-      score: 240,
-      shots: 12,
-    });
-  });
-  it("can clear all six faces and restores them after the last shatters", () => {
-    const { session: s } = setup();
-    s.start("falcon9", "bronze", 0, bay);
-    for (const i of TARGETS.keys()) {
-      const point = s.target(i, 4).point;
-      const eye = new Vector3(point.x, 1.83, RANGE.firingLine + 1.4);
-      for (let j = 0; j < 2; j++) {
-        const now = 4 + i + j / 5;
-        expect(
-          s.shoot(eye, point.clone().sub(eye).normalize(), 100, now, "falcon9")
-            ?.index,
-        ).toBe(i);
-      }
-    }
-    expect(s.mine).toMatchObject({ score: 240, destroyed: 6, hits: 12 });
-    expect(s.target(5, 10).visible).toBe(false);
-    s.shoot(bay, downrange, 100, 10.2, "falcon9");
-    expect(s.mine?.shots).toBe(12);
-    s.update(12, bay, "falcon9");
-    expect(s.mine?.status).toBe("passed");
-    for (const i of TARGETS.keys()) expect(s.target(i, 12).visible).toBe(true);
+      expect(s.mine).toMatchObject({
+        status: "passed",
+        destroyed: 2,
+        score: 80,
+        shots: 4,
+        elapsed: 1.75,
+      });
+      s.shoot(bay, downrange, 100, now, "falcon9");
+      expect(s.mine?.shots).toBe(4);
+      s.update(now + 2, eye, "falcon9");
+      for (const i of TARGETS.keys())
+        expect(s.target(i, now + 2).visible).toBe(true);
+      s.start("cmp150", lane, now + 3, eye);
+      expect(s.mine?.bests[lane]).toBe(1.75);
+      expect(s.mine?.elapsed).toBeUndefined();
+    },
+  );
+  it("lets two players race different lanes without stealing hits or resetting each other", () => {
+    const { session: a, doc } = setup();
+    const b = setup(2, doc).session;
+    a.start("falcon9", 0, 0, bay);
+    b.start("dragon", 0, 1, bay);
+    expect(b.mine).toBeUndefined();
+    expect(b.notice).toContain("Player 1");
+    b.start("dragon", 1, 1, bay);
+    a.update(4.5, bay, "falcon9");
+    b.update(4.5, bay, "dragon");
+    expect(a.lanes[1]?.id).toBe(b.mine?.id);
+    expect(b.lanes[0]?.id).toBe(a.mine?.id);
+    b.shoot(bay, downrange, 100, 4.5, "dragon");
+    expect(b.mine?.hits).toBe(0);
+    a.shoot(bay, downrange, 100, 4.6, "falcon9");
+    b.update(5, bay, "dragon");
+    expect(b.target(0, 5).damage).toBe(2);
+    const face = b.target(1, 5).point;
+    b.shoot(face.clone().add(new Vector3(0, 0, 2)), downrange, 4, 5, "dragon");
+    a.start("falcon9", 0, 6, bay);
+    b.update(6, bay, "dragon");
+    expect(b.target(0, 6).visible).toBe(false);
+    expect(b.target(1, 6).damage).toBe(2);
   });
   it("finishes, reports the result, then starts a fresh trial with another weapon", () => {
     const { session: s } = setup();
-    s.start("falcon9", "bronze", 0, bay);
+    s.start("falcon9", 0, 0, bay);
     s.update(4, bay, "falcon9");
     s.shoot(bay, downrange, 100, 4, "falcon9");
     expect(s.mine?.score).toBe(20);
-    s.update(44, bay, "falcon9");
+    s.update(64, bay, "falcon9");
     expect(s.mine?.status).toBe("failed");
-    s.start("cmp150", "silver", 45, bay);
+    s.start("cmp150", 1, 65, bay);
     expect(s.mine?.weapon).toBe("cmp150");
     expect(s.mine?.score).toBe(0);
     expect(s.resetWeapon).toBe(2);
   });
   it("aborts on dropping or leaving the bay, while allowing an armed Dragon throw", () => {
     const { session: s } = setup();
-    s.start("dragon", "bronze", 0, bay);
+    s.start("dragon", 0, 0, bay);
     s.update(4, bay, undefined, true);
     expect(s.mine?.status).toBe("active");
     s.update(5, bay, undefined);
     expect(s.mine?.status).toBe("aborted");
-    s.start("dragon", "bronze", 6, bay);
+    s.start("dragon", 0, 6, bay);
     s.update(10, new Vector3(RANGE.x, 1.8, RANGE.firingLine - 2), "dragon");
     expect(s.mine?.status).toBe("aborted");
   });
   it("converges simultaneous network starts and makes spectators unable to score for the owner", () => {
     const a = setup(1),
       b = setup(2);
-    a.session.start("falcon9", "bronze", 0, bay);
-    b.session.start("dragon", "bronze", 0, bay);
+    a.session.start("falcon9", 0, 0, bay);
+    b.session.start("dragon", 0, 0, bay);
     const ua = Y.encodeStateAsUpdate(a.doc),
       ub = Y.encodeStateAsUpdate(b.doc);
     Y.applyUpdate(a.doc, ub);
@@ -233,7 +243,7 @@ describe("shared firing trial lifecycle", () => {
   });
   it("rejects duplicate shots and launches, including delayed repeats", () => {
     const { session: s } = setup();
-    s.start("dragon", "bronze", 0, bay);
+    s.start("dragon", 0, 0, bay);
     s.shoot(bay, downrange, 100, 4, "dragon", "shot-a");
     s.shoot(
       bay.clone().add(new Vector3(0.25, 0, 0)),
@@ -266,7 +276,7 @@ describe("shared firing trial lifecycle", () => {
   });
   it("counts a mine once and allows time to recover the Dragon after detonation", () => {
     const { session: s } = setup();
-    s.start("dragon", "bronze", 0, bay);
+    s.start("dragon", 0, 0, bay);
     s.update(4, bay, "dragon");
     s.launchMine("mine-1", 4);
     s.explode(new Vector3().copy(TARGETS[0]), 5, s.mine!.id, "mine-1");
@@ -282,16 +292,45 @@ describe("shared firing trial lifecycle", () => {
   });
   it("restores a trial for late joiners and ignores a previous trial's delayed explosion", () => {
     const a = setup();
-    a.session.start("dragon", "bronze", 0, bay);
+    a.session.start("dragon", 0, 0, bay);
     const oldId = a.session.mine!.id;
-    a.session.update(44, bay, "dragon");
-    a.session.start("dragon", "bronze", 45, bay);
-    a.session.update(49, bay, "dragon");
-    a.session.explode(new Vector3().copy(TARGETS[0]), 49, oldId);
+    a.session.update(64, bay, "dragon");
+    a.session.start("dragon", 0, 65, bay);
+    a.session.update(69, bay, "dragon");
+    a.session.explode(new Vector3().copy(TARGETS[0]), 69, oldId);
     expect(a.session.mine?.score).toBe(0);
     const b = setup(2);
     Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc));
-    b.session.update(49, bay, undefined);
-    expect(b.session.winner?.id).toBe(a.session.mine?.id);
+    b.session.update(69, bay, undefined);
+    expect(b.session.lanes[0]?.id).toBe(a.session.mine?.id);
   });
+});
+
+it("restores loose range stock and practice faces without touching held guns, live trials or the lab", () => {
+  const { session, world } = setup();
+  const sim = new Simulation();
+  sim.install(gunRules(session));
+  const guns = [...GUNS.slice(0, 3), LAB_GUNS[0]].map((gun) => {
+    const entity = sim.spawn(gun.id, gun.kind);
+    entity.authority = { ownerId: 1, version: 1, sequence: 1 };
+    entity.local = true;
+    return entity;
+  });
+  guns[1].held = true;
+  session.shoot(bay, downrange, 100, 0, "falcon9");
+  session.start("dragon", 1, 1, bay);
+  guns[2].data = {
+    mine: true,
+    trialId: session.mine!.id,
+    armedAt: 5,
+    expires: 12,
+  };
+  sim.step(world);
+  expect(session.target(0, 2).damage).toBe(2);
+  world.reset(PLATE_SCOPE);
+  sim.step(world);
+  expect(guns.map((g) => g.respawn)).toEqual([true, false, false, false]);
+  expect(session.mine?.status).toBe("active");
+  expect(session.target(0, 2).damage).toBe(0);
+  sim.dispose();
 });

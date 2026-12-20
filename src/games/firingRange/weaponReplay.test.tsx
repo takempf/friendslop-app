@@ -12,7 +12,13 @@ import * as Y from "yjs";
 import { Vector3 } from "three";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
-import { RANGE_SCOPE, accuracy, type Trial, type Tier } from "./trials";
+import {
+  RANGE_SCOPE,
+  accuracy,
+  type Trial,
+  COUNTDOWN,
+  RUN_SECONDS,
+} from "./trials";
 import { RangeSession, RELOAD_SCOPE, SHOT_SCOPE } from "./RangeSession";
 import { WEAPONS, type WeaponId } from "./weapons";
 import { TouchSource } from "@/input/sources/TouchSource";
@@ -64,7 +70,7 @@ async function replay(
   trial?: {
     startMs: number;
     device?: string;
-    tier?: Tier;
+    lane?: number;
     minePosition?: Vector3;
     secondTarget?: number;
     afterStep?: (
@@ -173,7 +179,11 @@ async function replay(
       tick++;
       if (trial && tick === 1) {
         // Settle the shooter in the bay after pickup. Aim at target 0.
-        const bay = new Vector3(TARGETS[0].x, 0.97, RANGE.firingLine + 2);
+        const bay = new Vector3(
+          TARGETS[trial.lane ?? 0].x,
+          0.97,
+          RANGE.firingLine + 2,
+        );
         physics.forEachRigidBody((body) => {
           if (!body.isDynamic()) return;
           body.setTranslation(bay, true);
@@ -182,8 +192,8 @@ async function replay(
         });
         range.start(
           weapon,
-          trial.tier ?? "bronze",
-          (epochMs + trial.startMs) / 1000 - 3,
+          trial.lane ?? 0,
+          (epochMs + trial.startMs) / 1000 - COUNTDOWN,
           bay,
         );
       }
@@ -386,14 +396,14 @@ it.each(
 );
 
 it.each(["mouse", "touch", "gamepad"])(
-  "passes a bronze trial replicated to a peer using %s",
+  "passes a lane trial replicated to a peer using %s",
   async (device) => {
     const keys = [110, 380, 2600, 2870].flatMap((time): Key[] => [
       [time, "KeyQ", true],
       [time + 65, "KeyQ", false],
     ]);
     const run = await replay("falcon9", keys, 60, false, {
-      startMs: -36200,
+      startMs: 0,
       secondTarget: 3,
       device,
     });
@@ -404,6 +414,9 @@ it.each(["mouse", "touch", "gamepad"])(
       hits: 4,
       destroyed: 2,
     });
+    expect(run.result?.elapsed).toBeGreaterThan(2.87);
+    expect(run.result?.elapsed).toBeLessThan(3.1);
+    expect(run.result?.bests[0]).toBe(run.result?.elapsed);
     expect(run.effects).toHaveLength(4);
   },
 );
@@ -437,11 +450,11 @@ it("starts an automatic burst at the first eligible tick after the countdown", a
 it.each(rates)(
   "credits a bullet arriving just before tick 60 across a stall at %i FPS",
   async (fps) => {
-    // The owner has one second left on a bronze trial. The display stalls
+    // The owner has one second left on a lane trial. The display stalls
     // between 890 and 1120 ms. The projectile crosses the face between
     // ticks 59 and 60, before expiry is processed at tick 60.
     const run = await replay("falcon9", tap(921, "KeyQ"), fps, true, {
-      startMs: -39000,
+      startMs: (1 - RUN_SECONDS) * 1000,
       afterStep(tick, range) {
         if (tick === 59)
           expect(range.mine).toMatchObject({ shots: 1, hits: 0, score: 0 });
@@ -464,7 +477,7 @@ it.each(rates)(
   "counts a tick 59 launch but excludes its late impact at %i FPS",
   async (fps) => {
     const run = await replay("falcon9", tap(975, "KeyQ"), fps, true, {
-      startMs: -39000,
+      startMs: (1 - RUN_SECONDS) * 1000,
     });
     expect(run.shots).toEqual([59]);
     expect(run.finishedAt).toBe(60);
@@ -486,7 +499,7 @@ it.each(rates)(
     spectator.attach(new SharedWorld(late), 2, "Guest");
     spectator.setConnected([1, 2]);
     const run = await replay("falcon9", tap(907, "KeyQ"), fps, true, {
-      startMs: -39000,
+      startMs: (1 - RUN_SECONDS) * 1000,
       afterStep(tick, range, doc) {
         if (tick === 59) {
           Y.applyUpdate(late, Y.encodeStateAsUpdate(doc));
@@ -499,19 +512,19 @@ it.each(rates)(
             range.stepTime,
             "falcon9",
           );
-          expect(spectator.winner).toMatchObject({
+          expect(spectator.lanes[0]).toMatchObject({
             owner: 1,
             score: 20,
             shots: 1,
           });
           expect(spectator.mine).toBeUndefined();
         }
-        if (tick === 60) range.start("falcon9", "silver");
+        if (tick === 60) range.start("falcon9", 1);
       },
     });
     expect(run.finishedAt).toBe(60);
     expect(run.result).toMatchObject({
-      tier: "silver",
+      lane: 1,
       status: "active",
       score: 0,
       shots: 0,
@@ -523,7 +536,7 @@ it.each(rates)(
 
 it.each(rates)("excludes the shot exactly at expiry at %i FPS", async (fps) => {
   const run = await replay("falcon9", tap(990, "KeyQ"), fps, true, {
-    startMs: -39000,
+    startMs: (1 - RUN_SECONDS) * 1000,
   });
   expect(run.shots).toEqual([60]);
   expect(run.finishedAt).toBe(60);
@@ -536,7 +549,7 @@ it.each(rates)("excludes the shot exactly at expiry at %i FPS", async (fps) => {
 });
 
 it.each(rates)(
-  "detects a silver target passing through the mine radius between renders at %i FPS",
+  "detects a moving target passing through the mine radius between renders at %i FPS",
   async (fps) => {
     const run = await replay(
       "dragon",
@@ -545,11 +558,11 @@ it.each(rates)(
       true,
       {
         startMs: -309,
-        tier: "silver",
+        lane: 1,
         minePosition: new Vector3(
-          TARGETS[0].x - 1.8,
+          TARGETS[1].x - 1.8,
           1.8,
-          TARGETS[0].z + Math.sqrt(8) - 0.001,
+          TARGETS[1].z + Math.sqrt(8) - 0.001,
         ),
       },
     );

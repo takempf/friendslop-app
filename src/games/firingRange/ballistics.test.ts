@@ -32,7 +32,7 @@ function setup() {
 
 it("sweeps through every tick, stops at thin cover and never credits the face behind it", () => {
   const { range, shots, impacts } = setup();
-  range.start("dragon", "bronze", 0, eye);
+  range.start("dragon", 0, 0, eye);
   range.update(4, eye, "dragon");
   const z = -46.25;
   const wall: Cast = (origin, direction, limit) => {
@@ -89,20 +89,21 @@ it("continues in free practice after a drop and never carries damage into a new 
   });
   range.update(5, eye, "falcon9");
   range.launch("falcon9", "two", eye, muzzle, forward, clear);
-  range.start("falcon9", "bronze", 2, eye);
-  range.advanceBullets(5.2, clear);
+  range.start("falcon9", 0, 2, eye);
+  range.advanceBullets(5.15, clear);
   expect(range.mine).toMatchObject({ shots: 0, hits: 0, score: 0 });
 });
 
-it.each(["bronze", "gold"] as const)(
-  "leads the off-centre %s bull with a gravity arc and cannot steer the round after firing",
-  (tier) => {
+it.each([0, 2] as const)(
+  "leads the off-centre lane %i bull with a gravity arc and cannot steer the round after firing",
+  (lane) => {
+    const index = 3 + lane;
     const { range, impacts, shots } = setup();
     const view = new PerspectiveCamera(70, 16 / 9);
-    view.position.set(RANGE.x + RANGE.laneWidth, 1.8, eye.z);
+    view.position.set(RANGE.x + (lane - 1) * RANGE.laneWidth, 1.8, eye.z);
     view.rotation.set(-0.04, 0.2, 0);
     view.updateMatrixWorld();
-    range.start("falcon9", tier, 0, view.position);
+    range.start("falcon9", lane, 0, view.position);
     const aim = new HeldAim();
     aim.reset(WEAPONS.falcon9, view.quaternion);
     const goal = new Vector3();
@@ -111,7 +112,7 @@ it.each(["bronze", "gold"] as const)(
       leadTarget(
         WEAPONS.falcon9,
         range,
-        5,
+        index,
         view.position,
         aim.trackingDelay,
         goal,
@@ -129,14 +130,14 @@ it.each(["bronze", "gold"] as const)(
       clear,
     );
     pose.solve(WEAPONS.falcon9, null, view, forward, true, range, clear);
-    range.advanceBullets(5.2, clear);
+    range.advanceBullets(5.15, clear);
     expect(range.mine?.score).toBe(0);
     range.advanceBullets(5.4, clear);
     expect(range.mine).toMatchObject({ shots: 1, hits: 1, score: 20 });
-    expect(range.mine?.damage[5]).toBe(2);
+    expect(range.mine?.damage[index]).toBe(2);
     const { time, to } = impacts.mock.calls[0][0];
     expect(
-      new Vector3().fromArray(to).distanceTo(range.target(5, time).point),
+      new Vector3().fromArray(to).distanceTo(range.target(index, time).point),
     ).toBeLessThan(0.02);
     const { from, velocity } = shots.mock.calls[0][0];
     expect(from[1] + velocity[1] * (time - 5) - to[1]).toBeCloseTo(

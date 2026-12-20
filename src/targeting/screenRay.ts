@@ -1,23 +1,23 @@
 import * as THREE from "three";
 
-/** The court button and action signs run along the Z axis. Their visible
- * face can sit a little behind or ahead of the interaction anchor. */
+/** Physical buttons on side walls (X) or facing the aisle (Z). */
 export function panelHitDistance(
   ray: THREE.Ray,
   anchor: THREE.Vector3,
   {
     width,
     height,
-    x = anchor.x,
-  }: { width: number; height: number; x?: number },
+    axis = "x",
+  }: { width: number; height: number; axis?: "x" | "z" },
 ) {
-  if (ray.direction.x === 0) return -1;
-  const distance = (x - ray.origin.x) / ray.direction.x;
+  if (ray.direction[axis] === 0) return -1;
+  const distance = (anchor[axis] - ray.origin[axis]) / ray.direction[axis];
   if (distance < 0) return -1;
+  const along = axis === "x" ? "z" : "x";
   const y = ray.origin.y + ray.direction.y * distance;
-  const z = ray.origin.z + ray.direction.z * distance;
+  const u = ray.origin[along] + ray.direction[along] * distance;
   return Math.abs(y - anchor.y) <= height / 2 &&
-    Math.abs(z - anchor.z) <= width / 2
+    Math.abs(u - anchor[along]) <= width / 2
     ? distance
     : -1;
 }

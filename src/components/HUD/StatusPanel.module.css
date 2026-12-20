@@ -39,6 +39,7 @@
 .prompt:has([data-focused]) {
   margin-bottom: 0;
 }
+.prompt:has([data-focused]) ~ .timer,
 .prompt:has([data-focused]) ~ .range {
   position: absolute;
   visibility: hidden;
@@ -146,4 +147,27 @@
     top: calc(env(safe-area-inset-top) + 3.5rem);
     max-width: calc(100% - 2rem);
   }
+}
+
+.timer:not([hidden]) {
+  position: absolute;
+  top: max(1rem, env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  background: rgb(12 13 15 / 92%);
+  color: #f6f6f6;
+  border-radius: var(--tk-radius-popup);
+  font: 500 clamp(0.75rem, 1.7vmin, 1rem) / 1.2 var(--tk-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.timer strong {
+  font-size: 1.5em;
+  min-width: 5ch;
+  text-align: center;
+  color: #69f4bb;
+}
+[data-input="touch"] .timer:not([hidden]) {
+  top: calc(env(safe-area-inset-top) + 6rem);
 }

@@ -12,6 +12,7 @@ import {
 } from "@react-three/rapier";
 import { Quaternion } from "three";
 import { useEquipment } from "./EquipmentContext";
+import { EQUIPMENT } from "./equipment";
 import { fitsRack, freeSlot, placeOnRack } from "./racks";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import {
@@ -223,18 +224,20 @@ export function EquipmentSync() {
         r = authoredPose?.rotation ?? body.rotation(),
         v = body.linvel(),
         a = body.angvel();
+      // Rotated kinematic bodies can report a tiny velocity on the tick
+      // they return. A seated item's pose is defined exactly by its slot.
+      const slot = rackSlots.current[id];
+      const seat = !held && slot >= 0 ? EQUIPMENT[slot] : undefined;
       const snapshot: OwnedSnapshot = {
         ownerId: myId,
         ownerVersion: ownerVersions.current.get(id) ?? 0,
         sequence: ++sequence.current,
-        pos: [p.x, p.y, p.z],
-        rot: [r.x, r.y, r.z, r.w],
-        vel: [v.x, v.y, v.z],
-        angvel: [a.x, a.y, a.z],
+        pos: seat ? [...seat.spawn] : [p.x, p.y, p.z],
+        rot: seat ? seat.rackRotation.toArray() : [r.x, r.y, r.z, r.w],
+        vel: seat ? [0, 0, 0] : [v.x, v.y, v.z],
+        angvel: seat ? [0, 0, 0] : [a.x, a.y, a.z],
         held,
-        ...(rackSlots.current[id] >= 0
-          ? { rackSlot: rackSlots.current[id] }
-          : {}),
+        ...(seat ? { rackSlot: slot } : {}),
         ...(data ? { gameData: data } : {}),
       };
       const sleeping =

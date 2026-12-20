@@ -8,7 +8,7 @@ import {
   type RapierCollider,
 } from "@react-three/rapier";
 import {
-  ConeGeometry,
+  AdditiveBlending,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -27,9 +27,10 @@ import { Guns } from "./Guns";
 import { useGunBehavior } from "./useGunBehavior";
 import { updateFieldOfView } from "@/components/3d/PlayerController/fieldOfView";
 import { WEAPONS } from "./weapons";
-import { gunModel } from "./gunModels";
+import { boreY, gunModel } from "./gunModels";
+import { muzzleFlash } from "./muzzleFlash";
 
-extend({ ConeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
+extend({ Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
 
 it.each(["drop", "level throw", "downward throw"])(
   "settles each gun on the basketball court after a %s",
@@ -183,17 +184,21 @@ it("seats each model on the rack and cycles only the firing pistol's slide and h
   onTestFinished(() => clock.mockRestore());
   advance(0);
   advance(0.02);
-  for (const { id, variant, spawn } of GUNS) {
+  for (const { id, variant, spawn, rackRotation } of GUNS) {
     const body = equipment.bodyRefs.current[id]!;
     const collider = body.collider(0);
     const half = collider.halfExtents();
     const center = collider.translation();
     expect(half.x * 2).toBeLessThan(0.065);
     expect(center.y - half.y).toBeCloseTo(0.919, 2);
-    expect(center.z - half.z).toBeCloseTo(
-      spawn[2] + WEAPONS[variant!].muzzleZ,
-      4,
-    );
+    const local = new Vector3()
+      .copy(center)
+      .sub(new Vector3(...spawn))
+      .applyQuaternion(rackRotation.clone().invert());
+    expect(local.z - half.z).toBeCloseTo(WEAPONS[variant!].muzzleZ, 4);
+    expect(
+      new Quaternion().copy(body.rotation()).angleTo(rackRotation),
+    ).toBeLessThan(0.001);
   }
   const slide = scene.getObjectByName("falcon-slide-16") as Mesh;
   const other = scene.getObjectByName("falcon-slide-17") as Mesh;
@@ -305,3 +310,40 @@ it("keeps the gun alone at the bottom of the view across aspect ratios, sprint a
     }
   }
 });
+
+it.each(["falcon9", "dragon", "cmp150"] as const)(
+  "keeps the %s flash at the bore, fading between shots and showing late arrivals once",
+  (weapon) => {
+    const { mesh, update } = muzzleFlash(weapon);
+    onTestFinished(() => mesh.material.dispose());
+    expect(mesh.position.toArray()).toEqual([
+      0,
+      boreY,
+      WEAPONS[weapon].muzzleZ,
+    ]);
+    expect(mesh.material).toMatchObject({
+      blending: AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+    });
+    const { phase, seed } = mesh.material.uniforms;
+    update(100, -0.01);
+    expect(mesh.visible).toBe(false);
+    update(100, 0);
+    const first = seed.value;
+    expect(mesh.visible).toBe(true);
+    expect(phase.value).toBe(0);
+    update(100, 0.022);
+    expect(phase.value).toBeCloseTo(0.5);
+    expect(seed.value).toBe(first);
+    update(100, 0.05);
+    expect(mesh.visible).toBe(false);
+    update(101, 0.06);
+    expect(mesh.visible).toBe(true);
+    expect(seed.value).not.toBe(first);
+    update(101, 0.07);
+    expect(mesh.visible).toBe(false);
+    update(102, 0.4);
+    expect(mesh.visible).toBe(false);
+  },
+);

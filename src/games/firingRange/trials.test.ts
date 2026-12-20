@@ -53,14 +53,14 @@ describe("range targets and scoring", () => {
     }
   });
   it("rejects shots during countdown, after the deadline, and after completion", () => {
-    const t = createTrial(1, "A", "falcon9", "bronze", 0);
+    const t = createTrial(1, "A", "falcon9", 0, 0);
     expect(recordShot(t, [], 2)).toBe(t);
     expect(recordShot(t, [], t.end)).toBe(t);
     const done = finishTrial(t);
     expect(recordShot(done, [], 4)).toBe(done);
   });
   it("counts misses and keeps a destroyed target down for the entire trial", () => {
-    let t = createTrial(1, "A", "falcon9", "bronze", 0);
+    let t = createTrial(1, "A", "falcon9", 0, 0);
     for (let i = 0; i < 2; i++)
       t = recordShot(t, [hitTarget(origin, direction, targetAt(0, t, 4))!], 4);
     expect(t.destroyed).toBe(1);
@@ -72,7 +72,7 @@ describe("range targets and scoring", () => {
     expect(accuracy(t)).toBeCloseTo(200 / 3);
   });
   it("credits each target once and ignores hits on a downed target", () => {
-    const trial = createTrial(1, "A", "falcon9", "bronze", 0);
+    const trial = createTrial(1, "A", "falcon9", 0, 0);
     const hit = hitTarget(origin, direction, targetAt(0, trial, 4))!;
     const first = recordShot(trial, [hit, hit], 4);
     expect(first).toMatchObject({
@@ -89,30 +89,38 @@ describe("range targets and scoring", () => {
       damage: down.damage,
     });
   });
-  it("requires score AND accuracy AND destruction goals", () => {
-    const t = {
-      ...createTrial(1, "A", "falcon9", "bronze", 0),
-      score: 100,
-      shots: 10,
-      hits: 8,
-      destroyed: 2,
-    };
-    expect(finishTrial(t).status).toBe("passed");
-    expect(finishTrial({ ...t, hits: 1 }).status).toBe("failed");
-    expect(finishTrial({ ...t, destroyed: 1 }).status).toBe("failed");
-    expect(finishTrial({ ...t, score: 20 }).status).toBe("failed");
+  it("finishes at the final impact regardless of accuracy, and ignores off-lane hits", () => {
+    const t = createTrial(1, "A", "falcon9", 0, 0);
+    const hit = hitTarget(origin, direction, targetAt(0, t, 4))!;
+    const missed = recordShot({ ...t, shots: 20 }, [{ ...hit, index: 1 }], 4);
+    expect(missed.destroyed).toBe(0);
+    expect(missed.damage[1]).toBe(0);
+    const first = recordShot(missed, [{ ...hit, damage: 4, points: 1 }], 5);
+    expect(first.status).toBe("active");
+    const clear = recordShot(
+      first,
+      [{ ...hit, index: 3, damage: 4, points: 1 }],
+      6.125,
+    );
+    expect(clear).toMatchObject({
+      status: "passed",
+      elapsed: 3.125,
+      bests: [3.125, null, null],
+    });
+    expect(recordShot(clear, [], 6.2)).toBe(clear);
+    expect(finishTrial(first).status).toBe("failed");
   });
   it("animates harder targets deterministically for spectators", () => {
-    const t = createTrial(1, "A", "dragon", "gold", 0);
-    expect(targetAt(1, t, 5)).toEqual(targetAt(1, { ...t }, 5));
-    expect(targetAt(1, t, 6).point).not.toEqual(targetAt(1, t, 5).point);
+    const t = createTrial(1, "A", "dragon", 2, 0);
+    expect(targetAt(2, t, 5)).toEqual(targetAt(2, { ...t }, 5));
+    expect(targetAt(2, t, 6).point).not.toEqual(targetAt(2, t, 5).point);
   });
   it("resolves simultaneous starts independently of arrival order and releases departed/expired sessions", () => {
-    const a = createTrial(10, "A", "dragon", "gold", 0),
-      b = createTrial(20, "B", "cmp150", "gold", 0);
-    expect(activeTrial([b, a], 2, new Set([10, 20]))?.owner).toBe(10);
-    expect(activeTrial([a, b], 2, new Set([10, 20]))?.owner).toBe(10);
-    expect(activeTrial([a, b], 2, new Set([20]))?.owner).toBe(20);
-    expect(activeTrial([a, b], 100, new Set([10, 20]))).toBeUndefined();
+    const a = createTrial(10, "A", "dragon", 2, 0),
+      b = createTrial(20, "B", "cmp150", 2, 0);
+    expect(activeTrial([b, a], 2, new Set([10, 20]), 2)?.owner).toBe(10);
+    expect(activeTrial([a, b], 2, new Set([10, 20]), 2)?.owner).toBe(10);
+    expect(activeTrial([a, b], 2, new Set([20]), 2)?.owner).toBe(20);
+    expect(activeTrial([a, b], 100, new Set([10, 20]), 2)).toBeUndefined();
   });
 });

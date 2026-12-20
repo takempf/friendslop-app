@@ -15,7 +15,7 @@ export function WorldAction({
 }: {
   id: string;
   position: [number, number, number];
-  panel?: { width: number; height: number; x?: number };
+  panel?: { width: number; height: number; axis?: "x" | "z" };
   onInteract: () => void;
   allowWhileHolding?: boolean;
 }) {
@@ -23,10 +23,10 @@ export function WorldAction({
   const [x, y, z] = position;
   const width = panel?.width,
     height = panel?.height,
-    faceX = panel?.x;
+    axis = panel?.axis;
   const provider = useMemo<TargetProvider>(() => {
     const point = new Vector3(x, y, z);
-    const face = width && height ? { width, height, x: faceX } : null;
+    const face = width && height ? { width, height, axis } : null;
     return {
       kind: TARGET_KINDS.worldAction,
       isActive: (ctx) => allowWhileHolding || !ctx.isHoldingEquipment,
@@ -42,7 +42,7 @@ export function WorldAction({
           });
       },
     };
-  }, [id, x, y, z, width, height, faceX, allowWhileHolding]);
+  }, [id, x, y, z, width, height, axis, allowWhileHolding]);
   useEffect(() => targetingSystem.registerProvider(provider), [provider]);
   // The equipment controller resolves each interaction in input order.
   useEffect(() => {

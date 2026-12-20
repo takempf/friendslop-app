@@ -4,7 +4,8 @@ import { PegShadows } from "./PegShadows";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { WorldSign } from "@/gameplay/WorldSign";
 import { LAB_GUNS } from "@/gameplay/equipment";
-import { WEAPONS } from "@/games/firingRange/weapons";
+import { LAB_STANDS } from "@/constants/weaponStands";
+import { WeaponLabels } from "@/games/firingRange/WeaponLabels";
 import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
 
 const accent = "#66f5c7";
@@ -51,20 +52,7 @@ export function PhysicsLab({
   }
   return (
     <>
-      {LAB_GUNS.map(({ id, variant, spawn }) => (
-        <group
-          key={id}
-          position={[LAB.rackX + 0.56, 0.48, spawn[2]]}
-          rotation-y={side}
-        >
-          <WorldSign
-            lines={[WEAPONS[variant!].name]}
-            width={1.02}
-            height={0.24}
-            accent={accent}
-          />
-        </group>
-      ))}
+      <WeaponLabels stands={LAB_STANDS} />
       {[LAB.reset, DROP_RESET].map((position) => (
         <ControlScreen
           key={position[0]}

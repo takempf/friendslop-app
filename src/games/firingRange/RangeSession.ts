@@ -1,6 +1,6 @@
 import type { ISharedWorld } from "@/sync/ISharedWorld";
 import { LAB_SCOPE, inLab } from "@/constants/lab";
-import { TARGETS } from "@/constants/range";
+import { LANES, LANE_TARGETS, TARGETS } from "@/constants/range";
 import { GRAVITY } from "@/constants/physics";
 import {
   fractureAge,
@@ -26,7 +26,6 @@ import {
   recordShot,
   targetAt,
   type TargetHit,
-  type Tier,
   type Trial,
   validHoles,
 } from "./trials";
@@ -54,7 +53,9 @@ export class RangeSession {
   myId = -1;
   name = "Player";
   connected = new Set<number>();
-  winner: Trial | undefined;
+  readonly lanes = LANES.map((): Trial | undefined => undefined);
+  // The local shooter's reservation. Other lanes are still visible to them.
+  run: Trial | undefined;
   // A brief reply to a trial button. The HUD drops it once it expires.
   notice = "";
   noticeUntil = 0;
@@ -115,7 +116,9 @@ export class RangeSession {
         stopTrials?.();
         stopPractice?.();
       };
-      this.winner = undefined;
+      this.lanes.fill(undefined);
+      this.run = undefined;
+      this.noticeUntil = this.lastHitUntil = 0;
       this.bullets.length = 0;
       this.scored.clear();
       this.recoverUntil = 0;
@@ -153,12 +156,16 @@ export class RangeSession {
         break;
       }
     const records = this.trials();
-    this.winner = activeTrial(records.values(), now, this.connected);
+    this.run = undefined;
+    for (let lane = 0; lane < LANES.length; lane++) {
+      const trial = activeTrial(records.values(), now, this.connected, lane);
+      this.lanes[lane] = trial;
+      if (trial?.owner === this.myId) this.run = trial;
+    }
     const mine = records.get(this.myId);
     if (!mine || mine.status !== "active") return;
     let result = mine;
     if (now >= mine.end) result = finishTrial(mine);
-    else if (mine.destroyed === TARGETS.length) return;
     else if (!inFiringBay(position))
       result = finishTrial(mine, "Left the firing bay");
     // Dragon self-destruct deliberately leaves the hands empty until detonation.
@@ -167,21 +174,23 @@ export class RangeSession {
       (heldWeapon && heldWeapon !== mine.weapon)
     )
       result = finishTrial(mine, "Dropped or changed weapon");
-    else if (this.winner && this.winner.owner !== this.myId)
-      result = finishTrial(mine, "Range reserved by another player");
-    if (result !== mine) {
-      this.save(result);
-      if (!this.winner) this.world.reset(PLATE_SCOPE);
-    }
+    else if (!this.run)
+      result = finishTrial(mine, "Lane taken by another player");
+    if (result !== mine) this.save(result);
   }
-  save(trial: Trial) {
+  private save(trial: Trial) {
     this.world?.setRecord(RANGE_SCOPE, this.myId, trial);
-    if (this.winner?.owner === this.myId)
-      this.winner = trial.status === "active" ? trial : undefined;
+    if (this.run?.id === trial.id) {
+      this.run =
+        trial.status === "active" || trial.status === "passed"
+          ? trial
+          : undefined;
+      this.lanes[trial.lane] = this.run;
+    }
   }
   start(
     weapon: WeaponId | undefined,
-    tier: Tier,
+    lane: number,
     now = this.stepTime,
     position = this.playerPosition,
   ) {
@@ -189,21 +198,45 @@ export class RangeSession {
       this.say("Pick up a gun first.", now);
       return;
     }
-    if (!this.world || !inFiringBay(position)) return;
-    const winner = activeTrial(this.trials().values(), now, this.connected);
-    if (winner) {
-      this.say(`${winner.name} is using the range. Wait for the result.`, now);
+    if (!this.world || !inFiringBay(position) || !LANE_TARGETS[lane]) return;
+    const mine = this.mine;
+    const occupant = activeTrial(
+      this.trials().values(),
+      now,
+      this.connected,
+      lane,
+    );
+    if (occupant && occupant.owner !== this.myId) {
+      this.say(`${occupant.name} is using lane ${lane + 1}.`, now);
       return;
     }
-    const trial = createTrial(this.myId, this.name, weapon, tier, now);
-    this.world.reset(PLATE_SCOPE);
-    this.world.setRecord(RANGE_SCOPE, this.myId, trial);
-    this.winner = trial;
+    if (mine?.status === "active" && mine.end > now && mine.lane !== lane) {
+      this.say(`Finish lane ${mine.lane + 1} first.`, now);
+      return;
+    }
+    if (this.run) this.lanes[this.run.lane] = undefined;
+    const trial = createTrial(
+      this.myId,
+      this.name,
+      weapon,
+      lane,
+      now,
+      mine?.bests,
+    );
+    // Refresh just these faces. A global reset would undo friends' practice hits.
+    for (const index of LANE_TARGETS[lane]) {
+      this.world.setRecord(PLATE_SCOPE, TARGETS[index].plateId, {
+        owner: this.myId,
+        time: now,
+        damage: 0,
+      } satisfies PracticeHit);
+    }
+    this.run = trial;
+    this.save(trial);
     this.scored.clear();
-    this.lastHitUntil = 0;
+    this.lastHitUntil = this.noticeUntil = 0;
     this.restock();
     this.recoverUntil = 0;
-    this.say("Trial begins in 3 seconds. Face downrange.", now);
   }
   private say(notice: string, now: number) {
     this.notice = notice;
@@ -214,17 +247,19 @@ export class RangeSession {
   }
   canScore(now: number) {
     return (
-      this.winner?.owner === this.myId &&
-      this.winner.status === "active" &&
-      this.winner.destroyed < TARGETS.length &&
-      now >= this.winner.start &&
-      now < this.winner.end
+      this.run?.status === "active" &&
+      now >= this.run.start &&
+      now < this.run.end
     );
+  }
+  canAimAt(index: number) {
+    return this.lanes[TARGETS[index].lane] === this.run;
   }
   /** Every consumer, including aim assist and proximity charges, sees the same faces. */
   target(index: number, now: number) {
-    const target = targetAt(index, this.winner, now);
-    if (!this.winner && this.world) {
+    const trial = this.lanes[TARGETS[index].lane];
+    const target = targetAt(index, trial, now);
+    if (!trial && this.world) {
       this.practice ??= this.world.records<PracticeHit>(PLATE_SCOPE);
       const hit = this.practice.get(TARGETS[index].plateId);
       if (!hit) return target;
@@ -252,7 +287,7 @@ export class RangeSession {
   // A render frame (especially on a peer) can arrive after the carriage
   // has moved. Reconstruct the pose and inherited motion at impact.
   impact(index: number, now: number) {
-    const trial = this.winner;
+    const trial = this.lanes[TARGETS[index].lane];
     const strike = trial?.impacts?.[index];
     const at = trial && strike ? trial.start + strike.elapsed : now;
     const target = this.target(index, at);
@@ -282,7 +317,11 @@ export class RangeSession {
       let target = this.target(index, now);
       // Refine the crossing time on a moving/turning plane within this
       // short step. The disc, its facing and its rings are tested there.
-      if (secondsPerMetre && this.winner && this.winner.tier !== "bronze") {
+      if (
+        secondsPerMetre &&
+        this.lanes[TARGETS[index].lane] &&
+        TARGETS[index].lane > 0
+      ) {
         for (let i = 0; i < 2; i++) {
           const nx = Math.sin(target.angle),
             nz = Math.cos(target.angle);
@@ -311,7 +350,8 @@ export class RangeSession {
 
   private damagePractice(index: number, now: number, hit?: TargetHit) {
     const target = this.target(index, now);
-    if (!this.world || !target.visible) return false;
+    if (!this.world || !target.visible || this.lanes[TARGETS[index].lane])
+      return false;
     // A proximity blast shatters the whole face, just as in a trial.
     const damage = hit ? damageAfterHit(target.damage, hit) : TARGET_HP;
     const holes = hit && holesAfterHit(target.holes, hit, damage);
@@ -326,13 +366,13 @@ export class RangeSession {
   }
 
   private credit(hit: TargetHit, now: number, scoring: boolean) {
-    if (this.winner && !scoring) return;
+    if (!this.canAimAt(hit.index) || (this.run && !scoring)) return;
     this.lastHitUntil = now + 0.2;
     this.lastHitPoints = scoring ? hit.points : 0;
-    if (!this.winner) {
+    if (!this.run) {
       this.lastHitBroke = this.damagePractice(hit.index, now, hit);
     } else {
-      const trial = recordShot(this.winner, [hit], now, false);
+      const trial = recordShot(this.run, [hit], now, false);
       this.lastHitBroke = trial.damage[hit.index] === TARGET_HP;
       this.save(trial);
     }
@@ -341,11 +381,11 @@ export class RangeSession {
 
   // Count attempts when fired, even if the timer expires during flight.
   private attempt(weapon: WeaponId, now: number, shotId: string) {
-    if (!this.canScore(now) || !this.winner || this.winner.weapon !== weapon)
+    if (!this.canScore(now) || !this.run || this.run.weapon !== weapon)
       return false;
     if (this.scored.has(shotId)) return null;
     this.scored.add(shotId);
-    this.save(recordShot(this.winner, [], now));
+    this.save(recordShot(this.run, [], now));
     return true;
   }
 
@@ -441,7 +481,7 @@ export class RangeSession {
       id,
       weapon,
       time,
-      trialId: this.winner?.id,
+      trialId: this.run?.id,
       scoring,
       origin: muzzle.clone(),
       velocity,
@@ -470,7 +510,7 @@ export class RangeSession {
         const wall = cast(start, direction, distance, contact);
         const secondsPerMetre = (bullet.age - age) / distance;
         const hit =
-          trialId === this.winner?.id
+          trialId === this.run?.id
             ? this.trace(
                 start,
                 direction,
@@ -513,13 +553,13 @@ export class RangeSession {
   launchMine(token: string, now: number) {
     if (
       !this.canScore(now) ||
-      this.winner?.weapon !== "dragon" ||
+      this.run?.weapon !== "dragon" ||
       this.scored.has(token) ||
-      this.winner.pendingMines.includes(token)
+      this.run.pendingMines.includes(token)
     )
       return;
     this.scored.add(token);
-    const trial = recordShot(this.winner, [], now);
+    const trial = recordShot(this.run, [], now);
     this.save({ ...trial, pendingMines: [...trial.pendingMines, token] });
   }
   explode(
@@ -528,15 +568,11 @@ export class RangeSession {
     trialId: string | undefined,
     token?: string,
   ) {
-    if (
-      this.canScore(now) &&
-      this.winner &&
-      this.winner.id === trialId &&
-      token
-    ) {
+    if (this.canScore(now) && this.run && this.run.id === trialId && token) {
       // Consuming the token also suppresses duplicate explosions and effects.
-      if (!this.winner.pendingMines.includes(token)) return;
-      const hits = TARGETS.map((_, i) => this.target(i, now))
+      if (!this.run.pendingMines.includes(token)) return;
+      const hits = LANE_TARGETS[this.run.lane]
+        .map((i) => this.target(i, now))
         .filter((t) => t.visible && t.point.distanceTo(position) <= 4)
         .map((t) => ({
           index: t.index,
@@ -547,12 +583,12 @@ export class RangeSession {
           contact: { x: 0, y: 0 },
         }));
       const trial = {
-        ...this.winner,
-        pendingMines: this.winner.pendingMines.filter((id) => id !== token),
+        ...this.run,
+        pendingMines: this.run.pendingMines.filter((id) => id !== token),
       };
       this.save(recordShot(trial, hits, now, false));
       this.recoverUntil = now + 10;
-    } else if (!trialId && !this.winner && this.world) {
+    } else if (!trialId && !this.run && this.world) {
       for (const i of TARGETS.keys()) {
         const target = this.target(i, now);
         if (target.visible && target.point.distanceToSquared(position) <= 16)

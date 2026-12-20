@@ -135,6 +135,7 @@ export function useGunBehavior(): EquipmentBehavior {
       if (gun.lock >= 0) {
         const target = range.target(gun.lock, rangeTime);
         if (
+          !range.canAimAt(gun.lock) ||
           !target.visible ||
           target.point
             .sub(ctx.camera.position)
@@ -155,7 +156,7 @@ export function useGunBehavior(): EquipmentBehavior {
         let best = 0.999;
         for (const i of TARGETS.keys()) {
           const target = range.target(i, rangeTime);
-          if (!target.visible) continue;
+          if (!range.canAimAt(i) || !target.visible) continue;
           const alignment = target.point
             .sub(ctx.camera.position)
             .normalize()
@@ -180,11 +181,7 @@ export function useGunBehavior(): EquipmentBehavior {
           ray,
         );
       const direction = ctx.handling.advance(ray, ctx.delta);
-      const firing =
-        ctx.firing &&
-        (!range.winner ||
-          range.winner.owner !== range.myId ||
-          rangeTime >= range.winner.start);
+      const firing = ctx.firing && (!range.run || rangeTime >= range.run.start);
       // Ease in and out on the movement clock. Keep the weapon shouldered
       // between shots, even for short taps while sprint is toggled on.
       gun.sprint = sprintProgress(gun, ctx.delta);
@@ -213,7 +210,7 @@ export function useGunBehavior(): EquipmentBehavior {
               launcher: range.myId,
               armedAt: rangeTime + 0.8,
               expires: rangeTime + 8,
-              trialId: range.winner?.id,
+              trialId: range.run?.id,
               mineId: `${ctx.id}:${rangeTime}`,
             };
             range.launchMine(data.mineId, rangeTime);

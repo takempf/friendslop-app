@@ -12,7 +12,7 @@
   background: #0e0f10;
   color: #f6f6f6;
   font:
-    500 44px/1 "Geist Variable",
+    500 36px/1 "Geist Variable",
     sans-serif;
   letter-spacing: normal;
   white-space: nowrap;
@@ -29,7 +29,7 @@
 
 .display header {
   gap: 32px;
-  font-size: 66px;
+  font-size: 54px;
   border-bottom: 3px solid #525356;
 }
 
@@ -57,7 +57,7 @@
   background: #e3e4e5;
   color: #101113;
   font:
-    700 78px/1 "Geist Variable",
+    700 62px/1 "Geist Variable",
     sans-serif;
 }
 

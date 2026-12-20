@@ -21,6 +21,11 @@ export function RangeHUD() {
           </div>
         ))}
       </div>
+      <div id="range-timer" role="timer" className={styles.timer} hidden>
+        <span />
+        <strong />
+        <span />
+      </div>
       <Panel
         id="range-hud"
         role="status"

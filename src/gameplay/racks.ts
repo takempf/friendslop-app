@@ -1,5 +1,5 @@
 import type Rapier from "@dimforge/rapier3d-compat";
-import { Vector3 } from "three";
+import { Quaternion, Vector3 } from "three";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import { EQUIPMENT, LAB_GUNS } from "./equipment";
 
@@ -26,7 +26,7 @@ export function freeSlot(id: number, occupied: number[]) {
 }
 
 const zero = { x: 0, y: 0, z: 0 };
-const upright = { ...zero, w: 1 };
+const orientation = new Quaternion();
 const center = new Vector3();
 
 /** Check loose objects as well as reserved slots. The seat itself is fixed. */
@@ -37,10 +37,15 @@ export function rackClear(
   slot: number,
 ) {
   const shape = body.collider(0);
-  center.fromArray(EQUIPMENT[slot].spawn).add(shape.translationWrtParent()!);
+  const { spawn, rackRotation } = EQUIPMENT[slot];
+  center.copy(shape.translationWrtParent()!).applyQuaternion(rackRotation);
+  center.x += spawn[0];
+  center.y += spawn[1];
+  center.z += spawn[2];
+  orientation.copy(shape.rotationWrtParent()!).premultiply(rackRotation);
   return !world.intersectionWithShape(
     center,
-    shape.rotationWrtParent()!,
+    orientation,
     shape.shape,
     rapier.QueryFilterFlags.EXCLUDE_FIXED |
       rapier.QueryFilterFlags.EXCLUDE_SENSORS,
@@ -58,14 +63,17 @@ export function placeOnRack(
   id: number,
   slot: number,
 ) {
-  const [x, y, z] = EQUIPMENT[slot].spawn;
+  const {
+    spawn: [x, y, z],
+    rackRotation,
+  } = EQUIPMENT[slot];
   body.setBodyType(rapier.RigidBodyType.KinematicPositionBased, true);
   body.setLinvel(zero, true);
   body.setAngvel(zero, true);
   body.setTranslation({ x, y, z }, true);
   body.setNextKinematicTranslation({ x, y, z });
-  body.setRotation(upright, true);
-  body.setNextKinematicRotation(upright);
+  body.setRotation(rackRotation, true);
+  body.setNextKinematicRotation(rackRotation);
   body.collider(0)?.setCollisionGroups(BALL_COLLISION_GROUPS);
   occupied[id] = slot;
 }

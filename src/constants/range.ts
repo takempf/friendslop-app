@@ -12,10 +12,14 @@ export const RANGE = {
   rackOffset: -1.85,
 } as const;
 
-export const CONSOLE_Z = (RANGE.entrance + RANGE.firingLine) / 2;
-export const CONSOLE_WALL = RANGE.x - RANGE.halfWidth;
-export function trialButton(index: number): [number, number, number] {
-  return [CONSOLE_WALL + 1.23, 1.39, CONSOLE_Z + (1 - index) * 1.33];
+export const RANGE_DESK: [number, number, number] = [
+  RANGE.x - RANGE.halfWidth + 0.95,
+  1.64,
+  (RANGE.entrance + RANGE.firingLine) / 2,
+];
+
+export function trialButton(lane: number): [number, number, number] {
+  return [LANES[lane], 0.84, RANGE.firingLine + 0.5];
 }
 
 export const LANES = [-1, 0, 1].map((side) => RANGE.x + side * RANGE.laneWidth);
@@ -35,6 +39,10 @@ export const TARGETS = [8, 14, 20, 30, 40, 50].map((distance, index) => {
     plateId: 6 + index,
   };
 });
+
+export const LANE_TARGETS = LANES.map((_, lane) =>
+  TARGETS.flatMap((target, i) => (target.lane === lane ? [i] : [])),
+);
 
 export function inRange(p: { x: number; z: number }) {
   return (

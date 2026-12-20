@@ -15,8 +15,7 @@ import {
   RANGE,
   TARGETS,
   TARGET_RADIUS,
-  CONSOLE_Z,
-  CONSOLE_WALL,
+  RANGE_DESK,
   trialButton,
 } from "@/constants/range";
 import {
@@ -269,24 +268,26 @@ it("opens all three booths onto two targets and contains each shot at the new ba
     expect(ray([x, y, z], [x, -1, z])?.timeOfImpact).toBeCloseTo(y - 0.91);
   }
 });
-it("lets a player walk to and use all three trial buttons with a weapon", () => {
-  const eye: Point = [CONSOLE_WALL + 2.6, 1.83, CONSOLE_Z];
+it("lets a player reach the range terminal and all three start buttons", () => {
+  const eye: Point = [RANGE_DESK[0] + 1.8, 1.83, RANGE_DESK[2]];
   walk(
     [RANGE.x, 1.04, RANGE.entrance - 2],
     [eye[0], 1.04, RANGE.entrance - 2],
     [eye[0], 1.04, eye[2]],
   );
-  for (let i = 0; i < 3; i++) {
-    const button = trialButton(i);
-    expect(new Vector3(...eye).distanceTo(new Vector3(...button))).toBeLessThan(
-      2.5,
-    );
-    expect(ray(eye, button)).toBeNull();
+  expect(ray(eye, RANGE_DESK)).toBeNull();
+  for (const [lane, x] of LANES.entries()) {
+    const button = trialButton(lane);
+    const from: Point = [x, 1.83, RANGE.firingLine + 1.6];
+    expect(
+      new Vector3(...from).distanceTo(new Vector3(...button)),
+    ).toBeLessThan(2.5);
+    expect(ray(from, button)).toBeNull();
   }
 });
-it("keeps moving targets clear of the practice plate stands for a full gold trial", () => {
-  const trial = createTrial(1, "Tester", "dragon", "gold", 0);
+it("keeps moving targets clear of the practice plate stands throughout each run", () => {
   for (const [index, { lane }] of TARGETS.entries()) {
+    const trial = createTrial(1, "Tester", "dragon", lane, 0);
     const origin: Point = [LANES[lane], 1.83, RANGE.firingLine + 1.4];
     for (let t = trial.start; t < trial.end; t += 0.1) {
       const { point, angle } = targetAt(index, trial, t);

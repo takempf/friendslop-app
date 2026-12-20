@@ -8,11 +8,13 @@ export function WorldSign({
   width = 3,
   height = 2,
   accent = "#efbf59",
+  lettering = false,
 }: {
   lines: string[];
   width?: number;
   height?: number;
   accent?: string;
+  lettering?: boolean;
 }) {
   const [texture] = useState(() => {
     const canvas = document.createElement("canvas");
@@ -29,10 +31,13 @@ export function WorldSign({
     const ctx = (t.image as HTMLCanvasElement).getContext("2d");
     if (!ctx) return;
     const { width: w, height: h } = ctx.canvas;
-    ctx.fillStyle = "#102230";
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, 0.018 * w, h);
+    ctx.clearRect(0, 0, w, h);
+    if (!lettering) {
+      ctx.fillStyle = "#102230";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, 0.018 * w, h);
+    }
     const row = (h * 0.8) / Math.max(1, lines.length);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -49,24 +54,35 @@ export function WorldSign({
       const measured = ctx.measureText(line).width;
       if (measured > w * 0.8)
         ctx.font = gameFont((size * w * 0.8) / measured, weight);
-      ctx.fillText(line, w * 0.51, h * 0.1 + row * (i + 0.5));
+      ctx.fillText(
+        line,
+        w * (lettering ? 0.5 : 0.51),
+        h * 0.1 + row * (i + 0.5),
+      );
     });
     t.needsUpdate = true;
-  }, [lines, accent]);
+  }, [lines, accent, lettering]);
   useEffect(() => () => textureRef.current.dispose(), []);
   return (
     <group>
-      <mesh position={[0, 0, -0.08]}>
-        <boxGeometry args={[width + 0.06, height + 0.06, 0.14]} />
-        <meshStandardMaterial
-          color="#364859"
-          roughness={0.36}
-          metalness={0.5}
-        />
-      </mesh>
+      {!lettering && (
+        <mesh position={[0, 0, -0.08]}>
+          <boxGeometry args={[width + 0.06, height + 0.06, 0.14]} />
+          <meshStandardMaterial
+            color="#364859"
+            roughness={0.36}
+            metalness={0.5}
+          />
+        </mesh>
+      )}
       <mesh>
         <planeGeometry args={[width, height]} />
-        <meshBasicMaterial map={texture} />
+        <meshBasicMaterial
+          map={texture}
+          transparent={lettering}
+          depthWrite={!lettering}
+          toneMapped={!lettering}
+        />
       </mesh>
     </group>
   );

@@ -77,10 +77,10 @@ export function useRangeRules() {
     // existing trial records, targets and effects, including catch-up steps.
     const now = (performance.timeOrigin + deadlineMs) / 1000;
     const weapon = EQUIPMENT[heldEntityRef.current]?.variant;
-    const trial = range.winner;
+    const trial = range.run;
     const armed =
       !weapon &&
-      trial?.owner === range.myId &&
+      trial !== undefined &&
       GUNS.some(({ id }) => {
         const data = entityGameData.current.get(id);
         return (

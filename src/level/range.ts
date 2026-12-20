@@ -1,10 +1,7 @@
-import {
-  CONSOLE_Z,
-  CONSOLE_WALL,
-  LANES,
-  RANGE,
-  TARGETS,
-} from "@/constants/range";
+import { LANES, RANGE, RANGE_DESK, TARGETS } from "@/constants/range";
+import { RANGE_STANDS } from "@/constants/weaponStands";
+import { weaponStands } from "./weaponStands";
+import { controlDesk } from "./controlDesk";
 import type { Room } from "./layout";
 import { lightTray } from "./fixtures";
 import { flutedBand, fluteInset } from "./fluting";
@@ -162,36 +159,11 @@ function firingLineFixtures(room: Room) {
   }
 }
 
-function equipmentStand(room: Room, x: number) {
-  const z = RANGE.rackZ;
-  room.solid("steel", [x, 0.055, z], [1.66, 0.11, 0.95]);
-  room.solid("concrete", [x, 0.46, z], [1.78, 0.7, 1.05]);
-  room.solid("obsidian", [x, 0.86, z], [1.86, 0.1, 1.16]);
-  room.trim("warm", [x, 0.797, z + 0.53], [1.66, 0.019, 0.018]);
-  for (const s of [-1, 1]) {
-    const seat = x + s * 0.425;
-    room.trim("rubber", [seat, 0.91, z], [0.76, 0.018, 1.04]);
-    for (const side of [-1, 1])
-      room.trim("aluminum", [seat + side * 0.052, 0.965, z], [0.02, 0.1, 0.28]);
-  }
-}
-
-function consoleBay(room: Room) {
-  const x = CONSOLE_WALL,
-    z = CONSOLE_Z;
-  room.trim("obsidian", [x + 0.35, 2.7, z], [0.28, 2.46, 5.28]);
-  room.trim("cool", [x + 0.46, 3.97, z], [0.14, 0.06, 5.08]);
-  room.solid("concrete", [x + 0.61, 0.85, z], [0.82, 1.7, 4.24]);
-  room.trim("blue", [x + 1.06, 1.39, z], [0.2, 0.79, 4.26]);
-  room.trim("obsidian", [x + 1.09, 0.96, z], [0.32, 0.08, 4.34]);
-  room.trim("cool", [x + 1.035, 0.18, z], [0.05, 0.042, 4]);
-}
-
 export function fitRange(room: Room) {
   shell(room);
-  consoleBay(room);
+  controlDesk(room, RANGE_DESK);
   firingLineFixtures(room);
-  for (const x of LANES) equipmentStand(room, x + RANGE.rackOffset);
+  weaponStands(room, RANGE_STANDS);
   for (const { x, z } of TARGETS) rail(room, x, z);
   mountPlates(room);
 }

@@ -52,7 +52,7 @@ export function leadTarget(
   const distance = eye.distanceTo(target.point) + def.hold[2] + def.muzzleZ;
   const flight = Math.max(0, distance) / def.speed;
   const point =
-    range.winner && range.winner.tier !== "bronze"
+    range.run && range.run.lane > 0
       ? range.target(index, time + flight + delay).point
       : target.point;
   return out.subVectors(point, eye).normalize();

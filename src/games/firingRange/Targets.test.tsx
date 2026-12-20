@@ -148,9 +148,9 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   expect(face.count).toBe(TARGETS.length);
   expect(bar.hidden).toBe(false);
   expect(fill.style.transform).toBe("scaleX(1)");
-  range.start("falcon9", "bronze", now, eye);
+  range.start("falcon9", 0, now, eye);
   advance(0.08);
-  expect(face.count).toBe(0);
+  expect(face.count).toBe(TARGETS.length - 2);
   expect([...bars].every((bar) => bar.hidden)).toBe(true);
   expect(sound).toHaveBeenCalledOnce();
   now += 3;
@@ -176,13 +176,15 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   expect(fill.style.transform).toBe("scaleX(1)");
   expect(range.mine?.status).toBe("failed");
 
-  // Gold faces turn in 3D. Their bars only translate in screen space.
-  range.start("falcon9", "gold", now, eye);
+  // Lane three faces turn in 3D. Their bars only translate in screen space.
+  eye.x = TARGETS[2].x;
+  camera.position.copy(eye);
+  range.start("falcon9", 2, now, eye);
   now += 3.5;
   advance(0.24);
-  const target = range.target(0, now);
+  const target = range.target(2, now);
   expect(target.angle).toBeGreaterThan(0);
-  face.getMatrixAt(0, matrix);
+  face.getMatrixAt(2, matrix);
   expect(
     new Vector3().setFromMatrixPosition(matrix).distanceTo(target.point),
   ).toBeLessThan(1e-5);
@@ -191,7 +193,7 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
     .clone()
     .add(new Vector3(0, 0.93, 0))
     .project(camera);
-  expect(bar.style.transform).toBe(
+  expect(bars[2].style.transform).toBe(
     `translate3d(${(1 + anchor.x) * 400}px, ${(1 - anchor.y) * 300}px, 0)`,
   );
 });
@@ -228,7 +230,7 @@ it("sprays ceramic dust at a non-breaking bullet strike without losing the targe
   let now = 104;
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
   onTestFinished(() => clock.mockRestore());
-  range.start("falcon9", "bronze", 100, eye);
+  range.start("falcon9", 0, 100, eye);
   range.update(now, eye, "falcon9");
   advance(0);
   const muzzle = eye.clone().add(new Vector3(0.43, -0.12, -0.5));
@@ -254,21 +256,22 @@ it("keeps holes fixed to a moving target until it shatters", async () => {
   let now = 103;
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
   onTestFinished(() => clock.mockRestore());
-  range.start("falcon9", "silver", 100, eye);
+  eye.x = TARGETS[1].x;
+  range.start("falcon9", 1, 100, eye);
   const holes = scene.getObjectByName("range:bullet-holes") as InstancedMesh;
   const faces = scene.getObjectByName("range:targets") as InstancedMesh;
   const clear = () => undefined;
   const localMark = () => {
     const pose = new Matrix4(),
       mark = new Matrix4();
-    faces.getMatrixAt(0, pose);
+    faces.getMatrixAt(1, pose);
     holes.getMatrixAt(0, mark);
     return pose.invert().multiply(mark);
   };
   function shoot(i: number) {
     range.update(now, eye, "falcon9");
     const muzzle = range
-      .target(0, now)
+      .target(1, now)
       .point.add(new Vector3(0.09 * i, 0.2, 1));
     range.launch("falcon9", String(i), eye, muzzle, downrange, clear);
     now += 0.08;
@@ -289,7 +292,7 @@ it("keeps holes fixed to a moving target until it shatters", async () => {
   expect(holes.count).toBe(3);
   shoot(4);
   expect(holes.count).toBe(0);
-  expect(range.target(0, now).visible).toBe(false);
+  expect(range.target(1, now).visible).toBe(false);
 });
 
 it("keeps six rapid breaks full-size for five seconds each, with little rebound on the range deck", async () => {
