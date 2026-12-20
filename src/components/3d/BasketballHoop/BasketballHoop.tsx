@@ -1,21 +1,27 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   RigidBody,
   CuboidCollider,
   TrimeshCollider,
   type RapierRigidBody,
+  useAfterPhysicsStep,
 } from "@react-three/rapier";
 import * as THREE from "three";
 import { rimEnamel, rimHardware, ringCollider } from "./rim";
-import { BASKET_CUE } from "@/games/basketball/scoring";
+import { createBackboardDisplay } from "./backboard";
+import { BACKBOARD_CUE, BASKET_CUE } from "@/games/basketball/scoring";
 import { useGameSync } from "@/sync/GameSyncProvider";
-import { getPlayerLightColor } from "@/utils/colors";
+import { COLOR_POOL } from "@/utils/colors";
+import { useEquipment } from "@/gameplay/EquipmentContext";
+import type { SessionRecord } from "@/sync/ISharedWorld";
 import { gameConfig } from "@/config";
-import { impactRef } from "@/level/impactSurface";
+import { impactRef, impactTags } from "@/level/impactSurface";
+import type { Daylight } from "@/level/Daylight";
 import { BasketballNet } from "@/components/3d/BasketballNet/BasketballNet";
 import {
   type Hoop,
+  BALL_COUNT,
   BOARD_Y,
   BOARD_WIDTH,
   BOARD_HEIGHT,
@@ -25,6 +31,8 @@ import {
   RIM_BRACKET_LENGTH,
   BACKBOARD_SQUARE_WIDTH,
   BACKBOARD_SQUARE_HEIGHT,
+  BACKBOARD_SQUARE_RADIUS,
+  BACKBOARD_SQUARE_STROKE,
 } from "@/constants/basketball";
 
 const orange = "#ff560b";
@@ -60,135 +68,136 @@ const extrusion = {
   bevelSegments: 4,
   curveSegments: 6,
 };
-const stripWidth = BOARD_WIDTH - 0.05;
-const stripHeight = BOARD_HEIGHT - 0.05;
-const corner = 0.06;
-const stroke = 0.023;
-const strip = roundedRect(stripWidth, stripHeight, corner, stroke);
-const edges = [-1, 1].flatMap((side) => [
-  {
-    x: 0,
-    y: (side * (stripHeight - stroke)) / 2,
-    width: stripWidth - 2 * corner,
-    height: stroke,
-  },
-  {
-    x: (side * (stripWidth - stroke)) / 2,
-    y: 0,
-    width: stroke,
-    height: stripHeight - 2 * corner,
-  },
-]);
+// Give the satin paint a small rolled edge that catches the overhead lights.
+const paintEdge = 0.002;
 const box = roundedRect(
-  BACKBOARD_SQUARE_WIDTH,
-  BACKBOARD_SQUARE_HEIGHT,
-  0.05,
-  0.04,
+  BACKBOARD_SQUARE_WIDTH - 2 * paintEdge,
+  BACKBOARD_SQUARE_HEIGHT - 2 * paintEdge,
+  BACKBOARD_SQUARE_RADIUS - paintEdge,
+  BACKBOARD_SQUARE_STROKE - 2 * paintEdge,
 );
+const paint = {
+  depth: 0.001,
+  bevelSize: paintEdge,
+  bevelThickness: 0.001,
+  bevelSegments: 2,
+  curveSegments: 6,
+};
 
-// The strip emits into the court. Model the short falloff from its diffuser
-// onto the adjacent matte face using the same rounded contour as the lens.
-function boardGlow(
-  shader: Parameters<THREE.MeshStandardMaterial["onBeforeCompile"]>[0],
-) {
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nvarying vec3 vBoard;")
-    .replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\nvBoard = position;",
-    );
-  shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nvarying vec3 vBoard;")
-    .replace(
-      "#include <color_fragment>",
-      `#include <color_fragment>
-      vec2 q = abs(vBoard.xy) - vec2(${stripWidth / 2 - corner}, ${stripHeight / 2 - corner});
-      float outer = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - ${corner};
-      float gap = max(0., abs(outer + ${stroke / 2}) - ${stroke / 2});
-      // Matte composite inset in a satin metal edge, with a narrow gasket
-      // around the diffuser. Filter the reveal as the board recedes.
-      float aa = max(.0001, .5*fwidth(outer));
-      float rail = smoothstep(.014-aa,.016+aa,outer);
-      float seal = 1.-smoothstep(.002-aa,.005+aa,gap);
-      float front = step(vBoard.z,0.);
-      diffuseColor.rgb *= 1.-.74*seal*front;
-      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.086,.104,.132),rail);
-      float joint = abs(vBoard.z - ${extrusion.depth * 0.58});
-      diffuseColor.rgb *= 1.-.78*rail*(1.-smoothstep(.001,.003+fwidth(joint),joint));`,
-    )
-    .replace(
-      "#include <roughnessmap_fragment>",
-      `#include <roughnessmap_fragment>
-      roughnessFactor = mix(roughnessFactor,.36,rail);`,
-    )
-    .replace(
-      "#include <metalnessmap_fragment>",
-      `#include <metalnessmap_fragment>
-      metalnessFactor = mix(metalnessFactor,.45,rail);`,
-    )
-    .replace(
-      "#include <emissivemap_fragment>",
-      `#include <emissivemap_fragment>
-      totalEmissiveRadiance *= step(vBoard.z, 0.) * (0.8 * exp(-gap * 85.) + 0.2 * exp(-gap * 24.));`,
-    );
-}
-
-function useScoreLight(hoop: Hoop) {
-  const boardMaterial = useRef<THREE.MeshStandardMaterial>(null);
+function useBackboard(end: Hoop["end"], sky?: Daylight) {
+  const body = useRef<RapierRigidBody>(null);
+  const spill = useRef<THREE.RectAreaLight>(null);
+  const [display] = useState(createBackboardDisplay);
   const { myId, myColorIndex, getPlayers, sync } = useGameSync();
-  const remaining = useRef(0);
-  const round = useRef("");
-  const lens = useRef<THREE.MeshStandardMaterial>(null);
-  const lights = useRef<(THREE.RectAreaLight | null)[]>([]);
+  const { bodyRefs, ownedEntityIds, entityGameData } = useEquipment();
+  const touching = useRef(0);
+  const world = sync?.world;
 
-  // Point totals are shared. The perimeter flash belongs to the scoring end.
-  useEffect(() => {
-    if (!sync) return;
-    return sync.world.listen(BASKET_CUE, (cue) => {
-      if (
-        cue.end !== hoop.end ||
-        typeof cue.shooter !== "number" ||
-        cue.round !== sync.world.epoch("scores") ||
-        !lens.current
-      )
-        return;
-      const index =
-        cue.shooter === myId
-          ? myColorIndex
-          : (getPlayers().get(cue.shooter)?.colorIndex ?? 0);
-      lens.current.emissive.set(getPlayerLightColor(index));
-      round.current = cue.round;
-      remaining.current = 3;
+  // Read the solved point in board-local metres on every fixed step. A ball
+  // can already have bounced clear by the end of a multi-step render frame.
+  useAfterPhysicsStep((physics) => {
+    if (!world || !body.current?.numColliders()) return;
+    const board = body.current.collider(0);
+    let contacts = 0;
+    physics.contactPairsWith(board, (other) => {
+      const ball = other.parent();
+      if (!ball?.isDynamic()) return;
+      const id = bodyRefs.current.indexOf(ball);
+      if (id < 0 || id >= BALL_COUNT || !ownedEntityIds.current.has(id)) return;
+      physics.contactPair(board, other, (manifold, flipped) => {
+        if (!manifold.numContacts()) return;
+        const bit = 1 << id;
+        if (touching.current & bit) {
+          contacts |= bit;
+          return;
+        }
+        if (manifold.contactImpulse(0) <= 0) return;
+        const point = flipped
+          ? manifold.localContactPoint2(0)
+          : manifold.localContactPoint1(0);
+        if (!point) return;
+        contacts |= bit;
+        const shot = entityGameData.current.get(id);
+        world.emit(BACKBOARD_CUE, {
+          id: `${end}:${id}:${Date.now()}`,
+          round: shot?.round ?? world.epoch("scores"),
+          shooter: shot?.shooter ?? myId,
+          colorIndex: shot ? shot.colorIndex : myColorIndex,
+          end,
+          x: point.x,
+          y: point.y,
+        });
+      });
     });
-  }, [sync, hoop, getPlayers, myId, myColorIndex]);
-
-  useFrame((_, dt) => {
-    if (!lens.current || remaining.current <= 0) return;
-    if (round.current !== sync?.world.epoch("scores")) remaining.current = 0;
-    remaining.current = Math.max(0, remaining.current - dt);
-    const power = THREE.MathUtils.smoothstep(remaining.current, 0, 0.55);
-    lens.current.emissiveIntensity = 1.4 * power;
-    if (boardMaterial.current) {
-      boardMaterial.current.emissive.copy(lens.current.emissive);
-      boardMaterial.current.emissiveIntensity = 0.5 * power;
-    }
-    for (const light of lights.current) {
-      if (!light) continue;
-      light.color.copy(lens.current.emissive);
-      light.intensity = 22 * power;
-    }
+    touching.current = contacts;
   });
 
-  return { boardMaterial, lens, lights };
+  useEffect(() => {
+    if (!world) return;
+    let round = world.epoch("scores");
+    const color = (cue: SessionRecord) => {
+      if (
+        cue.end !== end ||
+        cue.round !== round ||
+        typeof cue.shooter !== "number"
+      )
+        return;
+      const { colorIndex } = cue;
+      if (
+        typeof colorIndex === "number" &&
+        Number.isInteger(colorIndex) &&
+        colorIndex >= 0 &&
+        colorIndex < COLOR_POOL.length
+      )
+        return colorIndex;
+      // Older clients only sent the shooter ID.
+      return cue.shooter === myId
+        ? myColorIndex
+        : (getPlayers().get(cue.shooter)?.colorIndex ?? 0);
+    };
+    const stopHits = world.listen(BACKBOARD_CUE, (cue) => {
+      const index = color(cue);
+      const { x, y } = cue;
+      if (
+        index !== undefined &&
+        typeof x === "number" &&
+        Math.abs(x) <= BOARD_WIDTH / 2 &&
+        typeof y === "number" &&
+        Math.abs(y) <= BOARD_HEIGHT / 2
+      )
+        display.hit(x, y, index);
+    });
+    const stopScores = world.listen(BASKET_CUE, (cue) => {
+      const index = color(cue);
+      if (index === undefined) return;
+      // Older peers only supplied a color. Don't guess the shot value.
+      const { points } = cue;
+      display.score(index, points === 2 || points === 3 ? points : undefined);
+    });
+    const stopReset = world.subscribe(() => {
+      if (round === world.epoch("scores")) return;
+      round = world.epoch("scores");
+      display.clear();
+    }, "scores");
+    return () => {
+      stopHits();
+      stopScores();
+      stopReset();
+    };
+  }, [world, end, getPlayers, myId, myColorIndex, display]);
+
+  useFrame((_, dt) => {
+    if (spill.current) display.update(dt, spill.current, sky?.night);
+  });
+  return { body, spill, display };
 }
 
-export function BasketballHoop({ hoop }: { hoop: Hoop }) {
+export function BasketballHoop({ hoop, sky }: { hoop: Hoop; sky?: Daylight }) {
   const { end, yaw, faceX, rim } = hoop;
 
-  const { boardMaterial, lens, lights } = useScoreLight(hoop);
+  const { body: backboardRbRef, spill, display } = useBackboard(end, sky);
 
   // Refs for live restitution updates via Rapier API
-  const backboardRbRef = useRef<RapierRigidBody>(null);
   const rimRbRef = useRef<RapierRigidBody>(null);
   const prevBackboardRest = useRef(gameConfig.backboardRestitution);
   const prevRimRest = useRef(gameConfig.rimRestitution);
@@ -219,6 +228,7 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
       {/* Backboard - 72" × 42" × 3" (1.83 × 1.07 × 0.075m) */}
       <RigidBody
         ref={backboardRbRef}
+        userData={impactTags.backboard}
         type="fixed"
         position={[faceX + (end * BOARD_THICKNESS) / 2, BOARD_Y, rim.z]}
         rotation={[0, yaw, 0]}
@@ -230,52 +240,29 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
           args={[BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BOARD_THICKNESS / 2]}
         />
         <mesh
-          name="Matte backboard"
+          name="LED backboard"
           position-z={-extrusion.depth / 2}
           castShadow
           receiveShadow
         >
           <extrudeGeometry args={[board, extrusion]} />
           <meshStandardMaterial
-            ref={boardMaterial}
             color="#262930"
             roughness={0.86}
-            emissiveIntensity={0}
-            onBeforeCompile={boardGlow}
+            onBeforeCompile={display.compile}
           />
         </mesh>
+        {/* The negative Z face points into the court at both ends. */}
+        <rectAreaLight
+          ref={spill}
+          position-z={-BOARD_THICKNESS / 2 - 0.002}
+          intensity={0}
+        />
       </RigidBody>
 
-      {/* Keep the painted box and the lens outside the collision body. */}
+      {/* Keep the painted target just above the diffuser. */}
       <mesh
-        name="Score strip"
-        position={[hoop.faceX - hoop.end * 0.002, BOARD_Y, hoop.rim.z]}
-        rotation-y={-hoop.yaw}
-      >
-        <shapeGeometry args={[strip, 6]} />
-        <meshStandardMaterial
-          ref={lens}
-          color="#32383e"
-          roughness={0.8}
-          emissiveIntensity={0}
-          toneMapped={false}
-        />
-        {/* Area lights emit down local -Z. Turn them out along the lens normal. */}
-        {edges.map(({ x, y, width, height }, i) => (
-          <rectAreaLight
-            key={i}
-            ref={(light) => {
-              lights.current[i] = light;
-            }}
-            position={[x, y, 0]}
-            rotation-y={Math.PI}
-            width={width}
-            height={height}
-            intensity={0}
-          />
-        ))}
-      </mesh>
-      <mesh
+        name="Backboard target"
         position={[
           faceX - end * 0.002,
           RIM_Y + BACKBOARD_SQUARE_HEIGHT / 2,
@@ -283,12 +270,13 @@ export function BasketballHoop({ hoop }: { hoop: Hoop }) {
         ]}
         rotation-y={-yaw}
       >
-        <shapeGeometry args={[box, 6]} />
-        <meshBasicMaterial color={orange} toneMapped={false} />
+        <extrudeGeometry args={[box, paint]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.32} />
       </mesh>
 
       <RigidBody
         ref={rimRbRef}
+        userData={impactTags.rim}
         type="fixed"
         position={rim}
         rotation={[0, yaw, 0]}

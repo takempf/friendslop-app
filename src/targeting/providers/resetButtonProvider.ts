@@ -4,7 +4,13 @@ import {
   type TargetProvider,
   type TargetingContext,
 } from "../types";
-import { INTERACTION_RANGE, RESET_BUTTON_POS } from "@/constants/basketball";
+import type { Ray } from "three";
+import {
+  INTERACTION_RANGE,
+  SCOREBOARDS,
+  RESET_BUTTON_SIZE,
+} from "@/constants/basketball";
+import { panelHitDistance } from "../screenRay";
 
 export class ResetButtonProvider implements TargetProvider {
   public readonly kind = TARGET_KINDS.resetButton;
@@ -13,12 +19,18 @@ export class ResetButtonProvider implements TargetProvider {
     return !ctx.isHoldingEquipment;
   }
 
-  public collect(ctx: TargetingContext, out: TargetCandidate[]): void {
-    if (RESET_BUTTON_POS.distanceTo(ctx.cameraPosition) <= INTERACTION_RANGE) {
+  public collect(
+    ctx: TargetingContext,
+    out: TargetCandidate[],
+    ray: Ray,
+  ): void {
+    for (const { id, button } of SCOREBOARDS) {
+      if (button.distanceTo(ctx.cameraPosition) > INTERACTION_RANGE) continue;
       out.push({
-        id: "button:reset",
+        id,
         kind: this.kind,
-        point: RESET_BUTTON_POS,
+        point: button,
+        centerHitDistance: panelHitDistance(ray, button, RESET_BUTTON_SIZE),
       });
     }
   }

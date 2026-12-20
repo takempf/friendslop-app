@@ -16,6 +16,7 @@ import {
 } from "@react-three/rapier";
 import * as THREE from "three";
 import { gameConfig } from "@/config";
+import { impactTags } from "@/level/impactSurface";
 import { useInput } from "@/input/useInput";
 import { aimCursor } from "@/input/aimCursor";
 import { updateFieldOfView } from "./fieldOfView";
@@ -208,7 +209,7 @@ export function PlayerController({
         position={spawn.position}
         colliders={false}
         mass={PLAYER_MASS}
-        userData={{ material: "player" }}
+        userData={impactTags.player}
         type="dynamic"
         enabledRotations={[false, false, false]}
       >

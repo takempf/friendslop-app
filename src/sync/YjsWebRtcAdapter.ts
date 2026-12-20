@@ -31,6 +31,8 @@ export class YjsWebRtcAdapter implements IGameSync {
     this.cues.push({ scope, record, at: networkTime() });
   }
 
+  public onLocalAppearance: (colorIndex: number, emojiIndex: number) => void =
+    () => {};
   public onPlayerJoin: (clientId: number, state: PlayerState) => void =
     () => {};
   public onPlayerLeave: (clientId: number) => void = () => {};
@@ -113,10 +115,6 @@ export class YjsWebRtcAdapter implements IGameSync {
     return this._colorIndex;
   }
 
-  public get myColorAssigned(): boolean {
-    return this._colorAssigned;
-  }
-
   public get myEmojiIndex(): number {
     return this._emojiIndex;
   }
@@ -129,11 +127,18 @@ export class YjsWebRtcAdapter implements IGameSync {
     if (localStream) {
       this.localStream = localStream;
     }
-    const partykitHost = import.meta.env.VITE_PARTYKIT_HOST;
-    const signalingServerUrl =
-      import.meta.env.DEV || !partykitHost
-        ? `wss://${window.location.host}/party/y-webrtc-signaling`
-        : `wss://${partykitHost}/party/y-webrtc-signaling`;
+    const signalingHost = import.meta.env.VITE_SIGNALING_HOST;
+    if (!import.meta.env.DEV && !signalingHost) {
+      // `vite preview` proxies this origin; a hosted build has nothing there.
+      console.warn(
+        "VITE_SIGNALING_HOST was not set at build time, so signaling uses this page's host. Hosted builds cannot reach other players.",
+      );
+    }
+    const host =
+      import.meta.env.DEV || !signalingHost
+        ? window.location.host
+        : signalingHost;
+    const signalingServerUrl = `wss://${host}/signaling/${encodeURIComponent(roomName)}`;
 
     this.provider = new WebrtcProvider(`${roomName}:world-v10`, this.doc, {
       signaling: [signalingServerUrl],
@@ -218,6 +223,7 @@ export class YjsWebRtcAdapter implements IGameSync {
       this._colorIndex = pickRandomUnused(COLOR_POOL.length, usedColors);
       this._emojiIndex = pickRandomUnused(EMOJI_POOL.length, usedEmojis);
       this._colorAssigned = true;
+      this.onLocalAppearance(this._colorIndex, this._emojiIndex);
 
       awareness.setLocalStateField("playerState", {
         name: this.name,

@@ -1,195 +1,72 @@
-import { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
-import { RESET_BUTTON_POS } from "@/constants/basketball";
+import { useEffect, useState } from "react";
+import { GOAL_BAY, SCOREBOARDS } from "@/constants/basketball";
+import { fluteInset } from "@/level/fluting";
 import { useGameSync } from "@/sync/GameSyncProvider";
-import { getPlayerColor, getPlayerEmoji } from "@/utils/colors";
+import { ResetButton } from "../ResetButton/ResetButton";
+import {
+  createScoreboard,
+  frameHeight,
+  frameWidth,
+  standings,
+} from "./display";
 
-const TEX_W = 512;
-const TEX_H = 768;
-const BOARD_W = 3.0;
-const BOARD_H = BOARD_W * (TEX_H / TEX_W); // 4.5m
-
-interface PlayerEntry {
-  clientId: number;
-  name: string;
-  colorIndex: number;
-  emojiIndex: number;
-}
-
-function drawScoreboard(
-  ctx: CanvasRenderingContext2D,
-  players: PlayerEntry[],
-  scores: Map<number, number>,
-) {
-  const W = TEX_W;
-  const H = TEX_H;
-
-  // Sort by score descending
-  const sorted = [...players].sort(
-    (a, b) => (scores.get(b.clientId) ?? 0) - (scores.get(a.clientId) ?? 0),
-  );
-
-  // Background
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = "#0d1520";
-  ctx.fillRect(0, 0, W, H);
-
-  // Outer border
-  ctx.strokeStyle = "#3a5a7a";
-  ctx.lineWidth = 8;
-  ctx.strokeRect(4, 4, W - 8, H - 8);
-
-  // Title strip
-  ctx.fillStyle = "#1a2d42";
-  ctx.fillRect(8, 8, W - 16, 86);
-
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = "bold 48px sans-serif";
-  ctx.fillText("SCOREBOARD", W / 2, 51);
-
-  // Title divider
-  ctx.strokeStyle = "#3a5a7a";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(12, 96);
-  ctx.lineTo(W - 12, 96);
-  ctx.stroke();
-
-  if (sorted.length === 0) {
-    ctx.fillStyle = "#5a7a9a";
-    ctx.font = "28px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("No players", W / 2, H / 2);
-    return;
-  }
-
-  const availH = H - 108;
-  const rowH = Math.min(Math.floor(availH / sorted.length), 100);
-
-  sorted.forEach((player, i) => {
-    const y = 108 + i * rowH;
-    const midY = y + rowH / 2;
-    const score = scores.get(player.clientId) ?? 0;
-    const color = getPlayerColor(player.colorIndex);
-    const emoji = getPlayerEmoji(player.emojiIndex);
-
-    // Alternating row tint
-    ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.12)";
-    ctx.fillRect(8, y, W - 16, rowH);
-
-    // Emoji
-    const emojiFontSize = Math.floor(rowH * 0.55);
-    ctx.font = `${emojiFontSize}px sans-serif`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(emoji, 20, midY + 2);
-
-    // Player name in their color
-    const nameFontSize = Math.floor(rowH * 0.37);
-    ctx.font = `bold ${nameFontSize}px sans-serif`;
-    ctx.textAlign = "left";
-    ctx.fillStyle = color;
-    const maxNameW = W - 20 - 80 - 80; // leave room for emoji and score
-    let name = player.name;
-    // Truncate name if too long
-    while (name.length > 1 && ctx.measureText(name).width > maxNameW) {
-      name = name.slice(0, -1);
-    }
-    ctx.fillText(name, 84, midY);
-
-    // Score on the right
-    const scoreFontSize = Math.floor(rowH * 0.5);
-    ctx.font = `bold ${scoreFontSize}px sans-serif`;
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(String(score), W - 20, midY);
-
-    // Row divider (skip last)
-    if (i < sorted.length - 1) {
-      ctx.strokeStyle = "#253545";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(12, y + rowH);
-      ctx.lineTo(W - 12, y + rowH);
-      ctx.stroke();
-    }
-  });
-}
+const centerY = (GOAL_BAY.sill + GOAL_BAY.head) / 2;
+const thickness = 0.03;
 
 export function Scoreboard() {
   const { scores, myId, myName, myColorIndex, myEmojiIndex, connectedPeers } =
     useGameSync();
-
-  // useState lazy init runs once — texture is a stable value safe to read in JSX
-  const [texture] = useState(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = TEX_W;
-    canvas.height = TEX_H;
-    const t = new THREE.CanvasTexture(canvas);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  });
-
-  // Ref for effect-time mutations so texture is not a listed dep
-  const textureRef = useRef(texture);
-
-  useEffect(() => () => textureRef.current.dispose(), []);
+  const [display] = useState(createScoreboard);
+  useEffect(() => display.dispose, [display]);
 
   useEffect(() => {
-    const t = textureRef.current;
-    // CanvasTexture stores the source canvas as .image
-    const canvas = t.image as HTMLCanvasElement;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    display.update(
+      standings(
+        {
+          id: myId,
+          name: myName,
+          colorIndex: myColorIndex,
+          emojiIndex: myEmojiIndex,
+        },
+        connectedPeers,
+        scores,
+      ),
+    );
+  }, [
+    display,
+    scores,
+    myId,
+    myName,
+    myColorIndex,
+    myEmojiIndex,
+    connectedPeers,
+  ]);
 
-    // Build player list: local player first, then remotes — unique by clientId
-    const seen = new Set<number>();
-    const players: PlayerEntry[] = [];
-
-    players.push({
-      clientId: myId,
-      name: myName,
-      colorIndex: myColorIndex,
-      emojiIndex: myEmojiIndex,
-    });
-    seen.add(myId);
-
-    for (const peer of connectedPeers) {
-      if (!seen.has(peer.id)) {
-        players.push({
-          clientId: peer.id,
-          name: peer.name,
-          colorIndex: peer.colorIndex,
-          emojiIndex: peer.emojiIndex,
-        });
-        seen.add(peer.id);
-      }
-    }
-
-    drawScoreboard(ctx, players, scores);
-    t.needsUpdate = true;
-  }, [scores, myId, myName, myColorIndex, myEmojiIndex, connectedPeers]);
-
-  // Centered in the side bay above the reset button.
   return (
-    <group
-      position={[RESET_BUTTON_POS.x + 0.02, 4.0, RESET_BUTTON_POS.z]}
-      rotation={[0, -Math.PI / 2, 0]}
-    >
-      {/* Backing frame behind the display */}
-      <mesh position={[0, 0, -0.012]}>
-        <boxGeometry args={[BOARD_W + 0.06, BOARD_H + 0.06, 0.02]} />
-        <meshStandardMaterial color="#112030" roughness={1} />
-      </mesh>
-      {/* Canvas display */}
-      <mesh>
-        <planeGeometry args={[BOARD_W, BOARD_H]} />
-        <meshBasicMaterial map={texture} />
-      </mesh>
-    </group>
+    <>
+      {SCOREBOARDS.map((board) => (
+        <group
+          key={board.id}
+          position={[board.wallX, 0, board.z]}
+          rotation={[0, (-board.end * Math.PI) / 2, 0]}
+        >
+          {/* Local +Z faces the court. Seat the case against the back of the recess. */}
+          <mesh position={[0, centerY, -fluteInset + thickness / 2]}>
+            <boxGeometry args={[frameWidth, frameHeight, thickness]} />
+            <meshStandardMaterial
+              color="#151b25"
+              roughness={0.5}
+              metalness={0.35}
+            />
+          </mesh>
+          <mesh
+            geometry={display.geometry}
+            material={display.material}
+            position={[0, centerY, -fluteInset + thickness + 0.004]}
+          />
+          <ResetButton board={board} />
+        </group>
+      ))}
+    </>
   );
 }

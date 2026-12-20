@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 
 // Start at rim height and measure once the entire ball clears the skirt.
-function drop(speed: number, x = 0, vx = 0) {
+function drop(speed: number, x = 0, vx = 0, spin = 0) {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = PHYSICS_STEP;
   const net = createNet();
@@ -34,6 +34,7 @@ function drop(speed: number, x = 0, vx = 0) {
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(x, rim[1], 0)
       .setLinvel(vx, -speed, 0)
+      .setAngvel({ x: 0, y: 0, z: spin })
       .setLinearDamping(0.07),
   );
   world.createCollider(
@@ -55,7 +56,12 @@ function drop(speed: number, x = 0, vx = 0) {
         ...skirt.map((k) => Math.hypot(k.point.x, k.point.z)),
       );
       if (ball.translation().y <= exit)
-        return { velocity: ball.linvel(), swing, opening };
+        return {
+          velocity: ball.linvel(),
+          spin: ball.angvel().z,
+          swing,
+          opening,
+        };
     }
     throw Error("Ball stuck in the net");
   } finally {
@@ -90,6 +96,38 @@ describe("basketball net", () => {
     expect(miss.swing).toBeCloseTo(0);
   });
 
+  it("takes more spin off a swish than a brush and leaves a miss alone", () => {
+    // No angular air damping in this fixture, so only the net can slow spin.
+    const swish = drop(6, 0, 0, 60);
+    const brush = drop(6, 0.31, 0, 60);
+    const miss = drop(6, 0.4, 0, 60);
+    expect(swish.spin).toBeGreaterThan(15);
+    expect(swish.spin).toBeLessThan(45);
+    expect(brush.spin).toBeGreaterThan(48);
+    expect(brush.spin).toBeLessThan(miss.spin);
+    expect(miss.spin).toBeCloseTo(60);
+    expect(drop(6, 0, 0, -60).spin).toBeCloseTo(-swish.spin);
+    expect(drop(6).spin).toBe(0);
+  });
+
+  it("slows a ball spinning in place without changing its spin axis", () => {
+    const ball = {
+      translation: () => ({ x: 0, y: rim[1] - 0.5, z: 0 }),
+      linvel: () => ({ x: 0, y: 0, z: 0 }),
+      setLinvel: vi.fn(),
+      angvel: () => ({ x: 10, y: -20, z: 30 }),
+      setAngvel: vi.fn(),
+      isDynamic: () => true,
+    };
+    stepNet(createNet(), PHYSICS_STEP, rim, [ball], deflection);
+    expect(ball.setLinvel).not.toHaveBeenCalled();
+    const [spin] = ball.setAngvel.mock.calls[0];
+    expect(spin.x).toBeGreaterThan(0);
+    expect(spin.x).toBeLessThan(10);
+    expect(spin.y).toBeCloseTo(-2 * spin.x);
+    expect(spin.z).toBeCloseTo(3 * spin.x);
+  });
+
   it("sweeps between ticks, applying drag only on contact", () => {
     const net = createNet();
     const p = new Vector3(0, rim[1] - 0.25, 0);
@@ -97,13 +135,17 @@ describe("basketball net", () => {
       translation: () => p,
       linvel: () => ({ x: 0, y: -28, z: 0 }),
       setLinvel: vi.fn(),
+      angvel: () => ({ x: 10, y: 0, z: 0 }),
+      setAngvel: vi.fn(),
       isDynamic: () => true,
     };
     stepNet(net, PHYSICS_STEP, rim, [ball], deflection);
     expect(ball.setLinvel).not.toHaveBeenCalled();
+    expect(ball.setAngvel).not.toHaveBeenCalled();
     p.y -= 28 * PHYSICS_STEP;
     stepNet(net, PHYSICS_STEP, rim, [ball], deflection);
     expect(ball.setLinvel).toHaveBeenCalledTimes(1);
+    expect(ball.setAngvel).toHaveBeenCalledTimes(1);
   });
 
   it("interpolates each strand with fixed hooks and applies resistance only once per tick", () => {
@@ -112,6 +154,8 @@ describe("basketball net", () => {
       translation: () => ({ x: 0.07, y: 2.65, z: 0 }),
       linvel: () => ({ x: 0, y: -4, z: 0 }),
       setLinvel: vi.fn(),
+      angvel: () => ({ x: 0, y: 0, z: 0 }),
+      setAngvel: vi.fn(),
       isDynamic: () => true,
     };
     const geometry = new LatheGeometry(cordProfile, 6);
@@ -153,12 +197,15 @@ describe("basketball net", () => {
       translation: () => ({ x: 0.07, y: 2.7, z: 0 }),
       linvel: () => ({ x: 0, y: -4, z: 0 }),
       setLinvel: vi.fn(),
+      angvel: () => ({ x: 0, y: 10, z: 0 }),
+      setAngvel: vi.fn(),
       isDynamic: () => false,
     };
     expect(stepNet(net, PHYSICS_STEP, rim, [], deflection)).toBe(false);
     expect(stepNet(net, PHYSICS_STEP, rim, [ball], deflection)).toBe(true);
     expect(net.knots.some((k) => k.velocity.x > 0)).toBe(true);
     expect(ball.setLinvel).not.toHaveBeenCalled();
+    expect(ball.setAngvel).not.toHaveBeenCalled();
     for (let i = 0; i < 180; i++)
       stepNet(net, PHYSICS_STEP, rim, [], deflection);
     expect(net.asleep).toBe(true);

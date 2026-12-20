@@ -1,5 +1,13 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { Box3, Matrix4, RectAreaLight, Vector3 } from "three";
+import {
+  Box3,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Raycaster,
+  RectAreaLight,
+  Vector3,
+} from "three";
 import { beforeAll, afterAll, it, expect } from "vitest";
 import { createTrial, targetAt, inFiringBay } from "@/games/firingRange/trials";
 import {
@@ -22,18 +30,28 @@ import {
 import { EQUIPMENT, LAB_GUNS } from "@/gameplay/equipment";
 import { atriumSpawn, rooms, type Point } from "./layout";
 import {
+  BALL_RADIUS,
   BOARD_THICKNESS,
   BOARD_Y,
   COURT,
   HOOPS,
   RACK_CENTERS,
-  RESET_BUTTON_POS,
+  RACK_DEPTH,
+  RACK_DIVOT_DEPTH,
+  RACK_HEIGHT,
+  RACK_LINTEL,
+  RACK_WIDTH,
+  RACK_Z,
+  SCOREBOARDS,
+  GOAL_BAY,
+  RESET_BUTTON_SIZE,
 } from "@/constants/basketball";
 import { courtHeight } from "./court";
 import { createPanelLights } from "./panelLights";
 import { gates } from "./fixtures";
 import { plates } from "./plates";
 import { batchRoom } from "./geometry";
+import { bakeSpill } from "./lighting";
 import { createLandscape, WATER_Y } from "./terrain";
 import { Daylight, DAY_MS } from "./Daylight";
 
@@ -42,8 +60,12 @@ beforeAll(async () => {
   await RAPIER.init();
   world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   for (const room of rooms) {
-    for (const { vertices, indices } of room.meshColliders)
-      world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices));
+    for (const { vertices, indices, restitution } of room.meshColliders)
+      world.createCollider(
+        RAPIER.ColliderDesc.trimesh(vertices, indices).setRestitution(
+          restitution,
+        ),
+      );
     for (const {
       center,
       size: [x, y, z],
@@ -313,16 +335,16 @@ it("leaves the planter location clear and both concrete ends solid", () => {
   walk([10, 1.04, -18], [10, 1.04, -12]);
   for (const { end } of HOOPS) {
     const wall = COURT.x + end * COURT.halfLength;
-    for (const [offset, y] of [
-      [-8.64, 2.36],
-      [0.62, BOARD_Y],
-      [0, 7],
-      [0.62, 1],
+    for (const [offset, y, inset] of [
+      [-8.64, 2.36, 0],
+      [0.62, BOARD_Y, 0],
+      [0, 7, 0.2],
+      [0.62, 1, 0],
     ]) {
       const z = COURT.z + offset;
       expect(
         ray([COURT.x, y, z], [wall + end, y, z])?.timeOfImpact,
-      ).toBeCloseTo(COURT.halfLength);
+      ).toBeCloseTo(COURT.halfLength + inset);
     }
   }
 });
@@ -358,11 +380,240 @@ it.each(HOOPS)(
   },
 );
 
-it("supports all eight balls within reach on either side of the door", () => {
+it.each(Object.values(gates))(
+  "leaves plain concrete jambs and a rounded, unlit obsidian header at the $label entrance",
+  (gate) => {
+    const { width, depth, clearance, ceiling } = gate;
+    const origin = new Vector3(...gate.center);
+    const axis = new Vector3(0, 1, 0);
+    const direction = (u: number, y: number, d: number) =>
+      new Vector3(u, y, d).applyAxisAngle(axis, gate.yaw);
+    const at = (u: number, y: number, d: number) =>
+      direction(u, y, d).add(origin);
+    const room =
+      gate === gates.court ? court : rooms.find((r) => r.zone === "atrium")!;
+    const material = new MeshBasicMaterial();
+    const meshes = batchRoom(room).map(({ geometry, finish }) => {
+      const mesh = new Mesh(geometry, material);
+      mesh.name = finish;
+      return mesh;
+    });
+    const probe = (origin: Vector3, direction: Vector3) =>
+      new Raycaster(origin, direction).intersectObjects(meshes)[0];
+    try {
+      const overhead = probe(origin, axis);
+      expect(overhead.object.name).toBe("obsidian");
+      expect(overhead.distance).toBeCloseTo(clearance, 4);
+      for (const side of [-1, 1]) {
+        // Probe both sides of the joint between the court wall layers as well.
+        const offsets = [0];
+        if (gate === gates.court) {
+          const joint = RACK_DEPTH - depth / 2;
+          offsets.push(joint - 0.001, joint + 0.001);
+        }
+        for (const d of offsets) {
+          const jamb = probe(at(0, 1.8, d), direction(side, 0, 0));
+          expect(jamb.object.name).toBe("concrete");
+          expect(jamb.distance).toBeCloseTo(width / 2, 4);
+        }
+        const inward = direction(0, 0, -side);
+        const face = probe(at(width / 2 + 0.3, 1.8, side), inward);
+        expect(face.object.name).toBe("concrete");
+        expect(face.distance).toBeCloseTo(1 - depth / 2, 4);
+        const top = probe(at(0, ceiling - 1, side), inward);
+        expect(top.object.name).toBe("obsidian");
+        expect(top.distance).toBeCloseTo(1 - depth / 2, 4);
+        const radius = 0.02;
+        const center = at(0, clearance + radius, side * (depth / 2 - radius));
+        const normal = direction(0, -1, side).normalize();
+        const edge = probe(
+          center.addScaledVector(normal, 0.1),
+          normal.clone().negate(),
+        );
+        expect(edge.object.name).toBe("obsidian");
+        expect(edge.distance).toBeCloseTo(0.1 - radius, 4);
+        expect(edge.normal?.dot(normal)).toBeCloseTo(1, 4);
+      }
+    } finally {
+      material.dispose();
+      for (const mesh of meshes) mesh.geometry.dispose();
+    }
+  },
+);
+
+it("centers each rack on its half of the wall and continues the obsidian to the ceiling", () => {
+  const [center] = court.floor.center;
+  const quarter = court.floor.size[0] / 4;
+  expect(RACK_CENTERS).toEqual([center - quarter, center + quarter]);
+  for (const rack of RACK_CENTERS) {
+    const stone = court.pieces.filter(
+      (p) => p.finish === "obsidian" && "center" in p && p.center[0] === rack,
+    );
+    const upper = stone.find(
+      (p) => "center" in p && p.center[1] > RACK_LINTEL && p.center[2] > RACK_Z,
+    );
+    if (!upper || !("center" in upper))
+      throw Error("Missing obsidian above rack");
+    const {
+      center: [, y, z],
+      size: [width, height, depth],
+    } = upper;
+    expect(width).toBe(RACK_WIDTH);
+    expect(y + height / 2).toBeCloseTo(courtHeight);
+    expect(y - height / 2).toBeCloseTo(RACK_LINTEL, 4);
+    expect(z + depth / 2).toBeCloseTo(COURT.entryZ);
+    expect(stone).toContainEqual(
+      expect.objectContaining({
+        center: [rack, (RACK_HEIGHT + RACK_LINTEL) / 2, expect.any(Number)],
+        size: [RACK_WIDTH, RACK_LINTEL - RACK_HEIGHT, expect.any(Number)],
+      }),
+    );
+  }
+});
+
+it("fits the obsidian and recessed light all the way across each alcove", () => {
+  const strips = court.pieces.filter(
+    (piece) => piece.finish === "warm" && "center" in piece,
+  );
+  for (const rack of RACK_CENTERS) {
+    expect(strips).toContainEqual(
+      expect.objectContaining({
+        center: [rack, expect.any(Number), RACK_Z],
+        size: [RACK_WIDTH, expect.any(Number), expect.any(Number)],
+      }),
+    );
+    for (const side of [-1, 1]) {
+      const x = rack + side * (RACK_WIDTH / 2 - 0.003);
+      // The neighbouring lab wall must leave the entire recess clear.
+      expect(
+        ray([x, 1.5, COURT.entryZ], [x, 1.5, COURT.entryZ - 1])?.timeOfImpact,
+      ).toBeCloseTo(RACK_DEPTH, 4);
+      const up = (z: number) =>
+        ray([x, 1.5, z], [x, 2.5, z])!.timeOfImpact + 1.5;
+      expect(up(RACK_Z - 0.14)).toBeCloseTo(RACK_LINTEL, 4);
+      expect(up(RACK_Z + 0.14)).toBeCloseTo(RACK_LINTEL, 4);
+      expect(up(RACK_Z)).toBeCloseTo(RACK_LINTEL + 0.005, 4);
+      expect(ray([x, 1.5, RACK_Z], [x, 0, RACK_Z])?.timeOfImpact).toBeCloseTo(
+        1.5 - RACK_HEIGHT,
+        4,
+      );
+      expect(
+        ray([x, 0.5, COURT.entryZ + 1], [x, 0.5, RACK_Z])?.timeOfImpact,
+      ).toBeCloseTo(1, 4);
+    }
+  }
+});
+
+it("keeps the wall behind each rack continuous on the lab and exterior sides", () => {
+  for (const rack of RACK_CENTERS) {
+    const rear =
+      rack < LAB.entrance
+        ? LAB.z + LAB.entryHalfWidth - 0.2
+        : COURT.entryZ - COURT.entryWallDepth;
+    const panels = new Set<number>();
+    for (const offset of [-1, 0, 1]) {
+      const x = rack + offset * (RACK_WIDTH / 2 + 0.1);
+      for (const y of [RACK_LINTEL - 0.2, RACK_LINTEL + 0.2]) {
+        const hit = ray([x, y, COURT.entryZ - 1], [x, y, COURT.entryZ]);
+        expect(hit?.timeOfImpact).toBeCloseTo(rear - (COURT.entryZ - 1), 4);
+        panels.add(hit!.collider.handle);
+      }
+    }
+    expect(panels.size).toBe(1);
+  }
+});
+
+it("rounds the exposed stone lip and keeps the diffuser tight on both sides", () => {
+  const meshes = batchRoom(court);
+  const stone = new Mesh(
+    meshes.find(({ finish }) => finish === "obsidian")!.geometry,
+    new MeshBasicMaterial(),
+  );
+  for (const rack of RACK_CENTERS) {
+    // The radius and shading normal should follow the same quarter circle.
+    const radius = 0.02;
+    const center = new Vector3(
+      rack,
+      RACK_LINTEL + radius,
+      COURT.entryZ - radius,
+    );
+    for (const angle of [Math.PI / 8, Math.PI / 4, (3 * Math.PI) / 8]) {
+      const normal = new Vector3(0, -Math.cos(angle), Math.sin(angle));
+      const probe = new Raycaster(
+        center.clone().addScaledVector(normal, 0.1),
+        normal.clone().negate(),
+      );
+      const [hit] = probe.intersectObject(stone);
+      expect(hit.distance).toBeCloseTo(0.1 - radius, 4);
+      expect(hit.normal?.dot(normal)).toBeCloseTo(1, 4);
+    }
+    // Probe the channel just above the diffuser face, clear of the roll.
+    for (const side of [-1, 1]) {
+      const probe = new Raycaster(
+        new Vector3(rack, RACK_LINTEL + 0.006, RACK_Z),
+        new Vector3(0, 0, side),
+      );
+      expect(probe.intersectObject(stone)[0]?.distance).toBeCloseTo(0.08, 4);
+    }
+  }
+  stone.material.dispose();
+  meshes.forEach(({ geometry }) => geometry.dispose());
+});
+
+it("keeps both alcove lights inside their openings on the finished wall mesh", () => {
+  const meshes = batchRoom(court);
+  const { geometry } = meshes.find(({ finish }) => finish === "concrete")!;
+  const { position, normal, spill: lit } = geometry.attributes;
+  bakeSpill(geometry, "court", []);
+  const unlit = geometry.attributes.spill;
+  const jambs = new Set<number>();
+  for (let i = 0; i < position.count; i++) {
+    if (lit.getX(i) === unlit.getX(i)) continue;
+    const x = position.getX(i),
+      y = position.getY(i),
+      z = position.getZ(i);
+    // Only the two inward-facing concrete returns of each opening see the strip.
+    const side = normal.getX(i);
+    expect(Math.abs(side)).toBeCloseTo(1);
+    expect(z).toBeGreaterThan(COURT.entryZ - RACK_DEPTH);
+    expect(z).toBeLessThan(COURT.entryZ);
+    expect(y).toBeLessThanOrEqual(RACK_LINTEL + 1e-5);
+    const rack = RACK_CENTERS.findIndex(
+      (center) => Math.abs(x + (side * RACK_WIDTH) / 2 - center) < 1e-5,
+    );
+    expect(rack).toBeGreaterThanOrEqual(0);
+    if (lit.getX(i) - unlit.getX(i) > 0.25) jambs.add(x);
+  }
+  expect(jambs.size).toBe(2 * RACK_CENTERS.length);
+  meshes.forEach(({ geometry }) => geometry.dispose());
+});
+
+it("seats all eight balls in round divots within reach on either side of the door", () => {
   for (const item of Object.values(EQUIPMENT)) {
     if (item.kind !== "basketball") continue;
     const [x, y, z] = item.spawn;
-    expect(ray([x, y, z], [x, -1, z])?.timeOfImpact).toBeCloseTo(0.12);
+    const depth = (u: number, v: number) =>
+      ray([x + u, 1.5, z + v], [x + u, 0, z + v])!.timeOfImpact -
+      (1.5 - RACK_HEIGHT);
+    expect(depth(0, 0)).toBeCloseTo(RACK_DIVOT_DEPTH, 4);
+    const slope = depth(0.08, 0);
+    expect(slope).toBeGreaterThan(0);
+    expect(slope).toBeLessThan(RACK_DIVOT_DEPTH);
+    for (const sign of [-1, 1]) {
+      expect(depth(0, sign * 0.08)).toBeCloseTo(slope, 4);
+      expect(depth(sign * 0.14, 0)).toBeCloseTo(0, 4);
+    }
+    // Sweep the full ball down to catch a lip that clips the spawn.
+    const drop = world.castShape(
+      { x, y: y + 0.2, z },
+      { x: 0, y: 0, z: 0, w: 1 },
+      { x: 0, y: -1, z: 0 },
+      new RAPIER.Ball(BALL_RADIUS),
+      0,
+      1,
+      true,
+    );
+    expect(drop?.time_of_impact).toBeCloseTo(0.2, 3);
     expect(ray([x, 1.83, COURT.entryZ + 1.3], [x, y, z])).toBeNull();
     expect(Math.abs(x - COURT.x)).toBeGreaterThan(gates.court.width / 2);
     expect(z).toBeLessThan(COURT.entryZ);
@@ -384,7 +635,7 @@ it("gives the atrium and court one inch of glass with matching solid walls", () 
   }
 });
 
-it("runs the concrete entry wall along the whole near sideline", () => {
+it("keeps the entry wall and obsidian flush along the whole near sideline", () => {
   const west = COURT.x - COURT.halfLength;
   const east = COURT.x + COURT.halfLength;
   const rackEdge = RACK_CENTERS[1] + 1;
@@ -392,6 +643,7 @@ it("runs the concrete entry wall along the whole near sideline", () => {
     west + 0.5,
     (west + LAB.entrance) / 2,
     LAB.entrance - 0.5,
+    ...RACK_CENTERS,
     rackEdge,
     (rackEdge + east) / 2,
     east - 0.5,
@@ -505,33 +757,109 @@ it("keeps the concrete ceiling and all four light banks solid", () => {
   expect(ray([6, 1, -18], [6, 12, -18])?.timeOfImpact).toBeCloseTo(8.94);
 });
 
-it("keeps reset reachable and flutes both inward-facing walls in one concrete mesh", () => {
-  const { x, y, z } = RESET_BUTTON_POS;
-  walk([COURT.x, 1.04, COURT.z], [x - 1.4, 1.04, z]);
-  expect(ray([x - 1.4, 1.83, z], [x, y, z])).toBeNull();
-  const meshes = batchRoom(court);
-  const { position, color, normal } = meshes.find(
-    (m) => m.finish === "concrete",
-  )!.geometry.attributes;
-  for (const { end } of HOOPS) {
-    let crest = 0,
-      groove = 0;
-    for (let i = 0; i < position.count; i++) {
-      if (
-        Math.abs(position.getZ(i) - COURT.z) > 2.5 ||
-        Math.abs(position.getY(i) - 7.6) > 1 ||
-        normal.getX(i) * end >= 0
-      )
-        continue;
-      const depth = end * (position.getX(i) - COURT.x) - COURT.halfLength;
-      if (Math.abs(depth) < 0.001 && color.getX(i) > 0.95) crest++;
-      if (depth > 0.08 && depth < 0.1 && color.getX(i) < 0.65) groove++;
-    }
-    expect(crest).toBeGreaterThan(24);
-    expect(groove).toBeGreaterThan(24);
+it("centers both scoreboards in matching recessed bays with reachable resets below eye level", () => {
+  expect(SCOREBOARDS.map(({ end }) => end)).toEqual([-1, 1]);
+  const court = rooms.find((room) => room.zone === "court")!;
+  for (const { end, button, wallX, z } of SCOREBOARDS) {
+    const panel = court.pieces.find(
+      (p) => "flutes" in p && p.end === end && p.center[2] === z,
+    );
+    expect(panel).toMatchObject({
+      center: [wallX + end * 0.2, (GOAL_BAY.sill + GOAL_BAY.head) / 2, z],
+      size: [0, GOAL_BAY.head - GOAL_BAY.sill, GOAL_BAY.width],
+    });
+    expect(button.z).toBe(z);
+    expect(button.y + RESET_BUTTON_SIZE.height / 2).toBeLessThan(1.83);
+    const approach = button.x - end * 1.4;
+    walk([COURT.x, 1.04, COURT.z], [approach, 1.04, z]);
+    expect(ray([approach, 1.83, z], button.toArray())).toBeNull();
   }
-  meshes.forEach(({ geometry }) => geometry.dispose());
 });
+
+it("recesses every fluted face 20 cm and closes all four edges in rendering and physics", () => {
+  const material = new MeshBasicMaterial();
+  for (const room of rooms) {
+    const panels = room.pieces.filter((piece) => "flutes" in piece);
+    if (!panels.length) continue;
+    const meshes = batchRoom(room).map(
+      ({ geometry }) => new Mesh(geometry, material),
+    );
+    for (const {
+      center: [, y, z],
+      size: [, h, w],
+      end,
+    } of panels) {
+      const wall =
+        room.zone === "court"
+          ? COURT.x + end * COURT.halfLength
+          : room.zone === "range"
+            ? RANGE.x + end * (RANGE.halfWidth - 0.2)
+            : LAB.hall - 0.2;
+      function probe(origin: Point, direction: Point, distance: number) {
+        const start = new Vector3(...origin);
+        const dir = new Vector3(...direction);
+        const hit = new Raycaster(start, dir).intersectObjects(
+          meshes,
+          false,
+        )[0];
+        expect(hit.distance).toBeCloseTo(distance, 4);
+        expect(
+          ray(origin, start.addScaledVector(dir, distance + 0.1).toArray())
+            ?.timeOfImpact,
+        ).toBeCloseTo(distance, 4);
+      }
+      probe([wall - end, y, z], [end, 0, 0], 1.2);
+      const inside: Point = [wall + end * 0.1, y, z];
+      for (const sign of [-1, 1]) {
+        probe(inside, [0, sign, 0], h / 2);
+        // The interior range piers cover the last 125 mm of each panel.
+        const overlap =
+          room.zone === "range" &&
+          z + sign * 6 > RANGE.back &&
+          z + sign * 6 < RANGE.entrance
+            ? 0.125
+            : 0;
+        probe(inside, [0, 0, sign], w / 2 - overlap);
+      }
+    }
+    meshes.forEach(({ geometry }) => geometry.dispose());
+  }
+  material.dispose();
+});
+
+it.each([
+  { zone: "court", count: 6, ribs: 44 },
+  { zone: "lab", count: 2, ribs: 48 },
+  { zone: "range", count: 12, ribs: 72 },
+])(
+  "maps fluting onto flat panels in the $zone concrete mesh",
+  ({ zone, count, ribs }) => {
+    const room = rooms.find((r) => r.zone === zone)!;
+    const panels = room.pieces.filter((piece) => "flutes" in piece);
+    expect(panels).toHaveLength(count);
+    const meshes = batchRoom(room);
+    const { geometry } = meshes.find((m) => m.finish === "concrete")!;
+    const { position, normal, form } = geometry.attributes;
+    const mapped = [];
+    for (let i = 0; i < form.count; i++) {
+      if (form.getZ(i) === 0 && form.getW(i) > 0) mapped.push(i);
+    }
+    for (const { center, size, end } of panels) {
+      const vertices = mapped.filter(
+        (i) =>
+          Math.abs(position.getX(i) - center[0]) < 0.00001 &&
+          Math.abs(position.getZ(i) - center[2]) <= size[2] / 2 + 0.001,
+      );
+      // Only the sparse lighting grid should remain.
+      expect(vertices.length).toBeLessThan(ribs);
+      const repeats = vertices.map((i) => form.getX(i));
+      expect(Math.min(...repeats)).toBeCloseTo(0, 4);
+      expect(Math.max(...repeats)).toBeCloseTo(ribs, 4);
+      for (const i of vertices) expect(normal.getX(i)).toBe(-end);
+    }
+    meshes.forEach(({ geometry }) => geometry.dispose());
+  },
+);
 
 it("keeps the cast panels aligned to the large walls without tiling over the flutes", () => {
   for (const room of rooms) {

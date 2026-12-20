@@ -24,6 +24,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      # Without a host the client signals through the Pages origin, which
+      # has no signaling service, so players could never find each other.
+      - name: Require signaling host
+        env:
+          VITE_SIGNALING_HOST: ${{ vars.VITE_SIGNALING_HOST }}
+        run: |
+          if [ -z "$VITE_SIGNALING_HOST" ]; then
+            echo "::error::Set the VITE_SIGNALING_HOST repository variable to the signaling Worker hostname. See DEPLOYMENT.md."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -42,7 +53,7 @@ jobs:
       - name: Build
         run: npm run build -- --base=/friendslop-app/
         env:
-          VITE_PARTYKIT_HOST: ${{ vars.VITE_PARTYKIT_HOST }}
+          VITE_SIGNALING_HOST: ${{ vars.VITE_SIGNALING_HOST }}
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

@@ -108,6 +108,12 @@ export function GameSyncProvider({
       updatePeersList();
     };
 
+    // A later peer joining can force a new assignment after initial presence.
+    adapter.onLocalAppearance = (color, emoji) => {
+      setMyColorIndex(color);
+      setMyEmojiIndex(emoji);
+    };
+
     adapter.onPlayerLeave = (id: number) => {
       playersRef.current.delete(id);
       updatePeersList();
@@ -201,21 +207,7 @@ export function GameSyncProvider({
     let isCancelled = false;
 
     // Connect immediately so player presence, movement, and 3D spawning happen right away
-    adapter
-      .connect(roomName)
-      .then(() => {
-        if (isCancelled) return;
-        // Poll until appearance is assigned (happens ~150ms after connect)
-        const poll = setInterval(() => {
-          if (adapter.myColorAssigned) {
-            setMyColorIndex(adapter.myColorIndex);
-            setMyEmojiIndex(adapter.myEmojiIndex);
-            clearInterval(poll);
-          }
-        }, 60);
-        setTimeout(() => clearInterval(poll), 3000);
-      })
-      .catch(console.error);
+    adapter.connect(roomName).catch(console.error);
 
     // Acquire microphone asynchronously without blocking player spawn or networking
     audioManager

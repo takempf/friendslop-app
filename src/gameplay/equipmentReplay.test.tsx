@@ -10,6 +10,7 @@ import {
 import { expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
+import { BASKET_CUE } from "@/games/basketball/scoring";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { TouchSource } from "@/input/sources/TouchSource";
 import { GamepadSource } from "@/input/sources/GamepadSource";
@@ -26,6 +27,7 @@ import { createPhysicsScene } from "./test/createPhysicsScene";
 let input: InputManager;
 let world: SharedWorld;
 const publish = vi.fn();
+const broadcast = vi.fn();
 const id = 0;
 const remote: OwnedSnapshot = {
   ownerId: 2,
@@ -40,13 +42,17 @@ const remote: OwnedSnapshot = {
 
 vi.mock("@/input/useInput", () => ({ useInput: () => input }));
 vi.mock("@/audio/AudioManager", () => ({
-  audioManager: { updateListener: vi.fn(), setRoom: vi.fn() },
+  audioManager: {
+    updateListener: vi.fn(),
+    setRoom: vi.fn(),
+  },
 }));
 vi.mock("@/sync/GameSyncProvider", () => ({
   useGameSync: () => ({
     myId: 1,
     myName: "Player",
-    sync: { world, updateMyPresence: publish },
+    broadcastSoundEvent: broadcast,
+    sync: { world, myColorIndex: 10, updateMyPresence: publish },
     getPlayers: () => new Map([[2, {}]]),
     remoteEntityStates: { current: new Map([[id, remote]]) },
     queuePresenceUpdate: vi.fn(),
@@ -69,11 +75,14 @@ it.each([
   "releases once and scores one basket at $fps FPS via $device",
   async ({ fps, device }) => {
     publish.mockClear();
+    broadcast.mockClear();
     const mount = await createPhysicsScene();
     const owner = new Y.Doc(),
       peer = new Y.Doc();
-    world = new SharedWorld(owner);
     const replica = new SharedWorld(peer);
+    world = new SharedWorld(owner, (scope, cue) => replica.receive(scope, cue));
+    const flash = vi.fn();
+    replica.listen(BASKET_CUE, flash);
     const observed: OwnedSnapshot[] = [];
     replica.subscribeEntities(() =>
       observed.push(replica.getEntities().get(id)!),
@@ -218,6 +227,7 @@ it.each([
         expect(publish.mock.calls.at(-1)![0].position).toEqual(completedEye);
     }
     expect(tick).toBe(60);
+    expect(broadcast).not.toHaveBeenCalled();
     expect(released).toHaveBeenCalledExactlyOnceWith(
       device === "gamepad" ? 33 : 32,
       expect.closeTo(6.6, 5),
@@ -225,6 +235,14 @@ it.each([
     );
     expect(observed.map((s) => s.held)).toEqual([true, false, false]);
     expect(replica.scores()).toEqual(new Map([[1, 3]]));
+    expect(flash).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        shooter: 1,
+        colorIndex: 10,
+        end: 1,
+        points: 3,
+      }),
+    );
     expect(observed.at(-1)?.gameData).toBeUndefined();
     expect(publish.mock.calls.length).toBeLessThanOrEqual(20);
     expect(publish.mock.calls[0][0]).toMatchObject({
@@ -236,6 +254,7 @@ it.each([
     expect(shot).toMatchObject({
       ownerId: 1,
       ownerVersion: 4,
+      gameData: { shooter: 1, colorIndex: 10 },
     });
     expect(shot.sequence).toBeGreaterThan(observed[0].sequence!);
     expect(shot.vel[2]).toBeCloseTo(-6.6 * Math.cos(Math.PI / 6), 5);

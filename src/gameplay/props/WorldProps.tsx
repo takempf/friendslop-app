@@ -5,6 +5,8 @@ import { Group, Vector3 } from "three";
 import { audioManager } from "@/audio/AudioManager";
 import { PhysicsLab } from "@/games/physicsLab/PhysicsLab";
 import { useEquipment } from "@/gameplay/EquipmentContext";
+import { HeldClearance } from "@/gameplay/HeldClearance";
+import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { usePhysicsAnimation } from "@/gameplay/usePhysicsAnimation";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { targetingSystem } from "@/targeting/TargetingSystem";
@@ -16,7 +18,8 @@ import { PropSession } from "./PropSession";
 import { createDisplay } from "./display";
 
 const heading = new Vector3(),
-  target = new Vector3();
+  target = new Vector3(),
+  gripOffset = new Vector3();
 export function WorldProps({
   active,
   probe,
@@ -35,9 +38,11 @@ export function WorldProps({
   const display = useRef<ReturnType<typeof createDisplay> | null>(null);
   const mount = useRef<Group>(null);
   const leader = useRef(true);
+  const clearance = useRef<HeldClearance | null>(null);
   useLayoutEffect(() => {
     const parent = mount.current!;
     const props = new SummitProps(rapier, world);
+    clearance.current = new HeldClearance(rapier, world);
     if (propsRef) propsRef.current = props;
     const view = createDisplay(props, probe);
     props.onSplash = (point, speed) => {
@@ -100,17 +105,15 @@ export function WorldProps({
     const unregister = targetingSystem.registerProvider({
       kind: "world-action",
       isActive: (ctx) => active && !ctx.isHoldingEquipment,
-      collect(ctx, out) {
-        ctx.camera.getWorldDirection(heading);
-        const hit = state.props.pick(ctx.cameraPosition, heading);
+      collect(_ctx, out, ray) {
+        const hit = state.props.pick(ray.origin, ray.direction);
         if (!hit) return;
-        point
-          .copy(ctx.cameraPosition)
-          .addScaledVector(heading, Math.max(0.1, hit.distance - 0.015));
+        ray.at(Math.max(0.1, hit.distance - 0.015), point);
         out.push({
           id: ids.get(hit.id)!,
           kind: "world-action",
           point,
+          centerHitDistance: hit.distance,
         });
       },
     });
@@ -147,10 +150,26 @@ export function WorldProps({
       else camera.getWorldDirection(heading);
       // A long display frame can run several solves. Each spring update
       // follows the latest completed player step, even between camera draws.
-      target
-        .copy(completedEye.current ?? camera.position)
-        .addScaledVector(heading, 2.35);
-    }
+      const eye = completedEye.current ?? camera.position;
+      target.copy(eye).addScaledVector(heading, 2.35);
+      const part = state.props.part(state.held);
+      if (part) {
+        // A detached sheet is pulled by its centre of mass, but its body
+        // origin still belongs to the original crate.
+        if (part.singleFace !== undefined) {
+          gripOffset.copy(part.body.worldCom()).sub(part.position);
+          target.sub(gripOffset);
+        }
+        clearance.current!.constrain(
+          part.body,
+          eye,
+          target,
+          part.rotation,
+          PHYSICS_STEP,
+        );
+        if (part.singleFace !== undefined) target.add(gripOffset);
+      }
+    } else clearance.current?.reset();
     state.before(target);
   });
   usePhysicsAnimation(

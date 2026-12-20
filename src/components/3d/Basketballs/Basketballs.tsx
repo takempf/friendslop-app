@@ -1,5 +1,10 @@
 import * as THREE from "three";
-import { RigidBody, BallCollider, useRapier } from "@react-three/rapier";
+import {
+  RigidBody,
+  BallCollider,
+  useAfterPhysicsStep,
+  useRapier,
+} from "@react-three/rapier";
 import type { RapierRigidBody } from "@react-three/rapier";
 import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -8,14 +13,12 @@ import { useGameSync } from "@/sync/GameSyncProvider";
 import {
   BALL_RADIUS,
   BALL_MASS,
-  RIM_Y,
-  RIM_RADIUS,
   COURT,
-  HOOPS,
   BALL_COUNT,
   RACK_SLOT_POSITIONS,
 } from "@/constants/basketball";
 import { courtHeight } from "@/level/court";
+import { impactTags } from "@/level/impactSurface";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import {
   sharedOutlineMat,
@@ -23,35 +26,21 @@ import {
   updateOutlineResolution,
 } from "@/utils/outlineMaterial";
 import { audioManager } from "@/audio/AudioManager";
-import { createBasketball } from "./basketball";
+import { createBasketballs } from "./basketball";
 import { createBallShadows } from "./shadows";
 
 type BounceSurface = "floor" | "wall" | "backboard" | "rim" | "window";
 
-/** Infer surface type from ball world position at moment of collision. */
-function detectSurface(pos: {
-  x: number;
-  y: number;
-  z: number;
-}): BounceSurface {
+function detectSurface(
+  pos: { y: number; z: number },
+  tag: unknown,
+): BounceSurface {
+  // The lower backboard overlaps the rim's strike zone on bank shots.
+  if (tag === impactTags.backboard) return "backboard";
+  if (tag === impactTags.rim) return "rim";
+
   // Floor: ball centre is near ground level (floor surface at y=0)
   if (pos.y < BALL_RADIUS + 0.15) return "floor";
-
-  // Rim: ball is near rim height and within striking distance of the torus
-  const { rim, faceX } = HOOPS[pos.x < COURT.x ? 0 : 1];
-  if (
-    Math.abs(pos.y - RIM_Y) < 0.3 &&
-    Math.hypot(pos.x - rim.x, pos.z - rim.z) < RIM_RADIUS + 0.25
-  )
-    return "rim";
-
-  if (
-    Math.abs(pos.x - faceX) < 0.25 &&
-    pos.y > 2.5 &&
-    pos.y < 5.0 &&
-    Math.abs(pos.z - rim.z) < 1.2
-  )
-    return "backboard";
 
   if (Math.abs(pos.z - COURT.z - COURT.halfWidth) < 0.35 && pos.y < courtHeight)
     return "window";
@@ -59,7 +48,7 @@ function detectSurface(pos: {
   return "wall";
 }
 
-export function Basketballs() {
+export function Basketballs({ environment }: { environment?: THREE.Texture }) {
   const { rapier } = useRapier();
   const {
     bodyRefs,
@@ -67,12 +56,12 @@ export function Basketballs() {
     registerVisual,
     visualRefs,
     grabCandidateRef,
-    atSpawn,
-    releaseFromSpawn,
+    rackSlots,
+    releaseFromRack,
   } = useEquipment();
   const { broadcastSoundEvent } = useGameSync();
   const outlines = useRef<(THREE.Group | null)[]>([]);
-  const [ball] = useState(createBasketball);
+  const [ball] = useState(() => createBasketballs(environment));
   const [shadows] = useState(createBallShadows);
   useEffect(
     () => () => {
@@ -87,8 +76,14 @@ export function Basketballs() {
   const prevVelocities = useRef(
     RACK_SLOT_POSITIONS.map(() => ({ x: 0, y: 0, z: 0 })),
   );
-  // Per-ball cooldown timestamp (ms) to suppress rapid-fire sounds from sustained contact
-  const lastBounceMs = useRef(RACK_SLOT_POSITIONS.map(() => 0));
+  // Debounce each surface independently so the rim can follow the board immediately.
+  const physicsTime = useRef(0);
+  useAfterPhysicsStep((world) => {
+    physicsTime.current += world.timestep;
+  });
+  const lastBounce = useRef(
+    RACK_SLOT_POSITIONS.map((): Partial<Record<BounceSurface, number>> => ({})),
+  );
 
   useFrame(({ gl }) => {
     // The reset button also uses these screen-space outline materials.
@@ -100,9 +95,10 @@ export function Basketballs() {
       const ballRef = bodyRefs.current[i];
       if (!ballRef) continue;
 
-      if (atSpawn.current[i]) {
+      const slot = rackSlots.current[i];
+      if (slot >= 0) {
         // --- Rack ball: keep kinematic at slot position ---
-        const sp = RACK_SLOT_POSITIONS[i];
+        const sp = RACK_SLOT_POSITIONS[slot];
         const p = ballRef.translation();
         const dx = p.x - sp[0];
         const dy = p.y - sp[1];
@@ -110,7 +106,7 @@ export function Basketballs() {
         const distanceSq = dx * dx + dy * dy + dz * dz;
         if (distanceSq > 0.09) {
           // Ball has moved more than 0.3m from its slot — someone grabbed it
-          releaseFromSpawn(i);
+          releaseFromRack(i);
         } else {
           if (
             ballRef.bodyType() !== rapier.RigidBodyType.KinematicPositionBased
@@ -154,27 +150,27 @@ export function Basketballs() {
           position={pos}
           colliders={false}
           mass={BALL_MASS}
-          userData={{ material: "ball" }}
+          userData={impactTags.ball}
           restitution={0.84} // drops 72" → bounces 49–54" (≈0.84)
           friction={0.8} // rubber on hardwood — friction transmits spin forces on contact
           linearDamping={0.07} // translational air drag
           angularDamping={0.4} // spin decays in air; Rapier friction handles spin↔surface interaction
-          onCollisionEnter={() => {
+          onCollisionEnter={({ other }) => {
             if (!ownedEntityIds.current.has(i)) return;
-            const now = Date.now();
-            if (now - lastBounceMs.current[i] < 80) return; // debounce
-            lastBounceMs.current[i] = now;
+            const ballRef = bodyRefs.current[i];
+            if (!ballRef?.isDynamic()) return;
+            const p = ballRef.translation();
+            const surface = detectSurface(p, other.rigidBody?.userData);
+            const now = physicsTime.current;
+            const last = lastBounce.current[i];
+            if (now - (last[surface] ?? -Infinity) < 0.08) return;
+            last[surface] = now;
 
             const pv = prevVelocities.current[i];
             const impactSpeed = Math.sqrt(
               pv.x * pv.x + pv.y * pv.y + pv.z * pv.z,
             );
 
-            const ballRef = bodyRefs.current[i];
-            if (!ballRef || i >= BALL_COUNT) return;
-            const p = ballRef.translation();
-
-            const surface = detectSurface(p);
             const bpos: [number, number, number] = [p.x, p.y, p.z];
             audioManager.playBounceSound(bpos, surface, impactSpeed);
             broadcastSoundEvent({
@@ -193,8 +189,7 @@ export function Basketballs() {
           <mesh
             ref={(mesh) => registerVisual(i, mesh)}
             geometry={ball.geometry}
-            material={ball.material}
-            rotation={[i * 0.47, i * 0.83, i * 0.31]}
+            {...ball.cover(i)}
             castShadow
             receiveShadow
           >

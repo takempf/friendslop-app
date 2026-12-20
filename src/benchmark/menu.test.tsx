@@ -110,7 +110,8 @@ it("links to the display benchmark and updates Graphics only after a complete ru
 
     const verify = vi.spyOn(Replay.prototype, "verify").mockReturnValue({
       missed: true,
-      made: true,
+      madeTwo: true,
+      madeThree: true,
       targets: 6,
       load: true,
       flotation: true,
@@ -142,6 +143,9 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     await runTasks();
     expect(verify).toHaveBeenCalledTimes(2);
     expect(verify.mock.instances[0]).not.toBe(verify.mock.instances[1]);
+    expect(page.textContent).toContain(
+      "a miss, a two-pointer and a three-pointer",
+    );
     expect(page.textContent).toContain("6 range targets");
     expect(page.textContent).toContain(
       "30 rounds into 6 crates, 30 into the wall",
@@ -248,12 +252,12 @@ it("links to the display benchmark and updates Graphics only after a complete ru
 
     // Never replace the last verified result with a run that skipped work.
     verify.mockImplementationOnce(() => {
-      throw Error("Incomplete gameplay in benchmark. Check made.");
+      throw Error("Incomplete gameplay in benchmark. Check madeThree.");
     });
     await act(async () => benchmark.render(<Benchmark key="incomplete" />));
     await act(async () => vi.advanceTimersByTimeAsync((rendered + 1) * 16));
     expect(page.querySelector('[role="alert"]')?.textContent).toContain(
-      "Check made",
+      "Check madeThree",
     );
     expect(page.textContent).not.toContain("Save JSON");
     expect(tasks).toHaveLength(0);

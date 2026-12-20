@@ -3,7 +3,8 @@ import { Vector3 } from "three";
 import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { PropWorld } from "@/gameplay/props/PropWorld";
-import { impactRef } from "@/level/impactSurface";
+import { impactRef, impactTags } from "@/level/impactSurface";
+import { PLAYER_MASS } from "@/constants/physics";
 import { rangeCast } from "@/games/firingRange/useRangeRules";
 import type { Contact } from "@/games/firingRange/ballistics";
 import { CollisionSounds } from "./CollisionSounds";
@@ -55,6 +56,32 @@ it("sounds the landing at the contact point once per body and leaves resting sta
     expect(pitch).toBeGreaterThan(0.7);
   }
 });
+
+it.each(["concrete", "court", "rubber"] as const)(
+  "keeps jump landings silent on %s while dropped props still sound",
+  (finish) => {
+    const { world, surface, props, step, play } = fixture();
+    impactRef(finish)(surface);
+    const player = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(0, 1, 0)
+        .setUserData(impactTags.player)
+        .lockRotations(),
+    );
+    world.createCollider(
+      RAPIER.ColliderDesc.capsule(0.5, 0.5).setMass(PLAYER_MASS),
+      player,
+    );
+    step(5);
+    player.setLinvel({ x: 0, y: 4.4, z: 0 }, true);
+    step(65);
+    expect(player.translation().y).toBeCloseTo(1, 1);
+    expect(play).not.toHaveBeenCalled();
+    props.add("brick", 2, 1, 0);
+    step(60);
+    expect(play).toHaveBeenCalledOnce();
+  },
+);
 
 it("emits one thump for two moving props colliding", () => {
   const { props, step, play } = fixture();

@@ -17,12 +17,17 @@ interface LockedTarget {
   kind: string;
 }
 
+const CENTER_DWELL_SECONDS = 0.075;
+
 export class TargetingSystem {
   private providers: Set<TargetProvider> = new Set();
   private lockedTarget: LockedTarget | null = null;
-  private isTransitioningTarget = false;
+  private pendingId: string | null = null;
+  private pendingSeconds = 0;
+  private transitionSpeed = 0;
 
   // Scratch buffers reused across frames so the steady-state loop stays allocation-free.
+  private readonly centerRay = new THREE.Ray();
   private candidatesScratch: TargetCandidate[] = [];
   private itemsScratch: CandidateWithRadius[] = [];
   private scoredScratch: ScoredCandidate[] = [];
@@ -37,9 +42,9 @@ export class TargetingSystem {
 
   public unregisterProvider(provider: TargetProvider): void {
     this.providers.delete(provider);
+    this.pendingId = null;
     if (this.lockedTarget?.kind === provider.kind) {
-      this.lockedTarget = null;
-      this.isTransitioningTarget = false;
+      this.clearLock();
     }
   }
 
@@ -50,7 +55,8 @@ export class TargetingSystem {
   /** Drops the lock and every target field of `aimState`. */
   private clearLock(): void {
     this.lockedTarget = null;
-    this.isTransitioningTarget = false;
+    this.pendingId = null;
+    this.transitionSpeed = 0;
     aimState.targetId = null;
     aimState.targetKind = null;
     aimState.targetIndex = -1;
@@ -64,6 +70,28 @@ export class TargetingSystem {
   /** Scored candidates from the last update, occluded ones included. Debug HUD only. */
   public getScoredCandidates(): readonly ScoredCandidate[] {
     return this.scoredScratch;
+  }
+
+  /** Only a direct hit can outrank a still-visible lock. Count time between
+   * consecutive hits on the same item, never the frame before it appeared. */
+  private applyDwell(pick: ScoredCandidate | null, dt: number) {
+    const current = this.lockedTarget;
+    if (current && pick && pick.candidate.id !== current.id) {
+      const incumbent = this.scoredScratch.find(
+        (item) => item.candidate.id === current.id && !item.occluded,
+      );
+      if (incumbent) {
+        if (this.pendingId !== pick.candidate.id) {
+          this.pendingId = pick.candidate.id;
+          this.pendingSeconds = 0;
+        } else {
+          this.pendingSeconds += dt;
+        }
+        if (this.pendingSeconds < CENTER_DWELL_SECONDS) return incumbent;
+      }
+    }
+    this.pendingId = null;
+    return pick;
   }
 
   /**
@@ -94,6 +122,8 @@ export class TargetingSystem {
     }
 
     // 1. Gather candidates from active providers, stamping each with its provider's circle size.
+    this.centerRay.origin.copy(ctx.cameraPosition);
+    ctx.camera.getWorldDirection(this.centerRay.direction);
     let itemCount = 0;
     for (const provider of this.providers) {
       if (
@@ -105,7 +135,7 @@ export class TargetingSystem {
       if (!provider.isActive(ctx)) continue;
 
       const startIndex = this.candidatesScratch.length;
-      provider.collect(ctx, this.candidatesScratch);
+      provider.collect(ctx, this.candidatesScratch, this.centerRay);
       const diameter = provider.assistDiameter ?? config.aimAssistDiameter;
 
       for (let i = startIndex; i < this.candidatesScratch.length; i++) {
@@ -123,7 +153,7 @@ export class TargetingSystem {
 
     // 2-4. Project, filter, and rank.
     const prevLockedId = this.lockedTarget?.id ?? null;
-    const winner = pickTarget(
+    const pick = pickTarget(
       this.itemsScratch,
       ctx,
       config,
@@ -131,32 +161,34 @@ export class TargetingSystem {
       isOccluded,
       this.scoredScratch,
     );
+    const winner = this.applyDwell(pick, dt);
 
     // 5. Smooth.
     if (winner) {
       const { id, kind, index, point } = winner.candidate;
       if (prevLockedId !== id) {
-        this.isTransitioningTarget = true;
+        // Cross the gap briskly after a switch while keeping initial acquisition soft.
+        this.transitionSpeed = prevLockedId === null ? 1 : 2;
+        this.lockedTarget = { id, kind };
       }
 
-      this.lockedTarget = { id, kind };
       aimState.targetId = id;
       aimState.targetKind = kind;
       aimState.targetIndex = index ?? -1;
       aimState.targetPoint = this.targetPointScratch.copy(point);
 
-      if (this.isTransitioningTarget && !ctx.isHoldingEquipment) {
+      if (this.transitionSpeed && !ctx.isHoldingEquipment) {
         // Damp toward the new screen position for a few frames during candidate switch
         aimState.screenX = THREE.MathUtils.damp(
           aimState.screenX,
           winner.screenX,
-          smoothing,
+          smoothing * this.transitionSpeed,
           dt,
         );
         aimState.screenY = THREE.MathUtils.damp(
           aimState.screenY,
           winner.screenY,
-          smoothing,
+          smoothing * this.transitionSpeed,
           dt,
         );
 
@@ -166,11 +198,11 @@ export class TargetingSystem {
         if (distSq < 1e-4) {
           aimState.screenX = winner.screenX;
           aimState.screenY = winner.screenY;
-          this.isTransitioningTarget = false;
+          this.transitionSpeed = 0;
         }
       } else {
         // Held items approach this goal with their own inertia.
-        this.isTransitioningTarget = false;
+        this.transitionSpeed = 0;
         aimState.screenX = winner.screenX;
         aimState.screenY = winner.screenY;
       }

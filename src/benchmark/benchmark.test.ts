@@ -2,6 +2,8 @@ import { PerspectiveCamera } from "three";
 import { expect, it, vi } from "vitest";
 import { Doc } from "yjs";
 import { SharedWorld } from "@/sync/SharedWorld";
+import { HOOPS } from "@/constants/basketball";
+import { shotValue } from "@/games/basketball/scoring";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { SHOT_SCOPE } from "@/games/firingRange/RangeSession";
 import {
@@ -158,6 +160,7 @@ it("delivers each action once on the 60 Hz game clock and never during warmup", 
   >;
   const shots: Record<string, number> = {};
   const throws: number[] = [];
+  const shotValues: number[] = [];
   let charged = 0;
   let nextTick = 1 / 60;
   for (const frame of route(1)) {
@@ -169,15 +172,20 @@ it("delivers each action once on the 60 Hz game clock and never during warmup", 
       expect(frame.warmup).toBe(false);
       if (edge.action === "chargeThrow") {
         if (edge.down) charged = command.tick;
-        else throws.push(command.tick - charged);
+        else {
+          throws.push(command.tick - charged);
+          const { x, z } = camera.position;
+          shotValues.push(shotValue(HOOPS[1], x, z));
+        }
       }
       if (edge.action === "fire" && edge.down)
         shots[frame.shot] = (shots[frame.shot] ?? 0) + 1;
     }
   }
-  expect(measured).toHaveLength(7320);
+  expect(measured).toHaveLength(8040);
   expect(pick).toHaveBeenCalledOnce();
-  expect(throws).toEqual([50, 50]);
+  expect(throws).toEqual([50, 50, 67]);
+  expect(shotValues).toEqual([2, 2, 3]);
   expect(shots).toEqual({
     range: 18,
     load: 4,
@@ -189,8 +197,37 @@ it("delivers each action once on the 60 Hz game clock and never during warmup", 
     blast: 2,
   });
   // Inputs alone cannot certify a pass without simulation evidence.
-  expect(() => replay.verify()).toThrow(/missed.*made.*targets.*barrels/);
+  expect(() => replay.verify()).toThrow(
+    /missed.*madeTwo.*madeThree.*targets.*barrels/,
+  );
 });
+
+it.each([
+  { first: 2, last: 3, madeTwo: true, madeThree: true },
+  { first: 3, last: 2, madeTwo: false, madeThree: false },
+  { first: 2, last: 2, madeTwo: true, madeThree: false },
+])(
+  "checks the order of baskets scoring $first then $last",
+  ({ first, last, madeTwo, madeThree }) => {
+    const replay = new Replay();
+    replay.props.current = { parts: [] } as unknown as NonNullable<
+      typeof replay.props.current
+    >;
+    const doc = new Doc();
+    const world = new SharedWorld(doc);
+    const round = world.epoch("scores");
+    const camera = new PerspectiveCamera();
+    for (const frame of measured) {
+      if (frame.shot !== "court") continue;
+      replay.prepare(camera, frame);
+      if (frame.time === 6) world.award(round, "first", 1, first);
+      if (frame.time === 11) world.award(round, "last", 1, last);
+      replay.observe(world, 1);
+    }
+    doc.destroy();
+    expect(replay.results).toMatchObject({ madeTwo, madeThree });
+  },
+);
 
 it("fires two complete automatic magazines and reloads for the pendulum", () => {
   const replay = new Replay();

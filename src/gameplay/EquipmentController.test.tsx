@@ -40,7 +40,7 @@ vi.mock("@react-three/fiber", () => ({
 }));
 vi.mock("@react-three/rapier", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@react-three/rapier")>()),
-  useRapier: () => ({ rapier: RAPIER }),
+  useRapier: () => ({ rapier: RAPIER, world }),
 }));
 vi.mock("@/input/useInput", () => ({ useInput: () => input }));
 vi.mock("@/sync/GameSyncProvider", () => ({
@@ -233,6 +233,25 @@ describe("equipment input routing", () => {
     tick(0.031);
     expect(equipment.heldEntityRef.current).toBe(id);
     expect(equipment.ownerVersions.current.get(id)).toBe(1);
+  });
+
+  it("keeps a ball in hand if another player filled its targeted slot during a queued return", () => {
+    tap("KeyE");
+    tick();
+    aimState.targetKind = "rack";
+    aimState.targetIndex = id;
+    tap("KeyE");
+    tick(0.004);
+    equipment.rackSlots.current[1] = id;
+    aimState.targetIndex = 1;
+    tick(0.02);
+    expect(equipment.heldEntityRef.current).toBe(id);
+    expect(equipment.rackSlots.current.slice(0, 2)).toEqual([-1, id]);
+    tap("KeyE");
+    tick();
+    expect(equipment.heldEntityRef.current).toBe(-1);
+    expect(equipment.rackSlots.current.slice(0, 2)).toEqual([1, id]);
+    aimState.targetIndex = -1;
   });
 
   it("keeps release aim through a display frame with no physics step", () => {

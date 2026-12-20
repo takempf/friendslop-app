@@ -35,4 +35,10 @@ describe("equipment ownership", () => {
     expect(validSnapshot({ ...state, pos: [NaN, 0, 0] })).toBe(false);
     expect(validSnapshot({ ...state, ownerVersion: -1 })).toBe(false);
   });
+  it("allows settled rack checkpoints and rejects conflicting holds or malformed slots", () => {
+    expect(validSnapshot({ ...state, rackSlot: 0 })).toBe(true);
+    expect(validSnapshot({ ...state, held: true, rackSlot: 0 })).toBe(false);
+    for (const rackSlot of [-1, 1.5, "0"])
+      expect(validSnapshot({ ...state, rackSlot })).toBe(false);
+  });
 });

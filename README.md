@@ -8,7 +8,7 @@ Friendslop is a first-person playground for friends. Meet in the Summit gallery 
 
 ## Local development
 
-Use Node 24 to match CI. With nvm installed, run these commands from the repository root.
+Use Node 26 to match CI. With nvm installed, run these commands from the repository root.
 
 ```sh
 nvm use
@@ -16,7 +16,7 @@ npm ci
 npm run dev
 ```
 
-Vite serves the game over HTTPS and proxies signaling requests to the local PartyKit process. Use the URL printed by Vite. Local play uses the proxy without a production environment file. Microphone access is optional.
+Vite serves the game over HTTPS and proxies signaling requests to the local Cloudflare Worker that Wrangler runs. Use the URL printed by Vite. Local play uses the proxy without a production environment file. Microphone access is optional.
 
 ## Checks
 
@@ -41,7 +41,7 @@ CAMERA_TRACES="$HOME/Downloads/one.json:$HOME/Downloads/two.json" npm run benchm
 
 ## Summit frame benchmark
 
-The 120 FPS target gives each frame 8.33 ms. Use the same Node 24 environment as the app. After `npm ci`, install the native WebGL and canvas bindings once for that checkout. They live in `node_modules/.benchmark` and stay out of the browser bundle and app lockfile.
+The 120 FPS target gives each frame 8.33 ms. Use the same Node 26 environment as the app. After `npm ci`, install the native WebGL and canvas bindings once for that checkout. They live in `node_modules/.benchmark` and stay out of the browser bundle and app lockfile.
 
 ```sh
 npm run benchmark:setup
@@ -52,7 +52,7 @@ BENCH_CHECK=wood npm run benchmark
 
 The CLI renders at 2560 × 1440 on the local GPU via ANGLE. Check the renderer name in the output before comparing machines. Both the CLI and menu start a fresh local game for each pass. A scripted first-person player moves within each scene and cuts between stations. The game handles equipment, projectiles, scoring, collisions and destruction. No peers, voice or live score downloads are needed.
 
-Each pass warms up all eleven scenes for 24 frames each, then measures 7,320 frames by default. That covers 61 seconds of gameplay at 120 Hz with 60 Hz physics. Alongside the atrium and window views, the player takes two basketball shots (a miss and a make), breaks all six targets in free practice, collapses a loaded shelf, tosses a crate into the pool, empties a rifle magazine into the stacked crates and another into a plank wall, releases the pendulum into a block stack, shoots the standing dummy and drops five ragdolls and nine barrels through the peg wall. The final station uses two shots to detonate three orange barrels among plywood crates. The wood test counts actual shots, broken panels, planks and supports, and the peak number of moving fragments in the physics simulation. Each pass checks the outcomes before saving results. An incomplete replay fails the benchmark.
+Each pass warms up all eleven scenes for 24 frames each, then measures 8,040 frames by default. That covers 67 seconds of gameplay at 120 Hz with 60 Hz physics. Alongside the atrium and window views, the player takes three basketball shots (a miss, a two-pointer and a three-pointer from beyond the arc), breaks all six targets in free practice, collapses a loaded shelf, tosses a crate into the pool, empties a rifle magazine into the stacked crates and another into a plank wall, releases the pendulum into a block stack, shoots the standing dummy and drops five ragdolls and nine barrels through the peg wall. The final station uses two shots to detonate three orange barrels among plywood crates. The wood test counts actual shots, broken panels, planks and supports, and the peak number of moving fragments in the physics simulation. Each pass checks the outcomes before saving results. An incomplete replay fails the benchmark.
 
 - Each run saves a standalone HTML chart report alongside the raw JSON in `bench/results/`. Set `BENCH_OUT` to write only the JSON to a specific filename. `BENCH_FRAMES` sets a **minimum** frame count per scene. Short samples still run each action to completion.
 - `BENCH_CHECK=1` makes the test fail if **any** view exceeds 8.33 ms at p99. The performance check is opt-in because hardware and background activity vary. Alternate several baseline and changed runs on the same machine with matching settings.
@@ -61,7 +61,7 @@ Each pass warms up all eleven scenes for 24 frames each, then measures 7,320 fra
 - The first CLI pass measures serialized latency. Each `frameMs` runs from simulation through GPU completion, including a forced synchronization. `submitMs` measures CPU time including driver calls. GPU timer queries provide `gpuMs` where supported. The measurements can overlap.
 - The second CLI pass measures uncapped throughput with the same route and frame count. Set `BENCH_UNCAPPED=0` to run only the latency test.
 
-Choose **Game menu → Graphics → Run benchmark** for a two-pass test. A new tab plays the same route at 1440p with your saved graphics settings and the window's aspect ratio. Keep that tab visible and its size fixed. The first pass takes about 59 seconds at 120 Hz or 118 seconds at 60 Hz if rendering keeps up. The report shows results by view and offers **Save JSON**. Close the tab to see the latest completed summary in **Graphics**. You can also append `?benchmark` to the game URL to run it without joining a lobby.
+Choose **Game menu → Graphics → Run benchmark** for a two-pass test. A new tab plays the same route at 1440p with your saved graphics settings and the window's aspect ratio. Keep that tab visible and its size fixed. The first pass takes about 69 seconds at 120 Hz or 138 seconds at 60 Hz if rendering keeps up. The report shows results by view and offers **Save JSON**. Close the tab to see the latest completed summary in **Graphics**. You can also append `?benchmark` to the game URL to run it without joining a lobby.
 
 The timeline shows mean and peak times for consecutive groups of frames, with a dashed line at the 8.33 ms budget. Select a scene to zoom in or switch to **Uncapped CPU** to inspect submission costs. The comparison bars show how long 95% of frames took to arrive (lower is better) and how fast the GPU and CPU rendered together when uncapped (higher is better). **CPU submit p95** is the time by which the CPU finished simulating and submitting 95% of frames, including driver calls. The GPU may still be rendering when the timer stops.
 
@@ -83,7 +83,7 @@ Use uncapped FPS to compare rendering capacity and delivery p95 and p99 to check
 | `src/components/` | React UI, React Three Fiber scenes and Rapier integration                                             |
 | `src/sync/`       | P2P presence, Yjs room records, checkpoints and WebRTC integration                                    |
 | `src/audio/`      | Spatial audio and voice                                                                               |
-| `party/`          | PartyKit signaling service                                                                            |
+| `signaling/`      | Cloudflare Worker and Durable Object that relay WebRTC signaling                                      |
 
 ## Interface
 
@@ -91,6 +91,6 @@ Use `tk-design-system` components for menus, forms and overlays. [The pinned pac
 
 ## Multiplayer
 
-The current game uses a cooperative trust model. Players simulate the equipment they own. Peers exchange motion, checkpoints and session records over WebRTC. Keep network IDs stable and isolate incompatible protocol versions. The PartyKit service helps peers discover each other. It does not provide a TURN relay or persist a game after every peer leaves.
+The current game uses a cooperative trust model. Players simulate the equipment they own. Peers exchange motion, checkpoints and session records over WebRTC. Keep network IDs stable and isolate incompatible protocol versions. The signaling Worker helps peers discover each other, with one Durable Object per room. It does not provide a TURN relay or persist a game after every peer leaves.
 
-Set `VITE_PARTYKIT_HOST` to the signaling hostname for hosted builds. See [.env.example](.env.example) for the format. The GitHub Pages workflow reads the matching repository variable.
+Set `VITE_SIGNALING_HOST` to the signaling hostname for hosted builds. See [.env.example](.env.example) for the format. The GitHub Pages workflow reads the matching repository variable.

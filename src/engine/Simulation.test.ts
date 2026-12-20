@@ -15,7 +15,7 @@ const shot: OwnedSnapshot = {
   rot: [0, 0, 0, 1],
   vel: [0, -6, 0],
   angvel: [14, 2, -3],
-  gameData: shotCredit(0, 2, 1, "initial", [0, 0]),
+  gameData: shotCredit(0, 2, 1, "initial", [0, 0], 10),
 };
 function session() {
   const doc = new Y.Doc(),
@@ -38,6 +38,8 @@ it("scores the downward segment once for the original shooter through takeover a
   b.sim.step(b.room);
   expect(b.room.scores().size).toBe(0);
   const recovery = recoverSnapshot(won, 1);
+  const flash = vi.fn();
+  b.room.listen("basket", flash);
   expect(recovery.angvel).toEqual([14, 2, -3]);
   expect(recovery.vel).toEqual(shot.vel);
   expect(recoverSnapshot({ ...won, held: true }, 1).angvel).toEqual([0, 0, 0]);
@@ -45,6 +47,9 @@ it("scores the downward segment once for the original shooter through takeover a
   b.ball.position = { x: rim.x + 0.25, y: rim.y - 0.1, z: rim.z };
   b.sim.step(b.room);
   b.sim.step(b.room);
+  expect(flash).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ shooter: 2, colorIndex: 10 }),
+  );
   b.room.checkpoint(0, recovery);
   a.room.award("initial", "0:2:1", 2, 3);
   Y.applyUpdate(a.doc, Y.encodeStateAsUpdate(b.doc));
@@ -73,7 +78,7 @@ it.each(HOOPS)(
           ...shot,
           sequence: version,
           pos: [rim.x, rim.y + 0.1, rim.z],
-          gameData: shotCredit(0, 2, version, "initial", [releaseX, rim.z]),
+          gameData: shotCredit(0, 2, version, "initial", [releaseX, rim.z], 0),
         },
         2,
       );
@@ -83,7 +88,11 @@ it.each(HOOPS)(
       expect(room.scores().get(2)).toBe(version === 1 ? 2 : 5);
       expect(flash).toHaveBeenCalledTimes(version);
       expect(flash).toHaveBeenLastCalledWith(
-        expect.objectContaining({ end, shooter: 2 }),
+        expect.objectContaining({
+          end,
+          shooter: 2,
+          points: version === 1 ? 2 : 3,
+        }),
       );
     }
   },

@@ -3,6 +3,7 @@ import {
   BoxGeometry,
   BufferGeometry,
   CylinderGeometry,
+  Matrix3,
   type Material,
   Mesh,
   PlaneGeometry,
@@ -20,7 +21,11 @@ const up = new Vector3(0, 1, 0);
 // Keep the regular grid for baked lighting, adding just one row at each
 // edge. Project the outer vertices onto a rounded box and use radial normals
 // there so broad faces remain flat. The outer dimensions stay unchanged.
-function easedBox({ center, size }: Box, radius: number, detailed: boolean) {
+function easedBox(
+  { center, size, flushZ }: Box,
+  radius: number,
+  detailed: boolean,
+) {
   const cuts = (d: number) => (detailed ? Math.ceil(d / 0.9) : 1) + 2;
   const [x, y, z] = size;
   const box = new BoxGeometry(x, y, z, cuts(x), cuts(y), cuts(z));
@@ -38,6 +43,11 @@ function easedBox({ center, size }: Box, radius: number, detailed: boolean) {
       const inner = edge ? Math.sign(t) : (t * cuts(d)) / (cuts(d) - 2);
       p.setComponent(a, inner * (d / 2 - radius));
     }
+    // At a butt joint, carry the side and its normal to the mating face.
+    if (axis.z === flushZ && (axis.x || axis.y)) {
+      p.z += axis.z * radius;
+      axis.z = 0;
+    }
     axis.normalize();
     p.addScaledVector(axis, radius);
     position.setXYZ(i, p.x, p.y, p.z);
@@ -48,6 +58,66 @@ function easedBox({ center, size }: Box, radius: number, detailed: boolean) {
   return box.setAttribute("normal", smooth);
 }
 
+// Roll the long faces into the underside. Keep the ends square against the jambs.
+function roundedLowerEdge(
+  { center, size }: Box,
+  { radius, bothFaces }: NonNullable<Box["lowerEdge"]>,
+) {
+  // Build in local coordinates with the span along X, including for the
+  // perpendicular physics entrance. Rotate the grain with the slab.
+  const alongZ = size[2] > size[0];
+  const [width, height, depth] = alongZ ? [size[2], size[1], size[0]] : size;
+  const [cx, cy, cz] = alongZ ? [-center[2], center[1], center[0]] : center;
+  const arcRows = 8;
+  const flatRows = Math.ceil(height / 0.9);
+  const rows = flatRows + arcRows;
+  // Start in row units. Keep the usual lighting samples above the bend.
+  const box = new BoxGeometry(
+    width,
+    rows,
+    depth,
+    Math.ceil(width / 0.9),
+    rows,
+    1,
+  );
+  const { position, normal, uv } = box.attributes;
+  const tangentY = radius - height / 2;
+  const tangentZ = depth / 2 - radius;
+  for (let i = 0; i < position.count; i++) {
+    const row = position.getY(i) + rows / 2;
+    const back = bothFaces && normal.getZ(i) < 0;
+    let y = tangentY + ((row - arcRows) / flatRows) * (height - radius);
+    let z = position.getZ(i);
+    let v = y;
+    if (row < arcRows) {
+      const angle = (row / arcRows) * (Math.PI / 2);
+      const ny = -Math.cos(angle);
+      const side = Math.sign(z);
+      const nz = side * Math.sin(angle);
+      y = tangentY + radius * ny;
+      v = y;
+      if (side > 0 || bothFaces) z = side * tangentZ + radius * nz;
+      // Unwrap the grain by arc length, continuing it along the underside.
+      if (normal.getY(i) < 0) {
+        v = tangentY - (radius * Math.PI) / 2 + z - tangentZ;
+      } else if (normal.getZ(i) > 0 || back) {
+        normal.setXYZ(i, 0, ny, nz);
+        v = tangentY - radius * (Math.PI / 2 - angle);
+      }
+    }
+    if (back) {
+      v = 2 * tangentY - Math.PI * radius - 2 * tangentZ - v;
+    }
+    const x = position.getX(i);
+    position.setXYZ(i, x, y, z);
+    const u = normal.getX(i) ? z + cz : x + cx;
+    const worldV = normal.getY(i) > 0 ? -z - cz : v + cy;
+    uv.setXY(i, u / 2, worldV / 2);
+  }
+  box.translate(cx, cy, cz);
+  return alongZ ? box.rotateY(Math.PI / 2) : box;
+}
+
 function shape(piece: Piece) {
   if ("geometry" in piece)
     return piece.finish === "concrete"
@@ -55,6 +125,7 @@ function shape(piece: Piece) {
       : piece.geometry;
   if ("center" in piece) {
     const [x, y, z] = piece.size;
+    if (piece.lowerEdge) return roundedLowerEdge(piece, piece.lowerEdge);
     if (piece.finish === "cool") {
       const light = new BoxGeometry(x, y, z);
       const { uv, normal } = light.attributes;
@@ -103,27 +174,12 @@ function shape(piece: Piece) {
       return projectUVs(plate.translate(...piece.center));
     }
     if ("flutes" in piece) {
-      // One continuous folded face. The smooth backing closes the panel.
-      const panel = new PlaneGeometry(
-        z,
-        y,
-        6 * piece.flutes,
-        Math.ceil(y / 1.5),
+      // The normal map supplies the ribs. Only subdivide for vertex lighting.
+      return projectUVs(
+        new PlaneGeometry(z, y, Math.ceil(z / 1.5), Math.ceil(y / 1.5))
+          .rotateY((-piece.end * Math.PI) / 2)
+          .translate(...piece.center),
       );
-      const { position } = panel.attributes;
-      const profile = [0, 0, 1, 1, 1, 0];
-      for (let i = 0; i < position.count; i++) {
-        const column = i % (piece.flutes * 6 + 1);
-        position.setZ(i, x * (0.5 - profile[column % 6]));
-      }
-      panel.computeVertexNormals();
-      panel.rotateY((-piece.end * Math.PI) / 2).translate(...piece.center);
-      // Keep a continuous texture projection across the steep sides of
-      // the folds. Switching projection axis there stretches each texel.
-      const { uv } = panel.attributes;
-      for (let i = 0; i < position.count; i++)
-        uv.setXY(i, position.getZ(i) / 2, position.getY(i) / 2);
-      return panel;
     }
     // Long, thin rails also need intermediate samples for ceiling reflections.
     const detailed = !["warm", "glass"].includes(piece.finish);
@@ -228,11 +284,20 @@ export function projectUVs(geometry: BufferGeometry) {
 /** Keep room-level frustum culling with a single draw per finish in each room. */
 export function batchRoom(room: Room) {
   const batches = new Map<Finish, BufferGeometry[]>();
+  const stoneBias = new Matrix3().makeRotation(0.29);
   for (const piece of room.pieces) {
     let batch = batches.get(piece.finish);
     if (!batch) batches.set(piece.finish, (batch = []));
     const geometry = shape(piece);
     if (piece.finish === "concrete") shadeConcrete(geometry, piece, room);
+    // Angle the grain to avoid stacked veins on tall panels and headers.
+    if (
+      piece.finish === "obsidian" &&
+      (room.zone === "court" || "lowerEdge" in piece)
+    ) {
+      const uv = geometry.getAttribute("uv");
+      if ("applyMatrix3" in uv) uv.applyMatrix3(stoneBias);
+    }
     batch.push(geometry);
   }
   return Array.from(batches, ([finish, parts]) => {

@@ -1,6 +1,44 @@
-import { CanvasTexture, SRGBColorSpace, Vector3, type Texture } from "three";
+import {
+  CanvasTexture,
+  DataTexture,
+  EquirectangularReflectionMapping,
+  LinearFilter,
+  SRGBColorSpace,
+  Vector3,
+  type Texture,
+} from "three";
 import { rooms, type Room, type Finish } from "./layout";
 import { signal } from "./markings";
+
+// A local reflection map gives the metal bright ceiling panels, a dark
+// horizon and a soft floor bounce even when dynamic shadows are disabled.
+export function metalEnvironment() {
+  const w = 256,
+    h = w / 2;
+  const pixels = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const elevation = (y + 0.5) / h;
+      const panel = elevation > 0.64 && elevation < 0.91 && x % 32 < 26;
+      const band = elevation > 0.47 && elevation < 0.52;
+      const light = panel
+        ? 255
+        : band
+          ? 8
+          : elevation < 0.47
+            ? 28 + 74 * elevation
+            : 50 + 65 * (1 + Math.cos((x * Math.PI) / 32));
+      pixels.set(
+        [light * 0.92, light, Math.min(255, light * 1.08), 255],
+        4 * (x + w * y),
+      );
+    }
+  const map = new DataTexture(pixels, w, h);
+  map.mapping = EquirectangularReflectionMapping;
+  map.magFilter = map.minFilter = LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
 
 const tint: Partial<Record<Finish, string>> = {
   steel: "#363e44",
@@ -9,7 +47,7 @@ const tint: Partial<Record<Finish, string>> = {
   enamel: "#d7e0ec",
   stone: "#b4bfcd",
   concrete: "#858582",
-  obsidian: "#1c1d29",
+  obsidian: "#30333b",
   // Low alpha tags panes opening onto the sky for the glass shader.
   glass: "rgba(174,220,255,0.25)",
   warm: "#fff8dc",

@@ -12,29 +12,39 @@ export const COURT = {
   x: 6,
   z: entryZ + sideline + buffer,
   entryZ,
+  entryWallDepth: 0.44,
   baseline,
   sideline,
   halfLength: baseline + buffer,
   halfWidth: sideline + buffer,
 };
 
-// The two racks flank the midcourt entrance.
-export const RACK_CENTERS = [COURT.x - 5.75, COURT.x + 5.75];
-export const RACK_Z = entryZ - 0.19;
+export const SCORE_TICKER = { height: 0.66, depth: 0.04, border: 0.03 };
+
+// Halfway from the midcourt entrance to each end wall.
+export const RACK_CENTERS = [
+  COURT.x - COURT.halfLength / 2,
+  COURT.x + COURT.halfLength / 2,
+];
+export const RACK_WIDTH = 1.56;
+export const RACK_DEPTH = 0.38;
+export const RACK_Z = entryZ - RACK_DEPTH / 2;
 export const RACK_HEIGHT = 1.05;
+export const RACK_LINTEL = 2.1;
+export const RACK_DIVOT_DEPTH = 0.05;
 export const BALL_RADIUS = 0.12;
 export const BALL_MASS = 0.62;
 
 // Ball center x-offsets from rack center (4 balls, 0.29m spacing)
-const SLOT_OFFSETS = [-0.435, -0.145, 0.145, 0.435] as const;
+export const RACK_SLOT_OFFSETS = [-0.435, -0.145, 0.145, 0.435] as const;
 
 /** World-space center position for each of the 8 ball rack slots.
  *  Balls 0-3 → left rack, 4-7 → right rack. */
 export const RACK_SLOT_POSITIONS: [number, number, number][] =
   RACK_CENTERS.flatMap((x) =>
-    SLOT_OFFSETS.map((dx): [number, number, number] => [
+    RACK_SLOT_OFFSETS.map((dx): [number, number, number] => [
       x + dx,
-      RACK_HEIGHT + BALL_RADIUS,
+      RACK_HEIGHT - RACK_DIVOT_DEPTH + BALL_RADIUS,
       RACK_Z,
     ]),
   );
@@ -80,12 +90,32 @@ export type Hoop = (typeof HOOPS)[number];
 // Backboard target square dimensions (0.59m × 0.45m standard target rectangle)
 export const BACKBOARD_SQUARE_WIDTH = 0.59;
 export const BACKBOARD_SQUARE_HEIGHT = 0.45;
+export const BACKBOARD_SQUARE_RADIUS = 0.05;
+export const BACKBOARD_SQUARE_STROKE = 0.04;
 
-// The four piers frame three equal bays. Mount reset below the scoreboard.
+// The four piers frame three equal bays. Both scoreboards occupy the bay
+// nearest the glass, with a reset switch on the concrete directly below.
 export const GOAL_PIER_WIDTH = 0.66;
 export const GOAL_BAY_PITCH = (2 * COURT.halfWidth - GOAL_PIER_WIDTH) / 3;
-export const RESET_BUTTON_POS = new THREE.Vector3(
-  COURT.x + COURT.halfLength - 0.05,
-  1.4,
-  COURT.z + GOAL_BAY_PITCH,
-);
+export const GOAL_BAY = {
+  width: GOAL_BAY_PITCH - GOAL_PIER_WIDTH,
+  sill: 4.64,
+  head: 10.58,
+};
+export const RESET_BUTTON_SIZE = { width: 0.8, height: 0.4, depth: 0.1 };
+export const RESET_BUTTON_Y = 1.6;
+export const SCOREBOARDS = HOOPS.map(({ end }) => {
+  const wallX = COURT.x + end * COURT.halfLength;
+  const z = COURT.z + GOAL_BAY_PITCH;
+  return {
+    end,
+    wallX,
+    z,
+    id: `button:reset:${end}`,
+    button: new THREE.Vector3(
+      wallX - end * RESET_BUTTON_SIZE.depth,
+      RESET_BUTTON_Y,
+      z,
+    ),
+  };
+});

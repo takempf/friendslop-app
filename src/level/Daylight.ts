@@ -38,6 +38,7 @@ export class Daylight {
   };
   intensity = 0;
   ambient = 0;
+  night = 0;
 
   update(epochMs: number) {
     const angle = ((epochMs % DAY_MS) * tau) / DAY_MS;
@@ -54,10 +55,11 @@ export class Daylight {
       .addScaledVector(lunarMeridian, Math.sin(lunar));
     const elevation = this.sun.y;
     const day = smoothstep(elevation, -0.18, 0.24);
+    this.night = 1 - day;
     const twilight = 1 - smoothstep(Math.abs(elevation + 0.035), 0, 0.26);
     const direct = smoothstep(elevation, 0, 0.4);
     const litFraction = (1 - this.sun.dot(this.moon)) * 0.5;
-    const silver = smoothstep(this.moon.y, 0, 0.32) * litFraction * (1 - day);
+    const silver = smoothstep(this.moon.y, 0, 0.32) * litFraction * this.night;
     this.fog.color
       .copy(nightHaze)
       .lerp(dayHaze, day)

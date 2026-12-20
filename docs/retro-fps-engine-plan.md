@@ -164,7 +164,7 @@ Measure current awareness traffic including forwarding, per-peer upload, message
 
 [PeerClock](../src/sync/motion.ts) uses echoed send and receive times to estimate offsets, preferring short round trips. The first sample uses an arrival estimate until a round trip completes. Owner-local ticks decide scores. Spectators convert trial timestamps to local time. Teleports discard old visual samples and equipment handoffs begin on a physics step.
 
-[PartyKit](../party/index.ts) provides signaling. The current [WebRTC adapter](../src/sync/YjsWebRtcAdapter.ts) has no TURN configuration. Track actual cross-network join failures separately from packet quality once connected. Decide on relay provisioning and cost using those results.
+A [Cloudflare Worker](../signaling/index.ts) provides signaling. The current [WebRTC adapter](../src/sync/YjsWebRtcAdapter.ts) has no TURN configuration. Track actual cross-network join failures separately from packet quality once connected. Decide on relay provisioning and cost using those results.
 
 **Exit test.** Use a seeded in-memory transport with 2, 4 and 8 peers. Exercise clean links, 100 ms round-trip latency with ±20 ms jitter and 2% motion loss, duplication, reordering, a brief partition, reconnection and a late join. Require eventual agreement after recovery, one credited score, no revived old rounds and bounded queues. Measure time to convergence and worst correction. Test real cross-network connectivity separately, including a relay path if provisioned.
 

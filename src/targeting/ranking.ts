@@ -12,6 +12,8 @@ import type { OcclusionPredicate } from "./occlusion";
 const DEFAULT_TIEBREAK_EPSILON = 0.05;
 const DEFAULT_RELEASE_RADIUS_MULT = 1.25;
 const DEFAULT_WORLD_TIEBREAK_EPSILON = 0.2; // 20cm depth difference to trigger world distance tiebreak
+// Providers without a physical hit test get a small area around their aim point.
+const POINT_HIT_RADIUS = 0.01;
 
 const _projectedScratch: ProjectedScreenPoint = {
   x: 0,
@@ -60,8 +62,9 @@ function poolEntry(pool: ScoredCandidate[], i: number): ScoredCandidate {
 }
 
 /**
- * Evaluates, filters, and ranks candidate targets according to screen-center proximity,
- * lock retention (incumbent target remains locked while within its release radius), and tiebreak criteria.
+ * Prefer the frontmost direct hit. Between targets, keep the incumbent inside
+ * its release radius, then fall back to normal assist scoring. TargetingSystem
+ * decides how long a direct hit needs to persist to replace a valid lock.
  *
  * Occluded candidates are scored and reported in `outScored` for the debug HUD, but can
  * never win. `outScored` is reused across calls — treat its entries as valid only until
@@ -81,6 +84,8 @@ export function pickTarget(
 
   const cameraPosition = ctx.cameraPosition;
   let scoredCount = 0;
+  let direct: ScoredCandidate | null = null;
+  let nearestHit = Infinity;
   let incumbent: ScoredCandidate | null = null;
   let best: ScoredCandidate | null = null;
 
@@ -95,8 +100,12 @@ export function pickTarget(
     const dist = screenDistance(_projectedScratch.x, _projectedScratch.y);
     const isLocked = lockedTargetId !== null && candidate.id === lockedTargetId;
 
-    // Schmitt trigger: a locked target keeps its lock out to a wider release radius.
-    if (dist > (isLocked ? radius * releaseRadiusMult : radius)) continue;
+    // A large nearby item can cover the dot even with its origin outside the assist circle.
+    if (
+      dist > (isLocked ? radius * releaseRadiusMult : radius) &&
+      (candidate.centerHitDistance ?? -1) < 0
+    )
+      continue;
 
     const occluded = isOccluded
       ? isOccluded(cameraPosition, candidate.point)
@@ -117,6 +126,14 @@ export function pickTarget(
 
     if (occluded) continue;
 
+    const hit =
+      candidate.centerHitDistance ??
+      (dist <= POINT_HIT_RADIUS ? scored.worldDistance : -1);
+    if (hit >= 0 && (hit < nearestHit || (hit === nearestHit && isLocked))) {
+      direct = scored;
+      nearestHit = hit;
+    }
+
     if (isLocked) {
       incumbent = scored;
     } else if (
@@ -129,6 +146,5 @@ export function pickTarget(
 
   outScored.length = scoredCount;
 
-  // Once locked onto a target, retain the lock until it leaves the release radius.
-  return incumbent ?? best;
+  return direct ?? incumbent ?? best;
 }

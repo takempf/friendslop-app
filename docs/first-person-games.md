@@ -30,9 +30,9 @@ A full day lasts 16 real minutes. The moon goes through its phases over 12 game 
 
 ## Basketball
 
-Enter at midcourt. The maple floor extends four metres past the sidelines and baselines. Both hoops count toward the same scoreboard, and the hoop you score on flashes in your player color.
+Enter at midcourt. The maple floor extends four metres past the sidelines and baselines. Both hoops count toward the same scoreboard. When your ball hits a backboard, the LEDs at the impact point glow in your color. Score a basket and your color spreads from the rim across that backboard, then fades.
 
-- Aim at a ball on either side of the entrance and press E or gamepad X to pick it up. Press again to drop it.
+- Aim at a ball on either side of the entrance and press E or gamepad X to pick it up. Aim at an empty divot on either rack and press the same button when **Return** appears. Away from a slot, press it to drop the ball.
 - Move to dribble. Left-click for a quick forward pass. Hold Q or RT to gather and charge, aim and release to shoot. Full charge takes 2.5 seconds. Opening a menu or chat cancels the shot.
 - A basket is worth two or three points based on the last place the shooter stood on the floor. Aim at the reset button and press E or X to clear the scores.
 
@@ -40,7 +40,8 @@ Enter at midcourt. The maple floor extends four metres past the sidelines and ba
 
 The 72 × 28 m concrete hall has three lanes and six shared guns. Pick up a weapon at a stand near the entrance. The overhead signs show the distances from the firing line. The left lane has targets at 8 and 30 metres, the middle at 14 and 40, and the right at 20 and 50. Each target has 4 HP. A red bullseye takes off 2 HP and makes a higher-pitched ping. Other hits take off 1 HP. The HUD bar above the target shows its remaining health. A nearby Dragon blast shatters it immediately. In free practice, players share damage and a new face appears 12 seconds after the break. Use the blue terminal on the left to start a timed trial with a fresh set.
 
-- E / X picks up or drops a weapon. While holding it, aim at a bronze/silver/gold terminal button and press E / X to start. Three seconds of countdown give time to face downrange.
+- E / X picks up or drops a weapon. Aim at a free cradle on its stand and press E / X at the **Return** cue to put it back with its remaining ammunition. Lab guns go back to the matching lab mat.
+- While holding a weapon, aim at a bronze/silver/gold terminal button and press E / X to start. Three seconds of countdown give time to face downrange.
 - LMB, Q or RT fires. RMB, F or LT uses the existing free-aim reticle. R / Y reloads; B / RB toggles the alternate function. Automatic weapons repeat while held; the pistol needs a fresh press. The charge meter is disabled for guns. HUD shows ammunition, function, hit confirmation, time and goals.
 - Falcon 9 is an eight-round semiautomatic pistol. The chrome slide cycles with each shot. Allow at least 120 ms between presses. Alternate fire performs a pistol whip.
 - Dragon uses a 30-round magazine, slower automatic fire and 2x manual-aim zoom. Alternate fire throws the gun as a proximity charge, armed after 0.8s and recovered to its rack after detonation or an eight-second timeout. Nearby targets trigger it. Its launch counts once; old-trial detonations cannot change a new trial's score.
@@ -74,6 +75,8 @@ The lab has its own rack of the three range weapons on the left as you enter.
 
 `WorldAction` registers world interactions with the existing reticle ranking and occlusion system. `WorldSign` supplies local canvas signs. Equipment pickup targeting works for every registered body. Additional games can register their own target providers and actions. The firing range registers shooting targets and permits its terminal actions while holding a gun. The equipment controller routes an E / X press to the selected world action before considering pickup or drop. Gun magazine and reserve state travel with shared equipment; a fresh trial resupplies the selected gun.
 
+The center dot selects the nearest visible surface it hits. When another target is already locked, keeping the dot on a new one for 75 ms transfers the highlight and interaction together. Sweeping past or aiming through a gap cancels the pending switch. Providers get the same center ray in `collect` and can set `centerHitDistance` in metres, using `-1` for a miss. Point targets can omit it to use a small screen-space tolerance.
+
 ### Register another activity
 
 Use [basketball scoring](../src/games/basketball/scoring.ts) and [the corresponding held behavior](../src/games/basketball/useBasketballBehavior.ts) as examples.
@@ -95,7 +98,9 @@ Weapon cadence, recoil, reloads and pistol-whip cooldown advance on the 60 Hz si
 
 Opening menus or chat, losing focus or pointer lock, hiding the document and disconnecting a controller cancel pending actions. A cancelled charge cannot launch the item. The input manager holds up to 128 changes between samples. The simulation timeline holds up to 256 observations across frames. Overflow cancels the gesture. Use **Audio → Test audio** to check output without triggering gameplay.
 
-Basketballs and guns render from their camera-authored pose after Rapier interpolation and replicate that same pose. Loose props stay dynamic. Their carry spring follows the last completed player position on each physics step. A release uses the simulated player's eye position for that tick. The ball leaves the hand before the first dynamic step. The owner checks hoop crossings after each step.
+Basketballs and guns render from their camera-authored pose after Rapier interpolation and replicate that same pose. [HeldClearance](../src/gameplay/HeldClearance.ts) sweeps the oriented colliders toward the requested hold, retracts at obstructions and eases back out. It also limits the carry spring target for loose props, which stay dynamic. Shots, throws and fractional preview frames use the same clearance limit. Only fixed steps advance the recovery. The owner checks hoop crossings after each step.
+
+A rack slot uses the ID of its original occupant. Returning an item records that slot in its checkpoint and keeps the item's own ID, appearance and ownership. If two peers claim one slot simultaneously, the owner of the higher item ID moves it to another compatible slot.
 
 ## Multiplayer contract
 

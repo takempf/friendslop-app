@@ -6,6 +6,7 @@ import {
 } from "./frameOrder";
 import { applyWorldPose } from "./HeldPose";
 import { HeldAim } from "./HeldAim";
+import { HeldClearance } from "./HeldClearance";
 import { useRef, useEffect, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier, type RapierRigidBody } from "@react-three/rapier";
@@ -22,6 +23,7 @@ import { useInput } from "@/input/useInput";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { useEquipment } from "./EquipmentContext";
 import { EQUIPMENT } from "./equipment";
+import { fitsRack, placeOnRack, rackClear } from "./racks";
 import type {
   EquipmentBehavior,
   EquipmentBehaviors,
@@ -69,6 +71,7 @@ export type EquipmentIntent =
       kind: "interact";
       target: string | null;
       grab: number;
+      slot: number;
       reset: boolean;
       holding: number | HeldProp;
       orientation: Quaternion;
@@ -120,7 +123,7 @@ export function useEquipmentController({
 }) {
   const { camera, size } = useThree();
   const input = useInput();
-  const { rapier } = useRapier();
+  const { rapier, world } = useRapier();
   const { myId, remoteEntityStates, broadcastReset } = useGameSync();
   const {
     bodyRefs,
@@ -135,13 +138,15 @@ export function useEquipmentController({
     grabCandidateRef,
     buttonCandidateRef,
     lastThrowRef,
-    releaseFromSpawn,
+    rackSlots,
+    releaseFromRack,
     entityGameData,
   } = useEquipment();
 
   const [stepView] = useState(() => new Camera());
   const [toolView] = useState(() => new Camera());
   const [handling] = useState(() => new HeldAim());
+  const [clearance] = useState(() => new HeldClearance(rapier, world));
   const [displayDirection] = useState(() => new Vector3());
   const chargeTicks = useRef(0);
   const chargingId = useRef<number | HeldProp>(-1);
@@ -220,6 +225,7 @@ export function useEquipmentController({
           target:
             aimState.targetKind === "world-action" ? aimState.targetId : null,
           grab,
+          slot: aimState.targetKind === "rack" ? aimState.targetIndex : -1,
           reset: buttonCandidateRef.current,
           holding: heldItem(),
           orientation: camera.quaternion.clone(),
@@ -266,6 +272,15 @@ export function useEquipmentController({
       },
       position,
       rotation,
+    );
+    clearance.constrain(
+      bodyRefs.current[id]!,
+      view.position,
+      position,
+      rotation,
+      delta,
+      secondsAhead,
+      view.quaternion,
     );
     heldPose.current.set(id, position, rotation);
     heldPose.current.direction.copy(direction);
@@ -314,14 +329,29 @@ export function useEquipmentController({
       if (held < 0 && intent.reset) broadcastReset();
       return;
     }
-    if (held >= 0) {
+    if (held >= 0 && intent.slot >= 0) {
+      // A remote return may have filled this slot since the press. Keep
+      // holding in that case, rather than dropping onto the other item.
+      const slot = intent.slot;
+      if (
+        !fitsRack(id, slot) ||
+        rackSlots.current.includes(slot) ||
+        !rackClear(rapier, world, body, slot)
+      )
+        return;
+      heldPose.current.release(id, body);
+      heldEntityRef.current = -1;
+      cancelCharge();
+      placeOnRack(rapier, body, rackSlots.current, id, slot);
+    } else if (held >= 0) {
       // Preserve the gathered pose on a drop, even during a charge.
       if (!heldPose.current.get(id)) pose(id, frame, 0);
       detach(id, body, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
     } else {
       cancelCharge();
-      releaseFromSpawn(id);
+      releaseFromRack(id);
       heldEntityRef.current = id;
+      clearance.reset();
       handling.reset(EQUIPMENT[id].handling, intent.orientation);
       ownerIds.current.set(id, myId);
       ownedEntityIds.current.add(id);
@@ -379,6 +409,17 @@ export function useEquipmentController({
       firePressed: action === "fire",
       reloadPressed: action === "reload",
       secondaryPressed: action === "secondary",
+      constrain(position, rotation) {
+        clearance.constrain(
+          body,
+          toolView.position,
+          position,
+          rotation,
+          0,
+          delta,
+          toolView.quaternion,
+        );
+      },
       release(velocity) {
         pose(id, command.frame, 0, toolView);
         detach(id, body, velocity, { x: 0, y: 0, z: 0 });

@@ -2,14 +2,16 @@ import { LAB } from "@/constants/lab";
 import { COURT } from "@/constants/basketball";
 import { RANGE } from "@/constants/range";
 import { courtHeight } from "./court";
-import type { Finish, Point, Room } from "./layout";
+import type { Point, Room } from "./layout";
 
 // All fixtures share local horizontal, vertical and depth axes. Positive depth
 // faces the arriving player, so all entrances can use the same parts.
 export const gates = {
   court: {
-    center: [COURT.x, 0, COURT.entryZ - 0.22],
+    center: [COURT.x, 0, COURT.entryZ - COURT.entryWallDepth / 2],
     width: 7,
+    depth: COURT.entryWallDepth,
+    ceiling: courtHeight,
     clearance: 5.5,
     returnHeight: 0.92,
     height: 2.15,
@@ -21,6 +23,8 @@ export const gates = {
   range: {
     center: [RANGE.x, 0, RANGE.entrance],
     width: 8.4,
+    depth: 0.44,
+    ceiling: RANGE.ceiling,
     clearance: 5.5,
     returnHeight: 0.92,
     height: 2.15,
@@ -32,6 +36,8 @@ export const gates = {
   lab: {
     center: [LAB.entrance, 0, LAB.z],
     width: 7.2,
+    depth: 0.44,
+    ceiling: LAB.ceiling,
     clearance: 5.5,
     returnHeight: 0.92,
     height: 2.15,
@@ -42,55 +48,20 @@ export const gates = {
   },
 } as const;
 
-export function entryFrame(room: Room, kind: keyof typeof gates) {
+// Both signs sit on a single slab between the plain concrete jambs.
+export function entryHeader(room: Room, kind: keyof typeof gates) {
   const {
     center: [x, , z],
-    width: w,
-    clearance: h,
-    height,
-    accent,
+    width,
+    depth,
+    clearance,
+    ceiling,
   } = gates[kind];
-  const at = (u: number, y: number, d: number): Point =>
-    kind === "lab"
-      ? [x + d, y, z - u]
-      : kind === "court"
-        ? [x - u, y, z - d]
-        : [x + u, y, z + d];
-  const size = (w: number, h: number, d: number): Point =>
-    kind === "lab" ? [d, h, w] : [w, h, d];
-  function plate(
-    finish: Finish,
-    u: number,
-    y: number,
-    d: number,
-    a: number,
-    b: number,
-    c: number,
-  ) {
-    room.trim(finish, at(u, y, d), size(a, b, c));
-  }
-  // A slate sign set between two precast returns. Only the reveal is
-  // colour-coded, leaving the structural surround continuous with the wall.
-  room.solid("steel", at(0, h + height / 2, 0), size(w, height, 0.44));
-  plate("concrete", 0, h + height + 0.18, 0.13, w + 1.4, 0.36, 0.64);
-  plate("obsidian", 0, h + 0.06, 0, w, 0.12, 0.56);
-  plate("cool", 0, h - 0.012, 0, w, 0.04, 0.25);
-  plate(accent, 0, h + 0.16, 0.226, w, 0.062, 0.028);
-  for (const s of [-1, 1]) {
-    const edge = (s * w) / 2;
-    plate(
-      "concrete",
-      edge + s * 0.39,
-      (h + height) / 2,
-      0.13,
-      0.62,
-      h + height,
-      0.64,
-    );
-    plate("steel", edge + s * 0.038, h / 2, 0, 0.106, h, 0.68);
-    plate(accent, edge + s * 0.061, h / 2, 0.354, 0.12, h, 0.036);
-    plate("obsidian", edge + s * 0.39, 0.076, 0.452, 0.62, 0.152, 0.025);
-  }
+  const height = ceiling - clearance;
+  const size: Point =
+    kind === "lab" ? [depth, height, width] : [width, height, depth];
+  const header = room.solid("obsidian", [x, clearance + height / 2, z], size);
+  header.lowerEdge = { radius: 0.02, bothFaces: true };
 }
 
 // Fields of flush 1.5 m diffusers. The same dimensions drive the

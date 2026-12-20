@@ -53,6 +53,8 @@ interface UseContext {
   firePressed: boolean;
   reloadPressed: boolean;
   secondaryPressed: boolean;
+  /** Resolve an action's instantaneous pose with the same clearance as the grip. */
+  constrain: (position: Vector3, rotation: Quaternion) => void;
   release: (velocity: Vector3) => void;
 }
 interface HeldBehavior {

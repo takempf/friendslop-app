@@ -10,6 +10,7 @@ import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
 
 const accent = "#66f5c7";
 const side = Math.PI / 2;
+const resetPanel = { width: 0.95, height: 0.35 };
 export function PhysicsLab({
   active,
   onReset,
@@ -38,17 +39,13 @@ export function PhysicsLab({
       {[LAB.reset, DROP_RESET].map((position, i) => (
         <Fragment key={i}>
           <group position={position} rotation-y={side}>
-            <WorldSign
-              lines={["RESET LAB"]}
-              width={0.95}
-              height={0.35}
-              accent={accent}
-            />
+            <WorldSign lines={["RESET LAB"]} {...resetPanel} accent={accent} />
           </group>
           <WorldAction
             id={i === 0 ? "lab:reset" : "lab:reset-drop"}
             allowWhileHolding
             position={position}
+            panel={resetPanel}
             onInteract={() => {
               if (!active) return;
               onReset();

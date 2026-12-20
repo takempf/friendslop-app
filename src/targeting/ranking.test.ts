@@ -117,10 +117,7 @@ describe("pickTarget ranking", () => {
     expect(result?.candidate.id).toBe("far:center");
   });
 
-  it("retains lock on incumbent target as long as it remains within targeting radius", () => {
-    // Incumbent is near edge of circle (x=0.35, z=-5 -> screenX = 0.035, radius = 0.05).
-    // Challenger is dead center (x=0.0, z=-5 -> screenX = 0.0).
-    // Because incumbent is still inside the targeting radius, lock is preserved!
+  it("keeps an off-center lock until the dot reaches another candidate", () => {
     const items = [
       {
         candidate: {
@@ -134,7 +131,7 @@ describe("pickTarget ranking", () => {
         candidate: {
           id: "challenger",
           kind: "basketball",
-          point: new THREE.Vector3(0.0, 0, -5),
+          point: new THREE.Vector3(0.15, 0, -5),
         },
         diameter: 0.1,
       },
@@ -143,6 +140,27 @@ describe("pickTarget ranking", () => {
     const result = pickTarget(items, ctx, config, "incumbent");
     expect(result).not.toBeNull();
     expect(result?.candidate.id).toBe("incumbent");
+    items[1].candidate.point.x = 0;
+    expect(pickTarget(items, ctx, config, "incumbent")?.candidate.id).toBe(
+      "challenger",
+    );
+  });
+
+  it("prefers the nearest visible surface under the dot even if its origin is outside the assist circle", () => {
+    const items = [5, 3, 1].map((depth, index) => ({
+      diameter: 0.1,
+      candidate: {
+        id: String(index),
+        kind: "equipment",
+        point: new THREE.Vector3(index * 0.4, 0, -depth),
+        centerHitDistance: depth - 0.1,
+      },
+    }));
+    const pick = () =>
+      pickTarget(items, ctx, config, "0", (_, to) => to.z === -1);
+    expect(pick()?.candidate.id).toBe("1");
+    items[1].candidate.centerHitDistance = -1;
+    expect(pick()?.candidate.id).toBe("0");
   });
 
   it("switches to new candidate when incumbent leaves targeting radius", () => {

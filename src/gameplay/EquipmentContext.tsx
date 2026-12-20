@@ -4,7 +4,7 @@ import type { EntitySnapshot } from "@/sync/IGameSync";
 import { createContext, useCallback, useContext, useRef } from "react";
 import type { RapierRigidBody } from "@react-three/rapier";
 import * as THREE from "three";
-import { EQUIPMENT_CAPACITY } from "@/gameplay/equipment";
+import { EQUIPMENT, EQUIPMENT_CAPACITY } from "@/gameplay/equipment";
 
 interface EquipmentContextType {
   registerBody: (id: number, body: RapierRigidBody | null) => void;
@@ -25,12 +25,9 @@ interface EquipmentContextType {
   buttonCandidateRef: React.MutableRefObject<boolean>;
   /** Timestamp and index of the last thrown entity to prevent immediate re-grab */
   lastThrowRef: React.MutableRefObject<{ idx: number; time: number }>;
-  /** Whether each entity is still at its initial spawn — read-only */
-  atSpawn: React.RefObject<boolean[]>;
-  /** Mark an entity as removed from its spawn */
-  releaseFromSpawn: (idx: number) => void;
-  /** Mark an entity as returned to its spawn */
-  returnToSpawn: (idx: number) => void;
+  /** Indexed by equipment ID. A free or held item occupies no slot (-1). */
+  rackSlots: React.RefObject<number[]>;
+  releaseFromRack: (id: number) => void;
 }
 
 const EquipmentContext = createContext<EquipmentContextType | null>(null);
@@ -57,8 +54,16 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
     idx: -1,
     time: 0,
   });
-  const atSpawn = useRef<boolean[]>(Array(EQUIPMENT_CAPACITY).fill(true));
+  const rackSlots = useRef(
+    Array.from(
+      { length: EQUIPMENT_CAPACITY },
+      (_, id) => EQUIPMENT[id]?.id ?? -1,
+    ),
+  );
 
+  const releaseFromRack = useCallback((id: number) => {
+    rackSlots.current[id] = -1;
+  }, []);
   const registerBody = useCallback(
     (id: number, body: RapierRigidBody | null) => {
       bodyRefs.current[id] = body;
@@ -71,13 +76,6 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
-  const releaseFromSpawn = useCallback((idx: number) => {
-    atSpawn.current[idx] = false;
-  }, []);
-
-  const returnToSpawn = useCallback((idx: number) => {
-    atSpawn.current[idx] = true;
-  }, []);
 
   return (
     <EquipmentContext.Provider
@@ -98,9 +96,8 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
         grabCandidateRef,
         buttonCandidateRef,
         lastThrowRef,
-        atSpawn,
-        releaseFromSpawn,
-        returnToSpawn,
+        rackSlots,
+        releaseFromRack,
       }}
     >
       {children}

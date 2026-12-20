@@ -27,6 +27,8 @@ export interface EntitySnapshot {
   vel: [number, number, number];
   angvel: [number, number, number];
   held?: boolean;
+  /** ID of the rack slot occupied by this item, absent in hand or in flight. */
+  rackSlot?: number;
   sequence?: number;
   /** Opaque game-owned state travels with the entity across ownership changes. */
   gameData?: Record<string, unknown>;
@@ -53,6 +55,7 @@ export interface IGameSync {
   get myColorIndex(): number;
   get myEmojiIndex(): number;
 
+  onLocalAppearance: (colorIndex: number, emojiIndex: number) => void;
   onPlayerJoin: (clientId: number, state: PlayerState) => void;
   onPlayerLeave: (clientId: number) => void;
   onPlayerUpdate: (clientId: number, state: PlayerState) => void;

@@ -36,6 +36,7 @@ export function useBasketballBehavior(): EquipmentBehavior {
             ownerVersions.current.get(id) ?? 0,
             sync.world.epoch("scores"),
             groundPosition,
+            sync.myColorIndex,
           ),
         );
     },

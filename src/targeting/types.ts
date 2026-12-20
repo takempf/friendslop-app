@@ -8,6 +8,7 @@ import type * as THREE from "three";
  */
 export const TARGET_KINDS = {
   equipment: "equipment",
+  rack: "rack",
   hoop: "hoop",
   shootingTarget: "shooting-target",
   resetButton: "resetButton",
@@ -25,6 +26,8 @@ export interface TargetCandidate {
   index?: number;
   /** Optional per-candidate priority bump applied before ranking. */
   weight?: number;
+  /** First hit by the center dot in metres, -1 for a miss. Omit for point targets. */
+  centerHitDistance?: number;
 }
 
 export interface TargetingContext {
@@ -51,8 +54,8 @@ export interface TargetProvider {
   readonly assistDiameter?: number;
   /** Whether this provider contributes candidates at all this frame. */
   isActive(ctx: TargetingContext): boolean;
-  /** Called once per frame. Push into `out`. */
-  collect(ctx: TargetingContext, out: TargetCandidate[]): void;
+  /** Push candidates into `out`. All providers share the same read-only center ray. */
+  collect(ctx: TargetingContext, out: TargetCandidate[], ray: THREE.Ray): void;
 }
 
 export interface AimState {

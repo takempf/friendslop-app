@@ -55,7 +55,9 @@ export class RangeSession {
   name = "Player";
   connected = new Set<number>();
   winner: Trial | undefined;
-  notice = `Free practice · ${TARGET_HP} HP per target · Bullseyes deal ${BULLSEYE_DAMAGE} damage.`;
+  // A brief reply to a trial button. The HUD drops it once it expires.
+  notice = "";
+  noticeUntil = 0;
   resetWeapon = 0;
   lastHitUntil = 0;
   lastHitPoints = 0;
@@ -184,13 +186,13 @@ export class RangeSession {
     position = this.playerPosition,
   ) {
     if (!weapon) {
-      this.notice = "Pick up a gun first (E / X).";
+      this.say("Pick up a gun first.", now);
       return;
     }
     if (!this.world || !inFiringBay(position)) return;
     const winner = activeTrial(this.trials().values(), now, this.connected);
     if (winner) {
-      this.notice = `${winner.name} is using the range. Wait for the result.`;
+      this.say(`${winner.name} is using the range. Wait for the result.`, now);
       return;
     }
     const trial = createTrial(this.myId, this.name, weapon, tier, now);
@@ -201,7 +203,11 @@ export class RangeSession {
     this.lastHitUntil = 0;
     this.restock();
     this.recoverUntil = 0;
-    this.notice = "Trial begins in 3 seconds. Face downrange.";
+    this.say("Trial begins in 3 seconds. Face downrange.", now);
+  }
+  private say(notice: string, now: number) {
+    this.notice = notice;
+    this.noticeUntil = now + 4;
   }
   restock() {
     this.resetWeapon++;
@@ -413,7 +419,7 @@ export class RangeSession {
         shooterVelocity: this.playerVelocity.toArray(),
       }),
     });
-    // The model can protrude through thin cover at point blank range.
+    // Check the eye-to-muzzle segment too, including moving cover.
     const reach = muzzle.clone().sub(eye);
     const length = reach.length();
     const contact: Contact = {};

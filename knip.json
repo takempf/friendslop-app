@@ -1,9 +1,14 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["party/index.ts", "src/**/*.test.{ts,tsx}"],
-  "project": ["src/**/*.{ts,tsx,css}", "party/**/*.ts", "bench/**/*.{ts,tsx}"],
+  "entry": ["src/**/*.test.{ts,tsx}"],
+  "project": [
+    "src/**/*.{ts,tsx,css}",
+    "signaling/**/*.ts",
+    "bench/**/*.{ts,tsx}"
+  ],
   "ignoreDependencies": [
     "tailwindcss",
+    "cloudflare",
     "@emnapi/core",
     "@emnapi/runtime",
     "@emnapi/wasi-threads"

@@ -8,25 +8,35 @@
 .gameContainer[inert] {
   visibility: hidden;
 }
+/* A strip along the bottom edge. It ends where the small game menu panel begins. */
 .controls {
   position: absolute;
-  left: max(var(--tk-space-3), env(safe-area-inset-left));
-  bottom: max(var(--tk-space-3), env(safe-area-inset-bottom));
-  display: grid;
-  grid-template-columns: max-content auto;
+  inset: auto 26rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--tk-space-1) var(--tk-space-2);
-  padding: var(--tk-space-2);
+  justify-content: center;
+  gap: var(--tk-space-1) var(--tk-space-4);
+  padding: var(--tk-space-2) var(--tk-space-3)
+    max(var(--tk-space-2), env(safe-area-inset-bottom))
+    max(var(--tk-space-3), env(safe-area-inset-left));
+  border-width: var(--tk-border-width) 0 0;
+  border-radius: 0;
   pointer-events: none;
   background: color-mix(in srgb, var(--tk-surface-raised) 90%, transparent);
   font-size: var(--tk-text-xs);
 }
+.controls > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tk-space-1);
+  white-space: nowrap;
+}
 .controls kbd {
-  justify-self: end;
   font-family: var(--tk-font-mono);
   color: var(--tk-fg);
 }
-@media (max-width: 46rem), (max-height: 27rem) {
+@media (max-width: 46rem) {
   .controls {
     display: none;
   }

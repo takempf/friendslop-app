@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import {
   AmbientLight,
+  DirectionalLight,
   Mesh,
   PerspectiveCamera,
   Scene,
@@ -64,6 +65,21 @@ test("ceiling seams survive subpixel motion and distant flutes lose contrast", a
     // Once a rib fits inside a pixel it should merge into the concrete.
     expect(contrast(1)).toBeGreaterThan(18);
     expect(contrast(12)).toBeLessThan(12);
+
+    // Swapping the light should illuminate opposite slopes of each rib.
+    // A painted stripe alone would keep the same bright and dark sides.
+    const light = new DirectionalLight(0xffffff, 2);
+    scene.add(light);
+    camera.position.x = COURT.x + COURT.halfLength - 1;
+    function sideLight(side: number) {
+      light.position.set(-1, 0, side);
+      renderer.render(scene, camera);
+      return read(50, 64, 28, 1);
+    }
+    const left = sideLight(-1);
+    const change = sideLight(1).map((value, i) => value - left[i]);
+    expect(Math.min(...change)).toBeLessThan(-15);
+    expect(Math.max(...change)).toBeGreaterThan(15);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   } finally {
     for (const { geometry } of batches) geometry.dispose();

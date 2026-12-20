@@ -1,4 +1,5 @@
 import {
+  Color,
   DataTexture,
   IcosahedronGeometry,
   LinearFilter,
@@ -6,6 +7,7 @@ import {
   MeshStandardMaterial,
   RedFormat,
   RepeatWrapping,
+  type Texture,
 } from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { BALL_RADIUS } from "@/constants/basketball";
@@ -43,18 +45,40 @@ function pebbleGrain() {
   return map;
 }
 
-// Work in ball space so the channels and grain follow the player's spin.
-// Two great circles and two bowed seams divide the cover into eight panels.
+// The two outlines of the supplied SVG in its original 1011 x 542.03 units.
+// The left stroke is a notched rectangle. Unfold the chevron around its
+// centre line to give both diagonal strokes the same antialiased edges.
+const logo = /* glsl */ `
+  float ballMark(vec2 local, float aa) {
+    const float scale = 1011. / .76;
+    vec2 q = local * scale + vec2(505.5, 271.015);
+    float stem = max(max(-q.x, q.x - 423.773), max(-q.y, q.y - 541.516));
+    stem = max(stem, min(218.284 - q.x, q.y - 205.488));
+    float x = q.x - abs(q.y - 271.642);
+    float chevron = max(max(449.012 - x, x - 739.616) * .707107,
+                        max(.258 - q.y, q.y - 542.03));
+    return 1. - smoothstep(-aa * scale, aa * scale, min(stem, chevron));
+  }
+`;
+
+// Work in ball space so the channels, panels and print rotate together.
 const leather = /* glsl */ `
   vec3 p = normalize(vBall);
-  float y3 = p.y * p.y * p.y;
-  float arc = (abs(p.z) - length(vec2(p.x, .28 * y3))) * .7071;
-  float valve = distance(p, vec3(0., -.48, .87727));
-  float seam = min(min(abs(p.x), abs(p.z)), min(abs(arc), max(0., valve - .021)));
+  float arc = (abs(p.z) - length(vec2(p.y, .28 * p.x * p.x * p.x))) * .7071;
+  float valve = distance(p, vec3(-.48, 0., .87727));
+  float seam = min(min(abs(p.y), abs(p.z)), min(abs(arc), max(0., valve - .021)));
   // Filter both edges of the channel when it becomes narrower than a pixel.
   float aa = max(.0001, .42 * length(fwidth(p)));
-  float rubber = smoothstep(-aa, aa, seam + .018) - smoothstep(-aa, aa, seam - .018);
-  float lip = smoothstep(.013 - aa, .049 + aa, seam);
+  float width = .018 + .005 * metalness;
+  float channel = smoothstep(-aa, aa, seam + width) - smoothstep(-aa, aa, seam - width);
+  float lip = smoothstep(width - .005 - aa, width + .031 + aa, seam);
+  // Crossing any seam switches panels. Print the mark halfway between
+  // the equator and the bowed channel, then repeat it a half turn away.
+  vec3 sides = smoothstep(vec3(-aa), vec3(aa), vec3(p.y, p.z, arc)) * 2. - 1.;
+  float panel = .5 - .5 * sides.x * sides.y * sides.z;
+  float latitude = dot(p.yz, vec2(.9238795, -.3826834));
+  float mark = ballMark(vec2(p.x, p.z < 0. ? latitude : -latitude), aa);
+  float trim = max(mark, channel);
 
   // Blend three projections to keep the pebble size even at the poles.
   vec3 w = p * p;
@@ -64,13 +88,11 @@ const leather = /* glsl */ `
   float grain = dot(w, vec3(texture2D(pebbles,uvw.yz).r,
                             texture2D(pebbles,uvw.zx).r,
                             texture2D(pebbles,uvw.xy).r));
-  float cover = (.81 + .38 * grain) * (.44 + .56 * lip);
-  cover *= 1. + .025 * sign(p.x * p.z * arc);
-  vec3 lining = vec3(.024, .020, .018) * (.6 + .4 * smoothstep(0., .01, seam));
-  lining += vec3(.03) * (1. - smoothstep(.019, .034, valve));
-  lining *= smoothstep(.009 - aa, .009 + aa, valve);
-  diffuseColor.rgb = mix(diffuseColor.rgb * cover, lining, rubber);
-  float relief = lip * (.00155 + grain * .00030);
+  float cover = (.84 + .42 * grain) * (.44 + .56 * lip);
+  vec3 base = mix(diffuseColor.rgb, alternate, panel) * cover;
+  vec3 ink = trimColor * mix(.8 + .2 * smoothstep(0., .01, seam), .94 + .12 * grain, mark);
+  diffuseColor.rgb = mix(base, ink, trim) * smoothstep(.009 - aa, .009 + aa, valve);
+  float relief = lip * (.00155 + grain * mix(.00036, .00009, mark));
 `;
 
 // Convert the physical height gradient into a view-space normal without UV
@@ -82,21 +104,70 @@ const emboss = /* glsl */ `
   vec3 v = cross(normal, dx);
   vec3 gradient = u * dFdx(relief) + v * dFdy(relief);
   normal = normalize(normal * max(1e-12, dot(dx, u)) - gradient);
-  roughnessFactor = mix(.73 - grain * .2, .53, rubber);
+  metalnessFactor *= trim;
+  roughnessFactor = mix(.76 - grain * .22, .54 - metalness * .30, trim);
 `;
 
-export function createBasketball() {
-  const sphere = new IcosahedronGeometry(BALL_RADIUS, 7);
-  sphere.deleteAttribute("uv");
-  const geometry = mergeVertices(sphere);
-  const grain = pebbleGrain();
+// Slot order is identical on both racks and is independent of ownership.
+const skins = [
+  {
+    name: "Black and gold",
+    primary: "#1c1c21",
+    secondary: "#1c1c21",
+    trim: "#f0ad54",
+    metal: 0.9,
+    roll: -0.24,
+  },
+  {
+    name: "Pastel",
+    primary: "#ffadbf",
+    secondary: "#b398e0",
+    trim: "#261d2c",
+    metal: 0,
+    roll: 0.04,
+  },
+  {
+    name: "Orange and white",
+    primary: "#ff5621",
+    secondary: "#f7f9ff",
+    trim: "#1f1b23",
+    metal: 0,
+    roll: -0.035,
+  },
+  {
+    name: "Classic",
+    primary: "#df5b1a",
+    secondary: "#df5b1a",
+    trim: "#251e1a",
+    metal: 0,
+    roll: 0.17,
+  },
+];
+
+function coverMaterial(
+  skin: (typeof skins)[number],
+  grain: DataTexture,
+  environment?: Texture,
+) {
   const material = new MeshStandardMaterial({
-    color: "#df5b1a",
+    name: skin.name,
+    color: skin.primary,
     roughness: 0.65,
+    metalness: skin.metal,
+    envMap: skin.metal ? (environment ?? null) : null,
+    envMapIntensity: 1.3,
   });
+  const alternate = new Color(skin.secondary);
+  const trimColor = new Color(skin.trim);
+  material.customProgramCacheKey = () =>
+    skin.metal ? "basketball-metal" : "basketball";
   material.onBeforeCompile = (shader) => {
-    applyPanelLighting(shader);
+    // Only the gold has a per-pixel mix of metal and rubber. Use Three's
+    // full area-light BRDF there and keep the vertex path for painted balls.
+    if (!skin.metal) applyPanelLighting(shader);
     shader.uniforms.pebbles = { value: grain };
+    shader.uniforms.alternate = { value: alternate };
+    shader.uniforms.trimColor = { value: trimColor };
     const varying = "varying vec3 vBall;\n";
     shader.vertexShader =
       varying +
@@ -106,17 +177,30 @@ export function createBasketball() {
       );
     shader.fragmentShader =
       varying +
-      "uniform sampler2D pebbles;\n" +
+      "uniform sampler2D pebbles;\nuniform vec3 alternate, trimColor;\n" +
+      logo +
       shader.fragmentShader
         .replace("#include <map_fragment>", leather)
         .replace("#include <normal_fragment_maps>", emboss);
   };
+  return material;
+}
+
+export function createBasketballs(environment?: Texture) {
+  const sphere = new IcosahedronGeometry(BALL_RADIUS, 7);
+  sphere.deleteAttribute("uv");
+  const geometry = mergeVertices(sphere);
+  const grain = pebbleGrain();
+  const covers = skins.map((skin) => ({
+    material: coverMaterial(skin, grain, environment),
+    rotation: [-0.24, 0, skin.roll] as [number, number, number],
+  }));
   return {
     geometry,
-    material,
+    cover: (id: number) => covers[id % covers.length],
     dispose() {
       geometry.dispose();
-      material.dispose();
+      for (const cover of covers) cover.material.dispose();
       grain.dispose();
     },
   };

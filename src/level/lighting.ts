@@ -7,7 +7,16 @@ import {
 } from "three";
 import { LAB } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
-import { COURT, RACK_CENTERS } from "@/constants/basketball";
+import {
+  COURT,
+  RACK_CENTERS,
+  RACK_DEPTH,
+  RACK_DIVOT_DEPTH,
+  RACK_HEIGHT,
+  RACK_LINTEL,
+  RACK_WIDTH,
+  RACK_Z,
+} from "@/constants/basketball";
 import { gates, panelBanks, panelPitch } from "./fixtures";
 import type { Room, Piece, Zone } from "./layout";
 
@@ -15,6 +24,31 @@ const falloff = (value: number, reach: number) =>
   Math.max(0, 1 - Math.abs(value) / reach) ** 2;
 const gap = (value: number, halfSpan: number) =>
   Math.max(0, Math.abs(value) - halfSpan);
+
+// Clip the downlight to the open recess before baking. Include jambs and
+// the lining at float32 precision, excluding both faces of the partition.
+function rackSpill(
+  x: number,
+  y: number,
+  z: number,
+  up: number,
+  racks: readonly number[],
+) {
+  const tolerance = 1e-5;
+  const depth = Math.abs(z - RACK_Z);
+  if (
+    depth >= RACK_DEPTH / 2 - tolerance ||
+    y > RACK_LINTEL + tolerance ||
+    y < RACK_HEIGHT - RACK_DIVOT_DEPTH - tolerance ||
+    up < 0
+  )
+    return 0;
+  for (const rack of racks) {
+    if (Math.abs(x - rack) <= RACK_WIDTH / 2 + tolerance)
+      return falloff(depth, 1.15) * falloff(y - RACK_LINTEL, 1.95);
+  }
+  return 0;
+}
 
 function panelDistance(zone: keyof typeof panelBanks, x: number, z: number) {
   const { centers, columns, rows } = panelBanks[zone];
@@ -68,18 +102,9 @@ export function shadeConcrete(
       form.setXYZW(i, along + width / 2, y - cy + h / 2, pitch, rise);
     let light = 1;
     if (fluted) {
-      // No form joints here. Reuse their attribute for the unwrapped
-      // groove coordinate, crest plane and repeat distance in metres.
-      const pitch = d / piece.flutes;
-      form.setXYZW(
-        i,
-        (along + d / 2) / pitch,
-        cx - (piece.end * w) / 2,
-        0,
-        pitch,
-      );
-      const depth = 0.5 + (piece.end * (x - cx)) / w;
-      light -= 0.45 * Math.max(0, depth) + 0.09 * Math.abs(normal.getZ(i));
+      // With no form joints, x counts unwrapped repeats for mip filtering
+      // and w distinguishes fluting from plain concrete.
+      form.setXYZW(i, (along / d + 0.5) * piece.flutes, 0, 0, piece.flutes);
     } else if (h > 1.9 && face > 0.99) {
       // Diffuse contact at floor returns, corners and recessed wall bays.
       const edge = width / 2 - Math.abs(along);
@@ -114,8 +139,11 @@ export function shadeConcrete(
 }
 
 // Low-frequency indirect irradiance, sampled once on the architectural mesh.
-// Distance is measured to entire coloured jambs and light trays, not point bulbs.
-export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
+export function bakeSpill(
+  geometry: BufferGeometry,
+  zone: Zone,
+  litRacks: readonly number[] = RACK_CENTERS,
+) {
   const { position, normal } = geometry.attributes;
   const spill = new Float32BufferAttribute(
     new Float32Array(position.count * 3),
@@ -127,18 +155,21 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
       y = position.getY(i),
       z = position.getZ(i);
     const up = normal.getY(i);
+    // The entrances are unlit. Confine reflected colour to the maple and
+    // painted routes at floor level, fading before the concrete jambs.
+    const floorBounce = zone === "atrium" ? falloff(y, 2) : 0;
     const gold =
+      floorBounce *
       falloff(z - court.center[2], 5) *
-      falloff(gap(x - court.center[0], court.width / 2), 4) *
-      falloff(gap(y - 3.7, 3.7), 3);
+      falloff(gap(x - court.center[0], court.width / 2), 4);
     const cobalt =
+      floorBounce *
       falloff(z - range.center[2], 6) *
-      falloff(gap(x - range.center[0], range.width / 2), 4) *
-      falloff(gap(y - 3.7, 3.7), 3);
+      falloff(x - range.center[0], range.width / 2);
     const jade =
+      floorBounce *
       falloff(x - lab.center[0], 5) *
-      falloff(gap(z - lab.center[2], lab.width / 2), 4) *
-      falloff(gap(y - 3.7, 3.7), 3);
+      falloff(z - lab.center[2], lab.width / 2);
     let white = 0,
       warm = gold * 0.62,
       cool = cobalt * 0.84;
@@ -163,14 +194,9 @@ export function bakeSpill(geometry: BufferGeometry, zone: Zone) {
         const bounce = (1 - Math.abs(up)) * falloff(y, 4.2);
         warm += 0.16 * bounce;
         white += 0.12 * bounce;
-        for (const rack of RACK_CENTERS) {
-          const strip =
-            falloff(gap(x - rack, 0.62), 0.78) *
-            falloff(z - COURT.entryZ + 0.2, 1.15) *
-            falloff(y - 2.1, 1.95);
-          white += 0.85 * strip;
-          warm += 0.34 * strip;
-        }
+        const strip = rackSpill(x, y, z, up, litRacks);
+        white += 0.85 * strip;
+        warm += 0.34 * strip;
       }
     } else {
       const side = Math.abs(x - RANGE.x);
@@ -221,7 +247,7 @@ type Panel = {
 
 // Three updates the view-space light records after onBeforeCompile. Pack them
 // at upload time so each finish needs one uniform call instead of four per
-// emitter. A black sentinel ends the loop before the idle score strips.
+// emitter. A black sentinel ends the loop before the idle backboard lights.
 function panelUniform(uniforms: Record<string, { value: unknown }>) {
   let packed = new Float32Array(0);
   return {
@@ -262,6 +288,21 @@ const panelLighting = /* glsl */ `
       RectAreaLight lamp = RectAreaLight(panelData[j], panelData[j+1], panelData[j+2], panelData[j+3]);
       RE_Direct_RectArea(lamp, mvPosition.xyz, panelNormal,
                           eyeDir, panelNormal, surface, panels);
+      #ifdef BOARD_SPILL
+        // Only the upright panels have supports behind them. Reuse their
+        // view-space axes and radiance for a short, diffuse bounce on metal.
+        vec3 toPanel = lamp.position - mvPosition.xyz;
+        float d2 = dot(toPanel, toPanel);
+        if (d2 < 9. && dot(lamp.halfHeight, viewMatrix[1].xyz) > .001) {
+          vec3 back = cross(lamp.halfWidth, lamp.halfHeight);
+          if (dot(back, toPanel) < 0.) {
+            float area = 4. * length(back);
+            float facing = max(0., dot(panelNormal, normalize(toPanel)));
+            float falloff = (1. - smoothstep(1., 9., d2)) * area / (area + .32 + .6 * d2);
+            panels.directDiffuse += lamp.color * falloff * (.045 + .10 * facing);
+          }
+        }
+      #endif
     }
     vec2 lut = texture2D(ltc_2, LTC_Uv(panelNormal, eyeDir, roughness)).xy;
     float grazing = lut.y / max(lut.x, 1e-6);

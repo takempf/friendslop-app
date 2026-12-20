@@ -255,7 +255,7 @@ export default function Benchmark() {
             <details>
               <summary>Timing tables and gameplay checks</summary>
               <p className={styles.note}>
-                Both passes verified a miss and a basket,{" "}
+                Both passes verified a miss, a two-pointer and a three-pointer,{" "}
                 {result.gameplay.targets} range targets, the load and pool
                 tests, the pendulum, a standing dummy, the pachinko drop (
                 {result.gameplay.dummies} dummies, {result.gameplay.barrels}{" "}

@@ -245,7 +245,17 @@ export function useGunBehavior(): EquipmentBehavior {
         if (fired) {
           // The very first round must leave the same aimed barrel we draw.
           gun.sprint = 0;
-          pose.solve(def, gun, ctx.camera, direction, ctx.moving, range, cast);
+          pose.solve(
+            def,
+            gun,
+            ctx.camera,
+            direction,
+            ctx.moving,
+            range,
+            cast,
+            0,
+            ctx.constrain,
+          );
           range.launch(
             weapon,
             `${ctx.id}:${ctx.tick}`,

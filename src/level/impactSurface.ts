@@ -11,6 +11,16 @@ export function isImpactSurface(value: unknown): value is ImpactSurface {
 // The same steel can sound quite different on a loose gun or a hollow drum.
 export type BodyMaterial = ImpactSurface | "gun" | "drum" | "player" | "ball";
 
+// React Three Rapier reapplies all body options when userData changes by
+// reference. Keep these tags stable so a render can't pin loose gear to the rack.
+export const impactTags = {
+  gun: { material: "gun" },
+  ball: { material: "ball" },
+  player: { material: "player" },
+  rim: { basketballSurface: "rim" },
+  backboard: { basketballSurface: "backboard" },
+} as const;
+
 export function bodyMaterial(body: RigidBody | null): BodyMaterial | undefined {
   const data = body?.userData as
     { material?: BodyMaterial; surface?: ImpactSurface } | undefined;

@@ -26,7 +26,7 @@ export const cordProfile = [
 
 type Ball = Pick<
   RapierRigidBody,
-  "translation" | "linvel" | "isDynamic" | "setLinvel"
+  "translation" | "linvel" | "angvel" | "isDynamic" | "setLinvel" | "setAngvel"
 >;
 
 function knot(i: number) {
@@ -200,12 +200,23 @@ function resist(sample: Contact, funnelStrength: number) {
   if (!body || weight <= 0 || !body.isDynamic()) return;
   const v = body.linvel();
   const speed = Math.hypot(v.x, v.y, v.z);
-  if (speed < 1e-5) return;
-  // One-sided contacts have less grip. The opening allows more vertical
-  // travel than lateral travel and some tension redirects the ball.
+  // One-sided contacts have less grip.
   const bias = Math.min(1, Math.hypot(reaction.x, reaction.z) / weight);
   const drag =
     sample.exposure * (34 + 5 * Math.min(speed, 10)) * (1 - 0.35 * bias);
+  // Cords slip over the surface, so spin decays more slowly than downward
+  // speed. A ball turning in place still feels the grip of the weave.
+  const spin = body.angvel();
+  if (spin.x || spin.y || spin.z) {
+    const keep = Math.exp(-0.6 * drag);
+    body.setAngvel(
+      { x: spin.x * keep, y: spin.y * keep, z: spin.z * keep },
+      true,
+    );
+  }
+  if (speed < 1e-5) return;
+  // The opening allows more vertical travel than lateral travel and some
+  // tension redirects the ball.
   const vertical = Math.exp(-drag);
   const sideways = Math.exp(-drag * 2.3);
   const guide = (funnelStrength * (1 - sideways) * speed) / weight;

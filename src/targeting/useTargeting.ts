@@ -5,6 +5,7 @@ import { useRapier } from "@react-three/rapier";
 import * as THREE from "three";
 import { targetingSystem } from "./TargetingSystem";
 import { EquipmentProvider } from "./providers/equipmentProvider";
+import { rackProvider } from "./providers/rackProvider";
 import { ResetButtonProvider } from "./providers/resetButtonProvider";
 import { HoopProvider } from "./providers/hoopProvider";
 import {
@@ -38,26 +39,39 @@ export function useTargeting(): void {
     heldEntityRef,
     heldPropRef,
     heldPose,
+    rackSlots,
     grabCandidateRef,
     buttonCandidateRef,
     lastThrowRef,
   } = useEquipment();
 
-  const basketballProvider = useMemo(
-    () => new EquipmentProvider({ bodyRefs, lastThrowRef }),
-    [bodyRefs, lastThrowRef],
+  const equipmentProvider = useMemo(
+    () => new EquipmentProvider({ bodyRefs, lastThrowRef }, rapier),
+    [bodyRefs, lastThrowRef, rapier],
   );
   const resetButtonProvider = useMemo(() => new ResetButtonProvider(), []);
   const hoopProvider = useMemo(() => new HoopProvider(), []);
 
   useEffect(() => {
     const unregister = [
-      targetingSystem.registerProvider(basketballProvider),
+      targetingSystem.registerProvider(equipmentProvider),
+      targetingSystem.registerProvider(
+        rackProvider({ bodyRefs, heldEntityRef, rackSlots }, { rapier, world }),
+      ),
       targetingSystem.registerProvider(resetButtonProvider),
       targetingSystem.registerProvider(hoopProvider),
     ];
     return () => unregister.forEach((fn) => fn());
-  }, [basketballProvider, resetButtonProvider, hoopProvider]);
+  }, [
+    equipmentProvider,
+    resetButtonProvider,
+    hoopProvider,
+    bodyRefs,
+    heldEntityRef,
+    rackSlots,
+    rapier,
+    world,
+  ]);
 
   // One Ray reused across every occlusion test; its origin/dir are plain mutable vectors.
   const rayRef = useRef<InstanceType<typeof rapier.Ray> | null>(null);
@@ -139,7 +153,10 @@ export function useTargeting(): void {
     const pose = heldPose.current.get(heldEntityRef.current);
     const action = interactionElement.current;
     if (action) {
-      const selected = pose && aimState.targetKind === "world-action";
+      const rack = aimState.targetKind === TARGET_KINDS.rack;
+      const selected = pose && (rack || aimState.targetKind === "world-action");
+      if (action.hasAttribute("data-rack") !== rack)
+        action.toggleAttribute("data-rack", rack);
       action.style.visibility = selected ? "visible" : "hidden";
       if (selected)
         action.style.transform = `translate3d(${aimState.screenX * height}px, ${-aimState.screenY * height}px, 0)`;

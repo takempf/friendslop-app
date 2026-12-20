@@ -17,7 +17,7 @@ function Lettering({
       position={[
         0,
         gate.clearance + (returning ? 0.15 + height / 2 : gate.height / 2),
-        returning ? -0.235 : 0.235,
+        (returning ? -1 : 1) * (gate.depth / 2 + 0.015),
       ]}
       rotation={[0, returning ? Math.PI : 0, 0]}
     >

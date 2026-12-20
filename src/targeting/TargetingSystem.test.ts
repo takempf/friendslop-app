@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import * as THREE from "three";
 import { TargetingSystem } from "./TargetingSystem";
+import { ResetButtonProvider } from "./providers/resetButtonProvider";
+import { INTERACTION_RANGE, SCOREBOARDS } from "@/constants/basketball";
 import type {
   TargetProvider,
   TargetingContext,
@@ -69,6 +71,105 @@ describe("TargetingSystem", () => {
     const stateAfter = system.update(ctx, config, 0.016);
     expect(stateAfter.targetId).toBeNull();
   });
+
+  function competingTargets() {
+    const items = [0, 1, 2].map((index) => ({
+      kind: "equipment",
+      id: "item:" + index,
+      index,
+      point: new THREE.Vector3(0.3 - index * 0.1, 0, -5),
+      centerHitDistance: index === 0 ? 4.9 : -1,
+    }));
+    system.registerProvider({
+      kind: "equipment",
+      isActive: () => true,
+      collect: (_, out) => out.push(...items),
+    });
+    expect(system.update(ctx, config, 0).targetIndex).toBe(0);
+    return (index: number, dt: number, blocked = -1) => {
+      for (const item of items)
+        item.centerHitDistance = item.index === index ? 4.9 : -1;
+      return system.update(
+        ctx,
+        config,
+        dt,
+        (_, point) => point === items[blocked]?.point,
+      );
+    };
+  }
+
+  it.each([30, 60, 120, 144])(
+    "transfers a sticky lock after 75 ms of steady aim at %i Hz",
+    (hz) => {
+      const aim = competingTargets();
+      // A long frame before the first direct hit contributes no dwell time.
+      expect(aim(2, 0.2).targetIndex).toBe(0);
+      for (let frame = 1; frame < Math.ceil(0.075 * hz); frame++)
+        expect(aim(2, 1 / hz).targetIndex).toBe(0);
+      expect(aim(2, 1 / hz)).toMatchObject({
+        targetId: "item:2",
+        targetIndex: 2,
+        targetKind: "equipment",
+      });
+      expect(system.getLockedTargetId()).toBe("item:2");
+      expect(aim(-1, 0.3).targetIndex).toBe(2);
+    },
+  );
+
+  it("requires uninterrupted time on one visible candidate and immediately drops a blocked lock", () => {
+    const aim = competingTargets();
+    for (const [other, blocked] of [
+      [1, -1],
+      [-1, -1],
+      [2, 2],
+    ]) {
+      expect(aim(2, 0.01).targetIndex).toBe(0);
+      expect(aim(2, 0.05).targetIndex).toBe(0);
+      expect(aim(other, 0.04, blocked).targetIndex).toBe(0);
+    }
+    expect(aim(2, 0.04).targetIndex).toBe(0);
+    expect(aim(2, 0.01, 0).targetIndex).toBe(2);
+  });
+
+  it.each(SCOREBOARDS)(
+    "switches from a pickup to the visible corner of $id",
+    ({ end, button, id }) => {
+      const { x, y, z } = button;
+      ctx.cameraPosition.set(x - end * 1.5, y, z);
+      camera.position.copy(ctx.cameraPosition);
+      const point = new THREE.Vector3(x - end * 0.5, y, z + 0.5);
+      system.registerProvider({
+        kind: "equipment",
+        assistDiameter: 1,
+        isActive: () => true,
+        collect: (_, out) => out.push({ id: "ball", kind: "equipment", point }),
+      });
+      system.registerProvider(new ResetButtonProvider());
+      camera.lookAt(point);
+      expect(system.update(ctx, config, 0).targetId).toBe("ball");
+      camera.lookAt(x, y + 0.18, z + 0.38);
+      expect(system.update(ctx, config, 0.01).targetId).toBe("ball");
+      expect(system.update(ctx, config, 0.08).targetId).toBe(id);
+    },
+  );
+
+  it.each(SCOREBOARDS)(
+    "enables $id only in reach and empty-handed",
+    ({ end, button, id }) => {
+      system.registerProvider(new ResetButtonProvider());
+      function aim(distance: number) {
+        ctx.cameraPosition.copy(button);
+        ctx.cameraPosition.x -= end * distance;
+        camera.position.copy(ctx.cameraPosition);
+        camera.lookAt(button);
+        return system.update(ctx, config, 1 / 60).targetId;
+      }
+      expect(aim(INTERACTION_RANGE + 0.01)).toBeNull();
+      expect(aim(INTERACTION_RANGE - 0.01)).toBe(id);
+      ctx.isHoldingEquipment = true;
+      expect(aim(1)).toBeNull();
+    },
+  );
 
   it("drops combat locks when assist is disabled but still selects interactions", () => {
     const collect = vi.fn();

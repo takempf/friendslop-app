@@ -3,7 +3,7 @@ import { createWoodFloorTexture } from "@/components/3d/textures/WoodFloorTextur
 import { concreteMaps, castConcrete } from "./concrete";
 import { floorFinish } from "./floors";
 import { glazing } from "./glass";
-import { roomProbe } from "./reflections";
+import { metalEnvironment, roomProbe } from "./reflections";
 import { signal } from "./markings";
 import { applySpill } from "./lighting";
 import { rooms, type Finish, type Room, type Zone } from "./layout";
@@ -88,10 +88,11 @@ function obsidianTexture() {
   const random = randomStream(97);
   const values = new Float32Array(size * size);
   for (const [cells, amount] of [
-    [4, 10],
-    [16, 7],
-    [64, 8],
-    [256, 19],
+    [4, 32],
+    [8, 18],
+    [16, 9],
+    [64, 5],
+    [256, 6],
   ]) {
     const grid = Float32Array.from(
       { length: cells * cells },
@@ -104,9 +105,11 @@ function obsidianTexture() {
         v = (Math.floor(i / size) * cells) / size;
       const x = Math.floor(u),
         y = Math.floor(v);
-      const a = THREE.MathUtils.lerp(at(x, y), at(x + 1, y), u - x);
-      const b = THREE.MathUtils.lerp(at(x, y + 1), at(x + 1, y + 1), u - x);
-      values[i] += THREE.MathUtils.lerp(a, b, v - y) * amount;
+      const tx = THREE.MathUtils.smoothstep(u - x, 0, 1);
+      const ty = THREE.MathUtils.smoothstep(v - y, 0, 1);
+      const a = THREE.MathUtils.lerp(at(x, y), at(x + 1, y), tx);
+      const b = THREE.MathUtils.lerp(at(x, y + 1), at(x + 1, y + 1), tx);
+      values[i] += THREE.MathUtils.lerp(a, b, ty) * amount;
     }
   }
   const rgba = new Uint8Array(size * size * 4);
@@ -114,8 +117,17 @@ function obsidianTexture() {
     // The glassy stone has fine, irregular flow bands and no aggregate pits.
     const u = (i % size) / size,
       v = Math.floor(i / size) / size;
-    const band = Math.cos(2 * Math.PI * (u + 2 * v) + values[i] * 0.035);
-    const level = 207 + values[i] * 0.4 + 12 * band + 24 * band ** 18;
+    const flow = 2 * Math.PI * (u + 2 * v) + values[i] * 0.09;
+    const band = Math.cos(flow);
+    const vein = Math.max(0, Math.cos(2 * flow + Math.sin(2 * Math.PI * v)));
+    const level = Math.min(
+      253,
+      202 +
+        values[i] * 0.9 +
+        8 * band +
+        22 * vein ** 12 +
+        (random() - 0.5) * 10,
+    );
     rgba[i * 4] = level;
     rgba[i * 4 + 1] = level + 1;
     rgba[i * 4 + 2] = level - 2;
@@ -212,6 +224,7 @@ function floorOcclusion(room: Room) {
 }
 
 export function makePalette() {
+  const environment = metalEnvironment();
   const wood = createWoodFloorTexture(),
     weave = upholstery(),
     enamel = sheetMetal(false),
@@ -274,16 +287,28 @@ export function makePalette() {
     orange: pbr(signal.orange, 0.31, 0.08),
     warm: new THREE.MeshBasicMaterial({ color: "#fff8e8", toneMapped: false }),
     cool: diffuserMaterial(),
-    obsidian: pbr("#292c30", 0.31, 0.13, obsidian),
+    obsidian: new THREE.MeshStandardMaterial({
+      color: "#42454c",
+      map: obsidian,
+      roughness: 0.245,
+      metalness: 0.06,
+      envMap: environment,
+      envMapIntensity: 0.24,
+    }),
   };
   for (const material of Object.values(materials)) {
-    if (material instanceof THREE.MeshStandardMaterial) applySpill(material);
+    if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+    if (material === materials.steel || material === materials.aluminum)
+      material.defines = { ...material.defines, BOARD_SPILL: 1 };
+    applySpill(material);
   }
   return {
     materials,
+    environment,
     probes,
     glass,
     dispose() {
+      environment.dispose();
       for (const probe of Object.values(probes)) {
         glass[probe.zone].dispose();
         probe.uniforms.roomAtlas.value.dispose();
@@ -297,6 +322,7 @@ export function makePalette() {
         aluminum,
         concrete.map,
         concrete.normalMap,
+        concrete.fluteMap,
         obsidian,
       ])
         texture.dispose();

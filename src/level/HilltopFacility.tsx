@@ -10,7 +10,6 @@ import { HOOPS } from "@/constants/basketball";
 import { BasketballHoop } from "@/components/3d/BasketballHoop/BasketballHoop";
 import { Basketballs } from "@/components/3d/Basketballs/Basketballs";
 import { Scoreboard } from "@/components/3d/Scoreboard/Scoreboard";
-import { ResetButton } from "@/components/3d/ResetButton/ResetButton";
 import { ScoreTicker } from "@/components/3d/ScoreTicker/ScoreTicker";
 import { PlateMount, PracticePlates } from "./PracticePlates";
 import { GateSigns } from "./GateSigns";
@@ -18,6 +17,7 @@ import { batchRoom } from "./geometry";
 import { rooms } from "./layout";
 import { impactRef } from "./impactSurface";
 import type { makePalette } from "./materials";
+import type { Daylight } from "./Daylight";
 
 type Palette = ReturnType<typeof makePalette>;
 function Architecture({ palette }: { palette: Palette }) {
@@ -91,9 +91,11 @@ function CeilingLights() {
 export const HilltopFacility = memo(function HilltopFacility({
   liveScores = true,
   palette,
+  sky,
 }: {
   liveScores?: boolean;
   palette: Palette;
+  sky: Daylight;
 }) {
   return (
     <group>
@@ -103,11 +105,10 @@ export const HilltopFacility = memo(function HilltopFacility({
       <CeilingLights />
       <ScoreTicker live={liveScores} />
       {HOOPS.map((hoop) => (
-        <BasketballHoop key={hoop.end} hoop={hoop} />
+        <BasketballHoop key={hoop.end} hoop={hoop} sky={sky} />
       ))}
       <Scoreboard />
-      <ResetButton />
-      <Basketballs />
+      <Basketballs environment={palette.environment} />
     </group>
   );
 });

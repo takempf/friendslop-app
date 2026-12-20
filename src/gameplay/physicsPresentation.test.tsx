@@ -9,14 +9,16 @@ import {
   Vector3,
 } from "three";
 import { extend, useFrame } from "@react-three/fiber";
-import { useEffect } from "react";
+import { createRef, useEffect } from "react";
 import { Basketballs } from "@/components/3d/Basketballs/Basketballs";
 import { Guns } from "@/games/firingRange/Guns";
-import { EQUIPMENT, GUNS } from "./equipment";
+import { EQUIPMENT, GUNS, LAB_GUNS } from "./equipment";
 import {
   useBeforePhysicsStep,
   RigidBody,
   BallCollider,
+  CuboidCollider,
+  type RapierCollider,
   type RapierRigidBody,
 } from "@react-three/rapier";
 import { createPhysicsScene } from "./test/createPhysicsScene";
@@ -31,16 +33,25 @@ import { usePhysicsAnimation } from "./usePhysicsAnimation";
 import { EquipmentProvider, useEquipment } from "./EquipmentContext";
 import { EquipmentSync } from "./EquipmentSync";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
-import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
+import {
+  FiringRangeProvider,
+  useRangeSession,
+} from "@/games/firingRange/FiringRangeProvider";
+import { boreY } from "@/games/firingRange/gunModels";
+import { WEAPONS } from "@/games/firingRange/weapons";
 import { BASE_FOV } from "@/components/3d/PlayerController/fieldOfView";
 import { InputManager } from "@/input/InputManager";
 import type { OwnedSnapshot } from "./replication";
-import { BALL_RADIUS } from "@/constants/basketball";
+import { BALL_RADIUS, RACK_HEIGHT } from "@/constants/basketball";
+import { BALL_COLLISION_GROUPS } from "@/constants/physics";
+import { TargetingManager } from "@/targeting/TargetingManager";
+import { aimState } from "@/targeting/aimState";
 
 let input = new InputManager();
 extend({ ConeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
 const snapshots = new Map<number, OwnedSnapshot>();
 const bounce = vi.hoisted(() => vi.fn());
+const checkpoint = vi.hoisted(() => vi.fn());
 vi.mock("@/input/useInput", () => ({ useInput: () => input }));
 vi.mock("@/audio/AudioManager", () => ({
   audioManager: {
@@ -59,7 +70,7 @@ vi.mock("@/sync/GameSyncProvider", () => ({
         records: () => new Map(),
         setRecord: vi.fn(),
         epoch: () => "test",
-        checkpoint: vi.fn(),
+        checkpoint,
       },
     },
     getPlayers: () => new Map([[2, {}]]),
@@ -240,11 +251,12 @@ it("holds the view steady in the menu while remote equipment advances on every t
   expect(camera.fov).toBeLessThan(78);
 });
 
-it.each([EQUIPMENT[0], GUNS[0]])(
-  "smooths the held and dropped $kind at 120 Hz with 60 Hz physics",
+it.each([EQUIPMENT[0], GUNS[0], LAB_GUNS[1], LAB_GUNS[2]])(
+  "smooths held and dropped $kind $id at 120 Hz and keeps it falling across renders",
   async ({ id, kind }) => {
     let frame = 0;
     let api!: ReturnType<typeof useEquipment>;
+    const floor = createRef<RapierCollider>();
     const old = input;
     bounce.mockClear();
     input = new InputManager([
@@ -276,19 +288,27 @@ it.each([EQUIPMENT[0], GUNS[0]])(
       return (
         <>
           <FirstPersonPlayer spawn={{ position: [0, 6, 0], yaw: 0 }} active />
+          <RigidBody type="fixed" colliders={false}>
+            <CuboidCollider
+              ref={floor}
+              args={[20, 0.1, 20]}
+              position={[0, -0.1, 0]}
+            />
+          </RigidBody>
           {kind === "basketball" ? <Basketballs /> : <Guns />}
           <EquipmentSync />
         </>
       );
     }
     const mount = await createPhysicsScene(PHYSICS_STEP);
-    const { camera, advance } = await mount(
+    const scene = () => (
       <EquipmentProvider>
         <FiringRangeProvider>
           <Fixture />
         </FiringRangeProvider>
-      </EquipmentProvider>,
+      </EquipmentProvider>
     );
+    const { camera, advance } = await mount(scene());
     const mesh = api.visualRefs.current[id]!;
     const body = api.bodyRefs.current[id]!;
     const samples = [];
@@ -331,6 +351,26 @@ it.each([EQUIPMENT[0], GUNS[0]])(
       (samples[84].worldY + samples[86].worldY) / 2,
       5,
     );
+    // A parent render after release must not restore the rack's body type.
+    expect(body.isDynamic()).toBe(true);
+    await mount(scene());
+    expect(api.bodyRefs.current[id]).toBe(body);
+    expect(body.isDynamic()).toBe(true);
+    for (; frame <= 116; frame++) advance(PHYSICS_STEP + frame / 120 + 1e-7);
+    expect(body.translation().y).toBeLessThan(samples[86].bodyY - 0.2);
+    expect(mesh.getWorldPosition(new Vector3()).y).toBeLessThan(
+      samples[86].worldY - 0.2,
+    );
+    if (kind === "gun") {
+      for (; frame <= 240; frame++) advance(PHYSICS_STEP + frame / 120 + 1e-7);
+      expect(
+        body.collider(0).contactCollider(floor.current!, 0.01),
+      ).not.toBeNull();
+      expect(mesh.getWorldPosition(new Vector3()).y).toBeCloseTo(
+        body.translation().y,
+        2,
+      );
+    }
   },
 );
 
@@ -430,4 +470,318 @@ it("records the 60 FPS walking and basketball release reference", async () => {
   expect(visual.position.z).toBeCloseTo(start, 4);
   advance(32.5 / 60);
   expect(visual.position.z).toBeCloseTo((start + end) / 2, 5);
+});
+
+it("moves the pickup outline and cursor across a crowded rack when the dot stays on another ball", async () => {
+  const mount = await createPhysicsScene();
+  let api!: ReturnType<typeof useEquipment>;
+  function Fixture() {
+    const equipment = useEquipment();
+    useEffect(() => {
+      api = equipment;
+    }, [equipment]);
+    return (
+      <>
+        <TargetingManager />
+        <Basketballs />
+      </>
+    );
+  }
+  const { advance, camera } = await mount(
+    <EquipmentProvider>
+      <Fixture />
+    </EquipmentProvider>,
+  );
+  const [x, y, z] = EQUIPMENT[2].spawn;
+  camera.position.set(x, y + 0.65, z + 0.8);
+  camera.lookAt(...EQUIPMENT[0].spawn);
+  advance(0);
+  advance(0.4);
+  expect(api.grabCandidateRef.current).toBe(0);
+
+  // Sweep over the second ball, then pause in the gap between balls.
+  camera.lookAt(...EQUIPMENT[1].spawn);
+  advance(0.41);
+  advance(0.45);
+  camera.lookAt(x - 0.145, y, z);
+  advance(0.46);
+  advance(0.65);
+  expect(api.grabCandidateRef.current).toBe(0);
+
+  // The dot is on the left side of the third ball, well off its center.
+  camera.lookAt(x - 0.09, y, z);
+  advance(0.66);
+  advance(0.72);
+  expect(api.grabCandidateRef.current).toBe(0);
+  advance(0.74);
+  expect(api.grabCandidateRef.current).toBe(2);
+  expect(api.visualRefs.current[0]!.children[0].visible).toBe(false);
+  expect(api.visualRefs.current[2]!.children[0].visible).toBe(true);
+  expect(aimState.targetId).toBe("equipment:2");
+  advance(0.94);
+  const center = new Vector3(x, y, z).project(camera);
+  expect(aimState.screenX).toBeCloseTo((center.x * 800) / 1200, 3);
+});
+
+it.each([
+  [0, 2, 1],
+  [16, 16, 17],
+  [18, 19, 18],
+  [25, 25, 25],
+])(
+  "returns equipment %i to empty slot %i after targeting %i and allows a second pickup",
+  async (id, slot, first) => {
+    const [x, y, z] = EQUIPMENT[id].spawn;
+    const ball = EQUIPMENT[id].kind === "basketball";
+    const destination = new Vector3(...EQUIPMENT[slot].spawn);
+    const mount = await createPhysicsScene();
+    let api!: ReturnType<typeof useEquipment>,
+      frame = 0,
+      interact = false;
+    const old = input;
+    checkpoint.mockClear();
+    input = new InputManager([
+      {
+        id: "keyboard",
+        connect: () => () => {},
+        reset() {},
+        sample(out) {
+          out.buttons.interact = interact;
+        },
+      },
+    ]);
+    onTestFinished(() => {
+      input = old;
+      snapshots.clear();
+      aimState.targetKind = aimState.targetId = null;
+    });
+    if (id !== slot)
+      snapshots.set(slot, {
+        ownerId: 2,
+        ownerVersion: 1,
+        sequence: 1,
+        pos: [x, 2, z - 8],
+        rot: [0, 0, 0, 1],
+        held: true,
+        vel: [0, 0, 0],
+        angvel: [0, 0, 0],
+      });
+    function Fixture() {
+      const equipment = useEquipment();
+      useEffect(() => {
+        api = equipment;
+      }, [equipment]);
+      useFrame(
+        (_, dt) => input.update(dt, (frame * 1000) / 60),
+        INPUT_PRIORITY,
+      );
+      return (
+        <>
+          <TargetingManager />
+          <FirstPersonPlayer
+            spawn={{ position: [x, 1, z + 1.35], yaw: 0 }}
+            active
+          />
+          <RigidBody type="fixed" colliders={false}>
+            <CuboidCollider args={[5, 0.1, 5]} position={[x, -0.1, z]} />
+            <CuboidCollider args={[2, 0.45, 0.18]} position={[x, 0.45, z]} />
+          </RigidBody>
+          {ball ? <Basketballs /> : <Guns />}
+          <EquipmentSync />
+        </>
+      );
+    }
+    const { advance, camera } = await mount(
+      <EquipmentProvider>
+        <FiringRangeProvider>
+          <Fixture />
+        </FiringRangeProvider>
+      </EquipmentProvider>,
+    );
+    function step(press = false) {
+      interact = press;
+      advance(++frame / 60 + 1e-6);
+    }
+    camera.lookAt(...EQUIPMENT[first].spawn);
+    advance(0);
+    step();
+    step();
+    expect(api.grabCandidateRef.current).toBe(first);
+    if (first !== id) {
+      camera.lookAt(x, y, z);
+      step();
+      expect(api.grabCandidateRef.current).toBe(first);
+      for (let n = 0; n < 5; n++) step();
+    }
+    expect(api.grabCandidateRef.current).toBe(id);
+    step(true);
+    step();
+    expect(api.heldEntityRef.current).toBe(id);
+    expect(api.rackSlots.current[id]).toBe(-1);
+    camera.lookAt(destination.x, ball ? RACK_HEIGHT - 0.04 : 0.94, z);
+    step();
+    expect(aimState.targetId).toBe("rack:" + slot);
+    const data = api.entityGameData.current.get(id);
+    step(true);
+    for (let n = 0; n < 10; n++) step();
+    const body = api.bodyRefs.current[id]!;
+    expect(api.heldEntityRef.current).toBe(-1);
+    expect(api.heldPose.current.get(id)).toBeNull();
+    expect(body.isKinematic()).toBe(true);
+    expect(body.collider(0).collisionGroups()).toBe(BALL_COLLISION_GROUPS);
+    expect(api.rackSlots.current[id]).toBe(slot);
+    expect(
+      new Vector3().copy(body.translation()).distanceTo(destination),
+    ).toBeLessThan(1e-5);
+    expect(
+      api.visualRefs.current[id]!.getWorldPosition(new Vector3()).distanceTo(
+        destination,
+      ),
+    ).toBeLessThan(1e-5);
+    expect(checkpoint).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({
+        rackSlot: slot,
+        held: false,
+        vel: [0, 0, 0],
+        angvel: [0, 0, 0],
+        rot: [0, 0, 0, 1],
+      }),
+    );
+    if (!ball) expect(api.entityGameData.current.get(id)).toEqual(data);
+    camera.lookAt(destination);
+    step();
+    step(true);
+    step();
+    expect(api.heldEntityRef.current).toBe(id);
+    expect(api.rackSlots.current[id]).toBe(-1);
+    expect(api.ownerVersions.current.get(id)).toBe(2);
+  },
+);
+
+it("resolves simultaneous returns and replicates the new seat without stacking two balls", async () => {
+  let api!: ReturnType<typeof useEquipment>;
+  function Fixture() {
+    const equipment = useEquipment();
+    useEffect(() => {
+      api = equipment;
+    }, [equipment]);
+    return (
+      <>
+        <Basketballs />
+        <EquipmentSync />
+      </>
+    );
+  }
+  const mount = await createPhysicsScene();
+  const { advance } = await mount(
+    <EquipmentProvider>
+      <Fixture />
+    </EquipmentProvider>,
+  );
+  checkpoint.mockClear();
+  onTestFinished(() => snapshots.clear());
+  advance(0);
+  // Our second ball is already in slot 1. A lower ID also claims it.
+  api.ownedEntityIds.current.add(1);
+  api.ownerIds.current.set(1, 1);
+  api.ownerVersions.current.set(1, 1);
+  snapshots.set(0, {
+    ownerId: 2,
+    ownerVersion: 1,
+    sequence: 1,
+    held: false,
+    rackSlot: 1,
+    pos: EQUIPMENT[1].spawn,
+    rot: [0, 0, 0, 1],
+    vel: [0, 0, 0],
+    angvel: [0, 0, 0],
+  });
+  advance(0.02);
+  advance(0.07);
+  expect(api.rackSlots.current.slice(0, 2)).toEqual([1, 0]);
+  for (const id of [0, 1]) {
+    const body = api.bodyRefs.current[id]!;
+    expect(body.isKinematic()).toBe(true);
+    expect(
+      new Vector3()
+        .copy(body.translation())
+        .distanceTo(new Vector3(...EQUIPMENT[1 - id].spawn)),
+    ).toBeLessThan(1e-5);
+  }
+  expect(checkpoint).toHaveBeenCalledWith(
+    1,
+    expect.objectContaining({ rackSlot: 0 }),
+  );
+});
+
+it("fires from the retracted barrel shown between ticks, on the player's side of a thin wall", async () => {
+  const id = GUNS.find((g) => g.variant === "dragon")!.id;
+  const mount = await createPhysicsScene(),
+    previous = input;
+  let api!: ReturnType<typeof useEquipment>,
+    frame = 0;
+  const origin = new Vector3();
+  input = new InputManager([
+    {
+      id: "keyboard",
+      connect: () => () => {},
+      reset() {},
+      sample(out) {
+        out.buttons.interact = frame === 1;
+        // The tap lands between ticks. The next solve fires the shot.
+        out.buttons.fire = frame === 5;
+      },
+    },
+  ]);
+  onTestFinished(() => {
+    input = previous;
+  });
+  function Fixture() {
+    const equipment = useEquipment(),
+      range = useRangeSession();
+    useEffect(() => {
+      api = equipment;
+      const shot = vi
+        .spyOn(range, "launch")
+        .mockImplementation((_weapon, _id, _eye, muzzle) => {
+          origin.copy(muzzle);
+        });
+      return () => {
+        shot.mockRestore();
+      };
+    }, [equipment, range]);
+    useFrame((_, dt) => {
+      input.update(dt, (frame * 1000) / 120);
+      equipment.grabCandidateRef.current = id;
+    }, INPUT_PRIORITY);
+    return (
+      <>
+        <FirstPersonPlayer spawn={{ position: [0, 1, 0], yaw: 0 }} active />
+        <RigidBody type="fixed" colliders={false}>
+          <CuboidCollider args={[2, 2, 0.005]} position={[0, 1, -0.54]} />
+          <CuboidCollider args={[2, 0.1, 2]} position={[0, -0.1, 0]} />
+        </RigidBody>
+        <Guns />
+      </>
+    );
+  }
+  const { advance } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider>
+        <Fixture />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  for (frame = 0; frame <= 6; frame++) {
+    advance(frame / 120 + 1e-7);
+    if (frame < 3) continue;
+    const muzzle = api.visualRefs.current[id]!.localToWorld(
+      new Vector3(0, boreY, WEAPONS.dragon.muzzleZ),
+    );
+    expect(muzzle.z).toBeGreaterThan(-0.535);
+    expect(muzzle.z).toBeLessThan(-0.35);
+    expect(muzzle.x).toBeGreaterThan(0);
+    if (frame === 6) expect(origin.distanceTo(muzzle)).toBeLessThan(0.0001);
+  }
 });

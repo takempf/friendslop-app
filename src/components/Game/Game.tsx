@@ -1,6 +1,7 @@
 import { NavigationPad, navigate } from "@/input/navigation";
 import { listenForInterruptions } from "@/input/interruption";
 import { usePreferences, hint, moveHint } from "@/input/preferences";
+import type { ActiveDevice } from "@/input/actions";
 import { EQUIPMENT } from "@/gameplay/equipment";
 import { TouchControls } from "./TouchControls";
 import { Kbd, Panel } from "tk-design-system";
@@ -75,6 +76,49 @@ function InputTicker({
     }
   }, INPUT_PRIORITY);
   return null;
+}
+
+/** Bindings for what the hands hold, shown beside the pause menu. */
+function ControlHints({
+  held,
+  device,
+}: {
+  held: string | undefined;
+  device: ActiveDevice;
+}): JSX.Element {
+  const gun = held === "gun";
+  const hints: [string, string][] = [
+    [moveHint(device), "Move"],
+    [hint("sprint", device), "Sprint"],
+    [hint("jump", device), "Jump"],
+    [hint("crouch", device), "Crouch"],
+    [
+      hint("interact", device),
+      held === "prop" ? "Drop" : held ? "Use / drop" : "Pick up / use",
+    ],
+  ];
+  if (gun)
+    hints.push(
+      [hint("fire", device), "Fire"],
+      [hint("aim", device), "Aim"],
+      [hint("reload", device), "Reload"],
+      [hint("secondary", device), "Function"],
+    );
+  else if (held) {
+    if (device === "keyboard") hints.push([hint("fire", device), "Toss"]);
+    hints.push(["Hold " + hint("chargeThrow", device), "Charge arc throw"]);
+  }
+  hints.push([device === "keyboard" ? "Enter" : "View", "Chat"]);
+  return (
+    <Panel className={css.controls} as="aside" aria-label="Controls">
+      {hints.map(([key, label]) => (
+        <span key={label}>
+          <Kbd>{key}</Kbd>
+          {label}
+        </span>
+      ))}
+    </Panel>
+  );
 }
 
 export interface GameProps {
@@ -344,37 +388,17 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
       )}
       <RangeHUD />
 
-      {mode === "playing" &&
-        (activeDevice === "touch" ? (
-          <TouchControls
-            held={held}
-            menu={handleMenuAction}
-            chat={() => switchMode("chat")}
-          />
-        ) : (
-          <Panel className={css.controls} as="aside" aria-label="Controls">
-            <Kbd>{moveHint(activeDevice)}</Kbd>Move
-            <Kbd>{hint("sprint", activeDevice)}</Kbd>Sprint
-            <Kbd>{hint("interact", activeDevice)}</Kbd>
-            {held === "prop" ? "Drop" : held ? "Use / drop" : "Pick up"}
-            {held && held !== "gun" && activeDevice === "keyboard" && (
-              <>
-                <Kbd>{hint("fire", activeDevice)}</Kbd>Toss forward
-              </>
-            )}
-            {held && (
-              <>
-                <Kbd>
-                  {held === "gun"
-                    ? hint("fire", activeDevice)
-                    : "Hold " + hint("chargeThrow", activeDevice)}
-                </Kbd>
-                {held === "gun" ? "Fire" : "Charge arc throw"}
-              </>
-            )}
-            <Kbd>{activeDevice === "keyboard" ? "Enter" : "View"}</Kbd>Chat
-          </Panel>
-        ))}
+      {mode === "playing" && activeDevice === "touch" && (
+        <TouchControls
+          held={held}
+          menu={handleMenuAction}
+          chat={() => switchMode("chat")}
+        />
+      )}
+      {/* Control hints stay off the play screen. Pausing lays them along the bottom. */}
+      {mode === "menu" && sceneReady && !lost && activeDevice !== "touch" && (
+        <ControlHints held={held} device={activeDevice} />
+      )}
 
       {/* Throw charge meter - visibility and fill driven by EquipmentController */}
       <div

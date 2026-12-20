@@ -36,7 +36,7 @@ async function setup() {
   return { advance, equipment };
 }
 
-it("shares a single indexed surface per ball and matches the rack and collider radii", async () => {
+it("repeats the four finishes on both racks with the same mesh and collider radius", async () => {
   const { equipment } = await setup();
   const first = equipment.visualRefs.current[0] as Mesh;
   const { geometry, material } = first;
@@ -44,10 +44,19 @@ it("shares a single indexed surface per ball and matches the rack and collider r
   expect(geometry.index!.count / 3).toBeLessThanOrEqual(1280);
   geometry.computeBoundingSphere();
   expect(geometry.boundingSphere!.radius).toBeCloseTo(BALL_RADIUS, 6);
+  const covers = equipment.visualRefs.current
+    .slice(0, 4)
+    .map((mesh) => (mesh as Mesh).material);
+  expect(covers).toMatchObject([
+    { name: "Black and gold", metalness: 0.9 },
+    { name: "Pastel", metalness: 0 },
+    { name: "Orange and white", metalness: 0 },
+    { name: "Classic", metalness: 0 },
+  ]);
   for (const [i, slot] of RACK_SLOT_POSITIONS.entries()) {
     const mesh = equipment.visualRefs.current[i] as Mesh;
     expect(mesh.geometry).toBe(geometry);
-    expect(mesh.material).toBe(material);
+    expect(mesh.material).toBe(covers[i % covers.length]);
     expect(
       mesh.getWorldPosition(new Vector3()).distanceTo(new Vector3(...slot)),
     ).toBeLessThan(1e-5);
@@ -75,8 +84,8 @@ it("shows the two outline passes only on the current pickup and lets moved balls
   body.setTranslation({ x: 1, y: 2, z: 3 }, true);
   advance(0.06);
   expect([meshCount(0), meshCount(1)]).toEqual([3, 1]);
-  expect(equipment.atSpawn.current[1]).toBe(false);
-  expect(equipment.atSpawn.current[0]).toBe(true);
+  expect(equipment.rackSlots.current[1]).toBe(-1);
+  expect(equipment.rackSlots.current[0]).toBe(0);
 });
 
 it("projects the final displayed ball poses and omits the rack and off-court balls", async () => {

@@ -6,12 +6,11 @@ import {
 } from "@react-three/rapier";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { EQUIPMENT } from "@/gameplay/equipment";
+import { freeSlot, placeOnRack } from "@/gameplay/racks";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { Simulation, type Module } from "./Simulation";
 
 const items = Object.values(EQUIPMENT);
-const zero = { x: 0, y: 0, z: 0 };
-const upright = { ...zero, w: 1 };
 export function SimulationBridge({ modules }: { modules: readonly Module[] }) {
   const [simulation] = useState(() => new Simulation());
   const { sync, myId } = useGameSync();
@@ -22,7 +21,8 @@ export function SimulationBridge({ modules }: { modules: readonly Module[] }) {
     ownedEntityIds,
     entityGameData,
     ownerVersions,
-    returnToSpawn,
+    rackSlots,
+    releaseFromRack,
   } = useEquipment();
   useEffect(() => {
     const dispose = modules.map((m) => simulation.install(m));
@@ -66,15 +66,10 @@ export function SimulationBridge({ modules }: { modules: readonly Module[] }) {
       else entityGameData.current.delete(id);
       if (!e.respawn) continue;
       e.respawn = false;
-      const [x, y, z] = EQUIPMENT[id].spawn;
-      body.setLinvel(zero, true);
-      body.setAngvel(zero, true);
-      body.setBodyType(rapier.RigidBodyType.KinematicPositionBased, true);
-      body.setTranslation({ x, y, z }, true);
-      body.setNextKinematicTranslation({ x, y, z });
-      body.setRotation(upright, true);
-      body.setNextKinematicRotation(upright);
-      returnToSpawn(id);
+      releaseFromRack(id);
+      const slot = freeSlot(id, rackSlots.current);
+      if (slot !== undefined)
+        placeOnRack(rapier, body, rackSlots.current, id, slot);
     }
   });
   return null;

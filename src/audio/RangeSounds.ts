@@ -12,31 +12,37 @@ const voices = {
   brass: 16,
   actions: 4,
   bumps: 8,
+  basketball: 12,
 };
-type Mix = [group: keyof typeof voices, gain: number];
+// Full-strength targets for the loudest K-weighted 80 ms, in dBFS.
+// The SMG fires most often. Give each round a little less weight.
+type Mix = [group: keyof typeof voices, targetDb: number];
 const mix: Record<Clip, Mix> = {
-  pistol: ["shots", 1.34],
-  rifle: ["shots", 1.54],
-  smg: ["shots", 1.18],
-  brass: ["brass", 0.19],
-  slide: ["actions", 0.24],
-  bolt: ["actions", 0.26],
-  concrete: ["hits", 0.22],
-  plywood: ["hits", 0.24],
-  steel: ["hits", 0.21],
-  ceramic: ["hits", 0.31],
-  shatter: ["hits", 0.31],
-  glass: ["hits", 0.215],
-  soft: ["hits", 0.25],
-  splinter: ["hits", 0.28],
-  clatter: ["bumps", 0.29],
-  drum: ["bumps", 0.31],
-  metal: ["bumps", 0.24],
-  padded: ["bumps", 0.32],
-  splash: ["bumps", 0.34],
-  stone: ["bumps", 0.27],
-  timber: ["bumps", 0.28],
-  tink: ["bumps", 0.22],
+  pistol: ["shots", -20],
+  rifle: ["shots", -19],
+  smg: ["shots", -21.5],
+  brass: ["brass", -33],
+  slide: ["actions", -27],
+  bolt: ["actions", -27],
+  concrete: ["hits", -25],
+  plywood: ["hits", -25],
+  steel: ["hits", -25],
+  ceramic: ["hits", -23],
+  shatter: ["hits", -23],
+  glass: ["hits", -25],
+  soft: ["hits", -26],
+  splinter: ["hits", -24],
+  clatter: ["bumps", -26],
+  drum: ["bumps", -25],
+  metal: ["bumps", -26],
+  padded: ["bumps", -24],
+  splash: ["bumps", -25],
+  stone: ["bumps", -26],
+  timber: ["bumps", -24],
+  tink: ["bumps", -28],
+  floor: ["basketball", -21.5],
+  rim: ["basketball", -20.5],
+  backboard: ["basketball", -20.5],
 };
 
 /** One shared, decoded mono WAV. The cue sheet uses seconds so the browser
@@ -52,6 +58,7 @@ export class RangeSounds {
     brass: 0,
     actions: 0,
     bumps: 0,
+    basketball: 0,
   };
 
   constructor(ctx: AudioContext, room: RoomAcoustics) {
@@ -77,23 +84,27 @@ export class RangeSounds {
   /** False means the caller should use its synthesized fallback. */
   play(clip: Clip, position: Position, rate = 1, intensity = 1) {
     if (!this.buffer) return false;
-    const [group, level] = mix[clip];
+    const [group, targetDb] = mix[clip];
     if (this.active[group] >= voices[group]) return true;
     const variants = clips[clip];
-    const last = this.last[clip];
-    let index = Math.floor(
-      Math.random() * (variants.length - (last === undefined ? 0 : 1)),
-    );
-    if (last !== undefined && index >= last) index++;
-    this.last[clip] = index;
-    const [offset, duration] = variants[index];
+    let index = 0;
+    if (variants.length > 1) {
+      const last = this.last[clip];
+      index = Math.floor(
+        Math.random() * (variants.length - (last === undefined ? 0 : 1)),
+      );
+      if (last !== undefined && index >= last) index++;
+      this.last[clip] = index;
+    }
+    const [offset, duration, recordedDb] = variants[index];
     const ctx = this.ctx;
     const source = ctx.createBufferSource();
     source.buffer = this.buffer;
     source.playbackRate.value = rate;
     const gain = ctx.createGain();
     const emitter = this.room.source(position);
-    gain.gain.value = level * intensity;
+    // Normalize the take first so impact speed and distance still matter.
+    gain.gain.value = 10 ** ((targetDb - recordedDb) / 20) * intensity;
     source.connect(gain);
     gain.connect(emitter.input);
     this.active[group]++;

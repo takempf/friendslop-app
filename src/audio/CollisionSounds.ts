@@ -93,8 +93,16 @@ export class CollisionSounds {
             (second && this.time < (this.quietUntil.get(second) ?? 0))
           )
             return;
-          world.contactPair(collider, other, (manifold) => {
+          world.contactPair(collider, other, (manifold, flipped) => {
             if (!manifold.numSolverContacts()) return;
+            // A jump landing on the scenery is silent. Props still sound
+            // when they strike the player or the same floor.
+            if (
+              material === "player" &&
+              !second?.isDynamic() &&
+              (flipped ? 1 : -1) * manifold.normal().y > 0.5
+            )
+              return;
             let impulse = 0;
             for (let j = 0; j < manifold.numContacts(); j++)
               impulse += manifold.contactImpulse(j);

@@ -12,6 +12,7 @@ import {
 } from "@react-three/rapier";
 import { Quaternion } from "three";
 import { useEquipment } from "./EquipmentContext";
+import { fitsRack, freeSlot, placeOnRack } from "./racks";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import {
   BALL_COLLISION_GROUPS,
@@ -39,8 +40,8 @@ export function EquipmentSync() {
     ownerVersions,
     ownerIds,
     entityGameData,
-    releaseFromSpawn,
-    atSpawn,
+    rackSlots,
+    releaseFromRack,
   } = useEquipment();
   const { sync, myId, getPlayers, remoteEntityStates } = useGameSync();
   const sequence = useRef(0);
@@ -58,7 +59,7 @@ export function EquipmentSync() {
         held: boolean;
         sleeping: boolean;
         time: number;
-        atSpawn: boolean;
+        rackSlot: number;
         data: EntitySnapshot["gameData"];
       }
     >(),
@@ -135,7 +136,13 @@ export function EquipmentSync() {
       ownerVersions.current.set(id, remote.ownerVersion ?? 0);
       ownerIds.current.set(id, remote.ownerId);
       entityGameData.current.set(id, remote.gameData);
-      releaseFromSpawn(id);
+      const slot = remote.rackSlot;
+      const racked = !remote.held && slot !== undefined && fitsRack(id, slot);
+      if (racked) {
+        if (changedOwner || rackSlots.current[id] !== slot)
+          placeOnRack(rapier, body, rackSlots.current, id, slot);
+        handoffs.current.delete(id);
+      } else releaseFromRack(id);
 
       // Give awareness time to discover a late-joining checkpoint's owner.
       if (!peers.has(remote.ownerId) && elected === myId) {
@@ -146,6 +153,9 @@ export function EquipmentSync() {
           ownerVersions.current.set(id, recovered.ownerVersion!);
           ownerIds.current.set(id, myId);
           ownedEntityIds.current.add(id);
+          remoteEntityStates.current.delete(id);
+          orphanSince.current.delete(id);
+          if (racked) return;
           body.setBodyType(rapier.RigidBodyType.Dynamic, true);
           body.setTranslation(
             { x: remote.pos[0], y: remote.pos[1], z: remote.pos[2] },
@@ -165,11 +175,10 @@ export function EquipmentSync() {
             },
             true,
           );
-          remoteEntityStates.current.delete(id);
-          orphanSince.current.delete(id);
           return;
         }
       } else orphanSince.current.delete(id);
+      if (racked) return;
       body.setBodyType(rapier.RigidBodyType.KinematicPositionBased, true);
       body
         .collider(0)
@@ -178,6 +187,16 @@ export function EquipmentSync() {
         );
       targets.current.set(id, remote);
     });
+    // Two players can choose the same empty seat before receiving each
+    // other's checkpoint. Only the higher ID's owner moves their own item.
+    const slots = rackSlots.current;
+    for (const id of ownedEntityIds.current) {
+      const body = bodyRefs.current[id];
+      if (!body || slots[id] < 0 || slots.indexOf(slots[id]) === id) continue;
+      const alternative = freeSlot(id, slots);
+      if (alternative !== undefined)
+        placeOnRack(rapier, body, slots, id, alternative);
+    }
   }, EQUIPMENT_RECEIVE_PRIORITY);
 
   // Reliable transitions must survive even if several steps share a render.
@@ -194,7 +213,7 @@ export function EquipmentSync() {
         !old ||
         old.version !== ownerVersions.current.get(id) ||
         old.held !== held ||
-        old.atSpawn !== atSpawn.current[id] ||
+        old.rackSlot !== rackSlots.current[id] ||
         old.data?.revision !== data?.revision ||
         (!held && old.data !== data && data?.revision === undefined);
       if (!states && !changed) return;
@@ -213,6 +232,9 @@ export function EquipmentSync() {
         vel: [v.x, v.y, v.z],
         angvel: [a.x, a.y, a.z],
         held,
+        ...(rackSlots.current[id] >= 0
+          ? { rackSlot: rackSlots.current[id] }
+          : {}),
         ...(data ? { gameData: data } : {}),
       };
       const sleeping =
@@ -244,7 +266,7 @@ export function EquipmentSync() {
           version: snapshot.ownerVersion ?? 0,
           held,
           sleeping,
-          atSpawn: atSpawn.current[id],
+          rackSlot: rackSlots.current[id],
           time: now,
           data,
         });

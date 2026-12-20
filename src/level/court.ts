@@ -4,60 +4,94 @@ import {
   BOARD_THICKNESS,
   BOARD_Y,
   COURT,
+  GOAL_BAY,
   GOAL_BAY_PITCH,
   GOAL_PIER_WIDTH,
   RACK_CENTERS,
+  RACK_DEPTH,
   RACK_HEIGHT,
+  RACK_LINTEL,
+  RACK_WIDTH,
   RACK_Z,
   RIM_BOLTS,
   RIM_Y,
   type Hoop,
 } from "@/constants/basketball";
+import { ballRack } from "./ballRack";
+import { flutedBand, fluteInset } from "./fluting";
 import type { Finish, Point, Room } from "./layout";
 
-const relief = 0.09;
+const stoneRadius = 0.02;
 export const courtHeight = 12;
 
 // Recess the ball stands into the partition to leave the entire run-off clear.
-export function entryWall(room: Room, opening: number, top: number) {
-  const { x, entryZ, halfLength } = COURT;
-  const niche = 1.56;
-  const lintel = 2.1;
+export function entryWall(room: Room, opening: number) {
+  const { x, entryZ, halfLength, entryWallDepth: wall } = COURT;
+  const niche = RACK_WIDTH;
+  const lintel = RACK_LINTEL;
+  const strip = 0.16;
+  const inset = 0.005;
+  const border = (RACK_DEPTH - strip) / 2;
+  const backing = wall - RACK_DEPTH;
   const openingSide = opening / 2;
-  const panel = (left: number, right: number, bottom: number, height: number) =>
-    room.solid(
-      "concrete",
-      [(left + right) / 2, bottom + height / 2, entryZ - 0.22],
-      [right - left, height, 0.44],
-    );
+  // Bury the bevels in the end piers and floor to seal the outside edges.
+  const overlap = 0.04;
+  const extent = halfLength + overlap;
   for (const rack of RACK_CENTERS) {
-    const left = rack - niche / 2;
-    const right = rack + niche / 2;
-    panel(rack < x ? x - halfLength : x + openingSide, left, 0, top);
-    panel(right, rack < x ? x - openingSide : x + halfLength, 0, top);
-    panel(left, right, lintel, top - lintel);
-    room.solid(
+    const left = rack < x ? x - extent : x + openingSide;
+    const right = rack < x ? x - openingSide : x + extent;
+    // Run the backing continuously to the door so the opening leaves no
+    // joints on the atrium side. Only the court-facing layer is recessed.
+    const back = room.solid(
       "concrete",
-      [rack, lintel / 2, entryZ - 0.41],
-      [niche, lintel, 0.06],
+      [(left + right) / 2, courtHeight / 2, entryZ - wall + backing / 2],
+      [right - left, courtHeight, backing],
     );
+    // Keep the shared cut square so the exposed jamb reads as one pour.
+    back.flushZ = 1;
+    for (const [start, end] of [
+      [left, rack - niche / 2],
+      [rack + niche / 2, right],
+    ]) {
+      const face = room.solid(
+        "concrete",
+        [(start + end) / 2, (courtHeight - overlap) / 2, RACK_Z],
+        [end - start, courtHeight + overlap, RACK_DEPTH],
+      );
+      face.flushZ = -1;
+    }
     room.trim(
-      "steel",
-      [rack, (lintel + RACK_HEIGHT) / 2, entryZ - 0.375],
+      "obsidian",
+      [rack, (lintel + RACK_HEIGHT) / 2, entryZ - RACK_DEPTH + 0.005],
       [niche, lintel - RACK_HEIGHT, 0.01],
     );
-    room.trim(
-      "warm",
-      [rack, lintel - 0.016, entryZ - 0.2],
-      [1.24, 0.032, 0.09],
-    );
+    // Round the exposed lip independently of the shallow diffuser recess.
+    for (const side of [-1, 1]) {
+      const stone = room.solid(
+        "obsidian",
+        [
+          rack,
+          (lintel + courtHeight) / 2,
+          RACK_Z + (side * (strip + border)) / 2,
+        ],
+        [niche, courtHeight - lintel, border],
+      );
+      stone.lowerEdge = { radius: side > 0 ? stoneRadius : inset };
+    }
+    const lamp = lintel + inset;
+    const topOfLamp = lamp + 0.01;
     room.solid(
       "obsidian",
-      [rack, RACK_HEIGHT / 2, RACK_Z],
-      [1.32, RACK_HEIGHT, 0.38],
+      [rack, (topOfLamp + courtHeight) / 2, RACK_Z],
+      [niche, courtHeight - topOfLamp, strip],
     );
+    room.solid(
+      "warm",
+      [rack, (lamp + topOfLamp) / 2, RACK_Z],
+      [niche, topOfLamp - lamp, strip],
+    );
+    room.solidMesh("obsidian", ballRack(rack));
   }
-  panel(x - halfLength, x + halfLength, top, courtHeight - top);
 }
 
 function boardMount(room: Room, { end, faceX, rim }: Hoop) {
@@ -183,51 +217,55 @@ export function goalWall(room: Room, hoop: Hoop) {
   const span = 2 * COURT.halfWidth;
   const pitch = GOAL_BAY_PITCH;
   const pier = GOAL_PIER_WIDTH;
-  const width = pitch - pier;
-  room.trim(
-    "concrete",
-    [depth(relief + 0.2), courtHeight / 2, COURT.z],
-    [0.36, courtHeight, span],
+  const { width, sill, head } = GOAL_BAY;
+  const returnDepth = fluteInset + 0.05;
+  const panel = flutedBand(
+    room,
+    [wall, (sill + head) / 2, COURT.z],
+    end,
+    span,
+    head - sill,
   );
-  // A single smooth collision plane bridges the grooves and panel joints.
-  room.colliders.push({
-    center: [depth(0.2), courtHeight / 2, COURT.z],
-    size: [0.4, courtHeight, span],
-    restitution: 0.5,
-  });
+  // Keep ball contacts continuous across the lower wall. Only the band
+  // between the sill and head has separate faces for the piers and panels.
+  for (const [bottom, top] of [
+    [0, sill],
+    [head, courtHeight],
+  ]) {
+    room.colliders.push({
+      center: [depth(0.2), (bottom + top) / 2, COURT.z],
+      size: [0.4, top - bottom, span],
+      restitution: 0.5,
+    });
+  }
   for (let i = 0; i <= 3; i++) {
     const z = COURT.z + (i - 1.5) * pitch;
     room.trim(
-      "concrete",
+      "obsidian",
       [depth(0.19), courtHeight / 2, z],
       [0.38, courtHeight, pier],
     );
+    room.colliders.push({
+      center: [depth(fluteInset / 2), (sill + head) / 2, z],
+      size: [fluteInset, head - sill, pier],
+      restitution: 0.5,
+      finish: "obsidian",
+    });
   }
   for (const bay of [-1, 0, 1]) {
     const z = COURT.z + bay * pitch;
-    for (const side of [-1, 1]) {
-      for (const y of [1.145, 3.435]) {
-        room.trim(
-          "concrete",
-          [depth(0.06), y, z + (side * width) / 4],
-          [0.12, 2.278, width / 2 - 0.012],
-        );
-      }
-    }
-    room.trim("steel", [depth(0.028), 0.072, z], [0.064, 0.144, width]);
-    const lintel = courtHeight - 10.64;
     room.trim(
       "concrete",
-      [depth(0.09), courtHeight - lintel / 2, z],
-      [0.18, lintel, width],
+      [depth(returnDepth / 2), sill / 2, z],
+      [returnDepth, sill, width],
     );
-    room.pieces.push({
-      finish: "concrete",
-      center: [depth(relief / 2), 7.61, z],
-      size: [relief, 5.94, width],
-      flutes: 44,
-      end,
-    });
+    const lintel = courtHeight - head;
+    room.trim(
+      "concrete",
+      [depth(returnDepth / 2), courtHeight - lintel / 2, z],
+      [returnDepth, lintel, width],
+    );
+    panel(z, width, 44);
   }
   goalSupport(room, hoop);
 }

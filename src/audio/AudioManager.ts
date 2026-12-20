@@ -7,6 +7,14 @@ import {
   type Position,
 } from "./RoomAcoustics";
 
+// Synthesized attacks calibrated against the sample bank's 80 ms levels.
+const weaponVolume = {
+  pistol: 0.52,
+  rifle: 0.55,
+  smg: 0.42,
+  explosion: 0.42,
+};
+
 /**
  * Convert a linear slider value to a perceptual gain using a quadratic curve.
  * Each equal slider distance maps to roughly equal perceived loudness change.
@@ -428,10 +436,8 @@ class AudioManager {
     return this.remotePeers.get(clientId)?._muted ?? false;
   }
 
-  // ─── Basketball Bounce Sound ─────────────────────────────────────────
-
   /**
-   * Synthesize and play a realistic basketball bounce sound.
+   * Play the court recording, with synthesis for other surfaces or a missing bank.
    * @param position  World-space [x, y, z] of the ball at impact
    * @param surface   Surface material hit
    * @param impactSpeed  Ball speed (m/s) at moment of collision
@@ -441,17 +447,24 @@ class AudioManager {
     surface: "floor" | "wall" | "backboard" | "rim" | "window",
     impactSpeed: number,
   ) {
-    if (!this.ctx || !this.analyserOut) return;
+    if (!this.ctx || !this.analyserOut || !(impactSpeed > 0)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Intensity: map speed to volume with a steep curve so low-speed contacts are quiet
-    // and only hard impacts are loud. ^1.5 gives natural acoustic scaling (energy ∝ v²).
     const intensity = Math.pow(Math.min(impactSpeed / 12, 1), 1.5);
     if (intensity < 0.02) return;
 
-    // Pitch jitter: ±8% random variation per bounce for naturalness
-    const pitchJitter = 1.0 + (Math.random() - 0.5) * 0.16;
+    // Keep dribbles audible as the level tapers toward the hard-hit limit.
+    const strength = (3 * intensity) / (1 + 2 * intensity);
+
+    // Subtle pitch changes keep repeated dribbles from sounding identical.
+    const jitter = Math.random() - 0.5;
+    if (
+      (surface === "floor" || surface === "rim" || surface === "backboard") &&
+      this.rangeSounds?.play(surface, position, 1 + jitter * 0.07, strength)
+    )
+      return;
+    const pitchJitter = 1 + jitter * 0.16;
 
     const bounceGain = this.effectInput(
       position,
@@ -462,7 +475,7 @@ class AudioManager {
 
     if (surface === "floor") {
       // Hardwood floor: warm bassy thump + sub-bass + rubber slap attack
-      const vol = intensity * 1.1;
+      const vol = strength * 0.27;
       // Main thump: low sine with quick pitch sweep down (rubber compression)
       const thumpFreq = (95 + intensity * 25) * pitchJitter;
       this._bounceSynth_osc(
@@ -500,7 +513,7 @@ class AudioManager {
       );
     } else if (surface === "wall") {
       // Concrete/drywall: dead, dull thud with minimal bounce character
-      const vol = intensity * 0.85;
+      const vol = strength * 0.37;
       const thumpFreq = (68 + intensity * 18) * pitchJitter;
       this._bounceSynth_osc(
         ctx,
@@ -525,7 +538,7 @@ class AudioManager {
       );
     } else if (surface === "backboard") {
       // Glass/fiberglass: hollow thud, slightly bright
-      const vol = intensity * 1.9;
+      const vol = strength * 0.3;
       const thumpFreq = (110 + intensity * 30) * pitchJitter;
       this._bounceSynth_osc(
         ctx,
@@ -562,7 +575,7 @@ class AudioManager {
       );
     } else if (surface === "window") {
       // Window (same character as the old rim sound — deep steel ring)
-      const vol = intensity * 1.05;
+      const vol = strength * 0.15;
       const impactFreq = (55 + intensity * 25) * pitchJitter;
       this._bounceSynth_osc(
         ctx,
@@ -609,7 +622,7 @@ class AudioManager {
       );
     } else {
       // Rim: rubber ball striking coated iron — sharp metallic clang with rubbery thud
-      const vol = intensity * 1.1;
+      const vol = strength * 0.21;
 
       // Rubber thud: short, low — the ball's own body compressing against hard metal
       const thudFreq = (75 + intensity * 30) * pitchJitter;
@@ -710,7 +723,7 @@ class AudioManager {
       90,
       0.095,
       0.26,
-      0.058,
+      0.14,
       destination,
     );
     for (const [delay, frequency] of [
@@ -725,7 +738,7 @@ class AudioManager {
         frequency,
         0.82,
         0.045,
-        0.16,
+        0.39,
         destination,
       );
   }
@@ -739,7 +752,7 @@ class AudioManager {
     const destination = this.effectInput(position);
     // A crisp ceramic tap, then two short, slightly inharmonic resonances.
     const pitch = (bullseye ? 1760 : 1230) * (0.985 + Math.random() * 0.03);
-    this._bounceSynth_noise(ctx, now, 3200, 0.9, 0.028, 0.13, destination);
+    this._bounceSynth_noise(ctx, now, 3200, 0.9, 0.028, 0.25, destination);
     this._bounceSynth_osc(
       ctx,
       now,
@@ -748,7 +761,7 @@ class AudioManager {
       pitch,
       0.012,
       0.19,
-      0.095,
+      0.19,
       destination,
     );
     this._bounceSynth_osc(
@@ -759,7 +772,7 @@ class AudioManager {
       pitch * 2.31,
       0.01,
       0.075,
-      0.04,
+      0.08,
       destination,
     );
   }
@@ -770,7 +783,7 @@ class AudioManager {
     const ctx = this.ctx,
       now = ctx.currentTime;
     const destination = this.effectInput(position);
-    this._bounceSynth_noise(ctx, now, 3700, 1.2, 0.068, 0.19, destination);
+    this._bounceSynth_noise(ctx, now, 3700, 1.2, 0.068, 0.31, destination);
     for (const [delay, freq] of [
       [0, 2450],
       [0.026, 1710],
@@ -785,7 +798,7 @@ class AudioManager {
         freq * 0.96,
         0.046,
         0.18,
-        0.067,
+        0.11,
         destination,
       );
     }
@@ -816,7 +829,7 @@ class AudioManager {
       hz,
       0.8,
       0.06,
-      0.14 * intensity,
+      0.43 * intensity,
       out,
     );
     this._bounceSynth_osc(
@@ -827,7 +840,7 @@ class AudioManager {
       82,
       0.06,
       0.095,
-      0.08 * intensity,
+      0.25 * intensity,
       out,
     );
   }
@@ -851,6 +864,7 @@ class AudioManager {
     const now = ctx.currentTime;
     const destination = this.effectInput(position);
     const explosion = profile === "explosion";
+    const volume = weaponVolume[profile];
     this._bounceSynth_osc(
       ctx,
       now,
@@ -859,7 +873,7 @@ class AudioManager {
       25,
       0.12,
       explosion ? 0.45 : 0.12,
-      0.075,
+      volume,
       destination,
     );
     this._bounceSynth_noise(
@@ -868,7 +882,7 @@ class AudioManager {
       explosion ? 250 : 1600,
       1,
       explosion ? 0.4 : 0.055,
-      0.08,
+      volume * 0.65,
       destination,
     );
   }

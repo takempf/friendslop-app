@@ -2,6 +2,7 @@ import { budgetMs, targetFps } from "@/utils/frameTiming";
 import { MathUtils, Vector3, type Camera } from "three";
 import { DAY_MS } from "@/level/Daylight";
 import { COURT, HOOPS } from "@/constants/basketball";
+import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import {
   BARREL_RAMP,
   BLAST_BAY,
@@ -19,11 +20,20 @@ export const benchmarkHeight = 1440;
 export const defaultFrames = 240;
 export const warmupFrames = 24;
 
+// At a 20° sight angle, these charge times put the ball through the rim
+// from the indicated distances. Aim wide on the first attempt.
+export const courtShots = [
+  { start: 0, distance: 5.72, chargeTicks: 50, offset: 0.53 },
+  { start: 3.5, distance: 5.72, chargeTicks: 50, offset: 0 },
+  { start: 7.5, distance: 7.67, chargeTicks: 67, offset: 0 },
+];
+export const chargeStartTick = 40;
+
 // Seconds of gameplay at each station. A short sample must still cover
 // the last collision, even when rendering faster than real time.
 const duration = {
   atrium: 2,
-  court: 7,
+  court: 13,
   windows: 2,
   range: 9,
   load: 4.5,
@@ -80,8 +90,7 @@ export type RouteFrame =
 
 const eye = 1.83;
 const { rim } = HOOPS[1];
-const floorX = rim.x - 5.72;
-const sightY = eye + 5.72 * Math.tan(MathUtils.degToRad(20));
+const aimSlope = Math.tan(MathUtils.degToRad(20));
 const stopX = PEGS.wall + BARREL_RAMP.depth / 2;
 const focus = new Vector3(),
   followPoint = new Vector3();
@@ -102,12 +111,23 @@ export function setShot(
       focus.set(-2, 2.6, -20 + 11 * pan);
       break;
     case "court": {
-      const miss = t < 3.5;
-      const s = miss ? t : t - 3.5;
-      const run = 1 - MathUtils.smoothstep(s, 0, 0.65);
-      const follow = MathUtils.smoothstep(s, 1.65, 2.85);
-      camera.position.set(floorX - 1.65 * run, eye, z);
-      focus.set(rim.x, sightY - 1.75 * follow, z + (miss ? 0.53 : 0));
+      const attempt = courtShots.findLastIndex((a) => t >= a.start);
+      const { start, distance, chargeTicks, offset } = courtShots[attempt];
+      const s = t - start;
+      const move = MathUtils.smoothstep(s, 0, 0.65);
+      const release = (chargeStartTick + chargeTicks) * PHYSICS_STEP;
+      const follow = MathUtils.smoothstep(s, release + 0.15, release + 1.35);
+      // Step back from the two-point mark and lift the sight for the longer throw.
+      const stepBack = attempt === 2;
+      const from = stepBack ? courtShots[1].distance : distance + 1.65;
+      const aim = eye + distance * aimSlope;
+      const fromY = stepBack ? eye + from * aimSlope - 1.75 : aim;
+      camera.position.set(rim.x - MathUtils.lerp(from, distance, move), eye, z);
+      focus.set(
+        rim.x,
+        MathUtils.lerp(fromY, aim, move) - 1.75 * follow,
+        z + offset,
+      );
       break;
     }
     case "windows":

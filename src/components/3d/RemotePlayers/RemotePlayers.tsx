@@ -9,6 +9,7 @@ import { audioManager } from "@/audio/AudioManager";
 import { getPlayerColor } from "@/utils/colors";
 import { createAvatar, updateAvatar, type Avatar, type Probes } from "./avatar";
 import { REMOTE_PLAYER_COLLISION_GROUPS } from "@/constants/physics";
+import { impactTags } from "@/level/impactSurface";
 const _targetEuler = new THREE.Euler(0, 0, 0, "XYZ");
 const _targetQuat = new THREE.Quaternion();
 const _leanAxis = new THREE.Vector3();
@@ -141,7 +142,7 @@ export function RemotePlayers({ probes }: { probes: Probes }) {
               tz,
             );
           const body = world.createRigidBody(bodyDesc);
-          body.userData = { material: "player" };
+          body.userData = impactTags.player;
           const colliderDesc = rapier.ColliderDesc.capsule(
             0.7,
             0.3,
@@ -224,7 +225,7 @@ export function RemotePlayers({ probes }: { probes: Probes }) {
               state.position[2],
             );
           body = world.createRigidBody(bodyDesc);
-          body.userData = { material: "player" };
+          body.userData = impactTags.player;
           const colliderDesc = rapier.ColliderDesc.capsule(
             0.7,
             0.3,

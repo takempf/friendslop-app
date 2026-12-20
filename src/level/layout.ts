@@ -1,11 +1,11 @@
 import type { BufferGeometry } from "three";
-import { COURT, HOOPS } from "@/constants/basketball";
+import { COURT, HOOPS, SCORE_TICKER } from "@/constants/basketball";
 import { RANGE } from "@/constants/range";
 import { LAB, POOL } from "@/constants/lab";
 import { fitLab } from "./lab";
 import { fitRange } from "./range";
 import { entryWall, courtHeight, goalWall } from "./court";
-import { ceilingPanels, panelBanks, entryFrame, gates } from "./fixtures";
+import { ceilingPanels, panelBanks, entryHeader, gates } from "./fixtures";
 import { type Plate } from "./plates";
 import { windowBench } from "./seating";
 
@@ -35,6 +35,8 @@ export const GLASS_DEPTH = 0.0254; // One inch, measured outwards from the playi
 export interface Box {
   center: Point;
   size: Point;
+  lowerEdge?: { radius: number; bothFaces?: boolean };
+  flushZ?: -1 | 1;
 }
 export type Piece = { finish: Finish } & (
   | Box
@@ -84,12 +86,14 @@ export class Room {
     return this.zone === "range" ? RANGE.ceiling : panelBanks[this.zone].height;
   }
 
-  trim(finish: Finish, center: Point, size: Point) {
-    this.pieces.push({ finish, center, size });
+  trim(finish: Finish, center: Point, size: Point): Box {
+    const piece = { finish, center, size };
+    this.pieces.push(piece);
+    return piece;
   }
   solid(finish: Finish, center: Point, size: Point, restitution = 0.5) {
-    this.trim(finish, center, size);
     this.colliders.push({ center, size, restitution, finish });
+    return this.trim(finish, center, size);
   }
   solidMesh(finish: Finish, geometry: BufferGeometry, restitution = 0.5) {
     if (!geometry.index) throw Error("A solid mesh needs indexed triangles");
@@ -209,9 +213,8 @@ function court() {
   );
   for (const hoop of HOOPS) goalWall(room, hoop);
   ceilingPanels(room);
-  const { width, clearance, height } = gates.court;
-  entryWall(room, width, clearance + height);
-  entryFrame(room, "court");
+  entryHeader(room, "court");
+  entryWall(room, gates.court.width);
   // Only the far sideline faces outdoors.
   room.windows(
     "z",
@@ -221,28 +224,40 @@ function court() {
     courtHeight,
     18,
   );
+  // The steel surround sits against the ceiling, including over the glazing.
+  // Leave the last few millimetres for the continuous LED face.
+  const surroundHeight = SCORE_TICKER.height + 2 * SCORE_TICKER.border;
+  const depth = SCORE_TICKER.depth - 0.004;
+  const y = courtHeight - surroundHeight / 2;
+  for (const side of [-1, 1]) {
+    room.trim(
+      "steel",
+      [x, y, z + side * (halfWidth - depth / 2)],
+      [2 * halfLength, surroundHeight, depth],
+    );
+    room.trim(
+      "steel",
+      [x + side * (halfLength - depth / 2), y, z],
+      [depth, surroundHeight, 2 * (halfWidth - depth)],
+    );
+  }
   return room;
 }
 
 function atrium() {
   const room = new Room("atrium", "tile", [6, -0.25, -20], [16, 0.5, 20], 0.65);
   const { x, entrance, halfWidth, ceiling } = RANGE;
-  room.windows("x", 13.95, entrance, COURT.entryZ, room.ceiling, 8);
+  // Terminate the glass inside the partition, clear of the rack wall face.
+  room.windows("x", 13.95, entrance, gates.court.center[2], room.ceiling, 8);
   // The north partition spans the wider, taller range behind the atrium.
-  const top = gates.range.clearance + gates.range.height;
   const side = halfWidth - gates.range.width / 2;
   for (const s of [-1, 1])
     room.solid(
       "concrete",
       [x + s * (halfWidth - side / 2), ceiling / 2, entrance],
-      [side, ceiling, 0.44],
+      [side, ceiling, gates.range.depth],
     );
-  room.solid(
-    "concrete",
-    [x, (top + ceiling) / 2, entrance],
-    [gates.range.width, ceiling - top, 0.44],
-  );
-  entryFrame(room, "range");
+  entryHeader(room, "range");
   ceilingPanels(room);
   // A suspended directory above the junction leaves all three views open.
   room.trim("obsidian", [2, 6.68, -20], [0.12, 0.95, 9.9]);
@@ -268,7 +283,6 @@ function atrium() {
       );
     }
   }
-  const upper = gates.lab.clearance + gates.lab.height;
   for (const s of [-1, 1]) {
     // End the return inside each partition so its cap can't overlap the
     // visible surface of the gym wall.
@@ -277,15 +291,10 @@ function atrium() {
     room.solid(
       "concrete",
       [LAB.entrance, LAB.ceiling / 2, (end + jamb) / 2],
-      [0.44, LAB.ceiling, Math.abs(end - jamb)],
+      [gates.lab.depth, LAB.ceiling, Math.abs(end - jamb)],
     );
   }
-  room.solid(
-    "concrete",
-    [LAB.entrance, (LAB.ceiling + upper) / 2, LAB.z],
-    [0.44, LAB.ceiling - upper, gates.lab.width],
-  );
-  entryFrame(room, "lab");
+  entryHeader(room, "lab");
   return room;
 }
 

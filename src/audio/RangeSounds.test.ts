@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { audioManager } from "./AudioManager";
 import { RangeSounds } from "./RangeSounds";
@@ -178,6 +179,68 @@ it("decodes once, rotates takes, and stops pitched sounds at the end of their cu
   ).toHaveBeenCalledOnce();
 });
 
+it("keeps the actual takes consistent and leaves at least 4 dB of peak headroom", async () => {
+  const { bank, sources } = fixture();
+  await bank.load();
+  const random = vi.spyOn(Math, "random");
+  const wav = readFileSync(new URL("./range.wav", import.meta.url));
+  const rate = wav.readUInt32LE(24);
+  const data = wav.indexOf("data") + 8;
+  const window = Math.round(0.08 * rate);
+  const levels = new Map<string, number>();
+  for (const clip of Object.keys(clips) as (keyof typeof clips)[]) {
+    const takes = clips[clip].map(([offset, duration], index, variants) => {
+      random.mockReturnValue(index / variants.length);
+      bank.play(clip, position);
+      const source = sources.at(-1)!.value;
+      expect(source.start.mock.calls[0][1]).toBe(offset);
+      const gain = source.connect.mock.calls[0][0].gain.value;
+      source.onended!();
+
+      // Independently check the packed mono PCM with unweighted rolling RMS.
+      const start = data + 2 * Math.round(offset * rate);
+      const sample = (i: number) =>
+        (wav.readInt16LE(start + 2 * i) / 32768) * gain;
+      let peak = 0,
+        energy = 0,
+        loudest = 0;
+      for (let i = 0; i < Math.round(duration * rate); i++) {
+        const x = sample(i);
+        peak = Math.max(peak, Math.abs(x));
+        energy += x * x;
+        if (i >= window) energy -= sample(i - window) ** 2;
+        loudest = Math.max(loudest, energy);
+      }
+      expect(20 * Math.log10(peak), clip).toBeLessThan(-4);
+      return 10 * Math.log10(loudest / window);
+    });
+    expect(Math.max(...takes) - Math.min(...takes), clip).toBeLessThan(1);
+    levels.set(clip, Math.max(...takes));
+  }
+  for (const landing of ["padded", "timber"]) {
+    expect(levels.get(landing)!).toBeGreaterThan(-27);
+    for (const shot of ["rifle", "pistol", "smg"]) {
+      const gap = levels.get(shot)! - levels.get(landing)!;
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeLessThan(5);
+    }
+  }
+  expect(levels.get("brass")!).toBeLessThan(levels.get("bolt")! - 5);
+});
+
+it("preserves the impact strength when normalizing pitched landing sounds", async () => {
+  const { bank, sources } = fixture();
+  await bank.load();
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  for (const strength of [1, 0.6, 0.3])
+    bank.play("padded", position, 0.8, strength);
+  // The first and third calls use the same take.
+  const gains = sources.map(
+    ({ value }) => value.connect.mock.calls[0][0].gain.value,
+  );
+  expect(gains[2]).toBeCloseTo(gains[0] * 0.3, 5);
+});
+
 it("limits overlapping tails separately from gunfire and frees ended voices", async () => {
   const { bank, sources } = fixture();
   await bank.load();
@@ -249,6 +312,10 @@ it("spatializes speech and world sounds through the same room while preserving p
   audioManager.playWoodBreak(position);
   audioManager.playBump(position, "clatter", 0.6, 0.9);
   audioManager.playImpact(position, "soft");
+  audioManager.playBounceSound(position, "floor", 4.4);
+  audioManager.playBounceSound(position, "floor", 12);
+  audioManager.playBounceSound(position, "backboard", 7);
+  audioManager.playBounceSound(position, "rim", 5);
   const order = sources.map(({ value }) => {
     const [, offset] = value.start.mock.calls[0];
     return Object.keys(clips).find((k) =>
@@ -267,7 +334,17 @@ it("spatializes speech and world sounds through the same room while preserving p
     "splinter",
     "clatter",
     "soft",
+    "floor",
+    "floor",
+    "backboard",
+    "rim",
   ]);
+  const [dribble, bounce] = sources
+    .slice(11, 13)
+    .map(({ value }) => value.connect.mock.calls[0][0].gain.value);
+  expect(dribble).toBeGreaterThan(0);
+  expect(dribble).toBeLessThan(bounce);
+  expect(bounce).toBeCloseTo(1);
   expect(sources[1].value.playbackRate.value).toBe(1.3);
   expect(sources[6].value.playbackRate.value).toBeGreaterThan(1);
   const direct = ctx.createDelay.mock.results;

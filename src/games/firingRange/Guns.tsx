@@ -9,6 +9,7 @@ import { Group, Mesh, MeshStandardMaterial, type Texture } from "three";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { GUNS } from "@/gameplay/equipment";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
+import { impactTags } from "@/level/impactSurface";
 import { WEAPONS, type WeaponId } from "./weapons";
 import { gunModel, boreY, slideTravel, hammerAngle } from "./gunModels";
 import { hammerPivot } from "./falcon";
@@ -88,7 +89,7 @@ function Gun({
       colliders={false}
       ccd
       angularDamping={2.5}
-      userData={{ material: "gun" }}
+      userData={impactTags.gun}
     >
       {/* Keep the court's basketball rebound out of gun impacts. */}
       <CuboidCollider

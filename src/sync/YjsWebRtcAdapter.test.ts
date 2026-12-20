@@ -30,6 +30,40 @@ const transport = vi.hoisted(() => {
   };
 });
 vi.mock("y-webrtc", () => ({ WebrtcProvider: transport.provider }));
+
+it("keeps the local appearance in sync after a lower-ID peer claims our color", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const sync = new YjsWebRtcAdapter();
+  const appearance = vi.fn();
+  sync.onLocalAppearance = appearance;
+  try {
+    await sync.connect("test");
+    vi.advanceTimersByTime(200);
+    const first = sync.myColorIndex;
+    expect(appearance).toHaveBeenCalledExactlyOnceWith(
+      first,
+      sync.myEmojiIndex,
+    );
+    const id = sync.myId - 1;
+    transport.states.set(id, {
+      playerState: { name: "guest", colorIndex: first },
+    });
+    transport.change({ added: [id] });
+    expect(sync.myColorIndex).not.toBe(first);
+    expect(appearance).toHaveBeenLastCalledWith(
+      sync.myColorIndex,
+      sync.myEmojiIndex,
+    );
+    expect(transport.local.playerState).toMatchObject({
+      colorIndex: sync.myColorIndex,
+    });
+  } finally {
+    sync.disconnect();
+    vi.useRealTimers();
+    transport.states.clear();
+  }
+});
+
 it("coalesces cues, skips join history, ignores unchanged peers and rejects expired or duplicate data", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const sync = new YjsWebRtcAdapter();

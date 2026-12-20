@@ -220,25 +220,46 @@ export function holesAfterHit(
   const { x, y } = hit.contact;
   return [...(previous ?? []), { x, y }];
 }
-/** Intersect the actual rotating target plane, not a generous invisible hit sphere. */
+/** Shared face test for shots and the center dot. Misses return -1.
+ * Only shots need the contact coordinates for scoring and bullet holes. */
+export function targetHitDistance(
+  origin: Vector3,
+  direction: Vector3,
+  target: RangeTarget,
+  limit = 100,
+  contact?: Contact,
+): number {
+  if (!target.visible) return -1;
+  const nx = Math.sin(target.angle),
+    nz = Math.cos(target.angle);
+  const denominator = direction.x * nx + direction.z * nz;
+  // Back faces and edge-on plates cannot earn points.
+  if (denominator >= -0.2) return -1;
+  const dx = target.point.x - origin.x,
+    dz = target.point.z - origin.z;
+  const distance = (dx * nx + dz * nz) / denominator;
+  if (distance < 0 || distance > limit) return -1;
+  const x =
+    (direction.x * distance - dx) * nz - (direction.z * distance - dz) * nx;
+  const y = origin.y + direction.y * distance - target.point.y;
+  if (x * x + y * y > TARGET_RADIUS ** 2) return -1;
+  if (contact) {
+    contact.x = x;
+    contact.y = y;
+  }
+  return distance;
+}
+
 export function hitTarget(
   origin: Vector3,
   direction: Vector3,
   target: RangeTarget,
   limit = 100,
 ): TargetHit | null {
-  if (!target.visible) return null;
-  const normal = new Vector3(Math.sin(target.angle), 0, Math.cos(target.angle));
-  const denominator = direction.dot(normal);
-  // Back faces and edge-on plates cannot earn points.
-  if (denominator >= -0.2) return null;
-  const distance = target.point.clone().sub(origin).dot(normal) / denominator;
-  if (distance < 0 || distance > limit) return null;
-  const point = direction.clone().multiplyScalar(distance).add(origin);
-  const offset = point.clone().sub(target.point);
-  const horizontal = offset.dot(new Vector3(normal.z, 0, -normal.x));
-  const radius = Math.hypot(horizontal, offset.y) / TARGET_RADIUS;
-  if (radius > 1) return null;
+  const contact = { x: 0, y: 0 };
+  const distance = targetHitDistance(origin, direction, target, limit, contact);
+  if (distance < 0) return null;
+  const radius = Math.hypot(contact.x, contact.y) / TARGET_RADIUS;
   const bullseye = radius <= BULLSEYE_RADIUS_RATIO;
   return {
     index: target.index,
@@ -251,8 +272,8 @@ export function hitTarget(
           : 1,
     damage: bullseye ? BULLSEYE_DAMAGE : 1,
     distance,
-    point,
-    contact: { x: horizontal, y: offset.y },
+    point: direction.clone().multiplyScalar(distance).add(origin),
+    contact,
   };
 }
 export function recordShot(

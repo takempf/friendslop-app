@@ -11,6 +11,7 @@ import {
 import type { Module, Entity } from "@/engine/Simulation";
 
 export const BASKET_CUE = "basket";
+export const BACKBOARD_CUE = "backboard-hit";
 
 export function shotCredit(
   id: number,
@@ -18,10 +19,18 @@ export function shotCredit(
   version: number,
   round: string,
   [x, z]: [number, number],
+  colorIndex: number,
 ) {
-  // Preserve the grounded release position across ownership changes. A shot
-  // from inside one arc can still be worth three at the opposite end.
-  return { round, shotId: `${id}:${shooter}:${version}`, shooter, x, z };
+  // Carry both attribution and appearance through a mid-flight handoff.
+  // The shooter can change color or leave before the shot reaches the rim.
+  return {
+    round,
+    shotId: `${id}:${shooter}:${version}`,
+    shooter,
+    colorIndex,
+    x,
+    z,
+  };
 }
 
 export function shotValue({ rim }: Hoop, x: number, z: number) {
@@ -71,6 +80,8 @@ export const basketballRules: Module = {
         id: shot.shotId,
         round: shot.round,
         shooter: shot.shooter,
+        colorIndex: shot.colorIndex,
+        points,
         end: hoop.end,
       });
     }

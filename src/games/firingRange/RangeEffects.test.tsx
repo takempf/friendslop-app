@@ -213,6 +213,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
       firePressed: i === 0,
       reloadPressed: false,
       secondaryPressed: false,
+      constrain: vi.fn(),
       release: vi.fn(),
     });
     gun.hold(

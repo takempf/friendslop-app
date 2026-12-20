@@ -11,7 +11,13 @@ import { sheetHealth } from "@/gameplay/props/crate";
 import type { SummitProps } from "@/level/props";
 import { PLATE_SCOPE } from "@/level/plates";
 import type { ISharedWorld } from "@/sync/ISharedWorld";
-import { setShot, type RouteFrame, type Segment } from "./route";
+import {
+  chargeStartTick,
+  courtShots,
+  setShot,
+  type RouteFrame,
+  type Segment,
+} from "./route";
 import { SHOT_SCOPE, type PracticeHit } from "@/games/firingRange/RangeSession";
 import { BULLSEYE_DAMAGE, TARGET_HP } from "@/games/firingRange/trials";
 import { WEAPONS } from "@/games/firingRange/weapons";
@@ -43,7 +49,8 @@ export class Replay {
   readonly input = createEmptyFrame();
   readonly results = {
     missed: false,
-    made: false,
+    madeTwo: false,
+    madeThree: false,
     targets: 0,
     load: false,
     flotation: false,
@@ -113,6 +120,7 @@ export class Replay {
         kind: "interact",
         target,
         grab,
+        slot: -1,
         reset: false,
         holding: held,
         orientation,
@@ -122,11 +130,13 @@ export class Replay {
     frame.buttons.fire = false;
     if (!warmup) {
       if (shot === "court") {
-        const attempt = t % 210;
-        if (t < 420) {
-          if (attempt === 1) interact(t < 210 ? 0 : 1);
-          if (attempt === 40) edge("chargeThrow");
-          if (attempt === 90) edge("chargeThrow", toss, false);
+        for (let ball = 0; ball < courtShots.length; ball++) {
+          const { start, chargeTicks } = courtShots[ball];
+          const age = t - Math.round(start / PHYSICS_STEP);
+          if (age === 1) interact(ball);
+          if (age === chargeStartTick) edge("chargeThrow");
+          if (age === chargeStartTick + chargeTicks)
+            edge("chargeThrow", toss, false);
         }
       }
       if (shot === "range" && t === 1) interact(pistol);
@@ -185,7 +195,7 @@ export class Replay {
     const { shot, warmup, time, last } = this.frame;
     if (warmup) return;
     const r = this.results;
-    if (shot === "court" && firstBall && time < 3.5) {
+    if (shot === "court" && firstBall && time < courtShots[1].start) {
       if (HOOPS[1].rim.distanceTo(firstBall) < 0.85) this.nearRim = true;
       if (
         !r.missed &&
@@ -195,6 +205,10 @@ export class Replay {
       )
         r.missed = true;
     }
+    // Check the running total before the third pickup so reversing the
+    // two makes can't pass just because the final total is still five.
+    if (shot === "court" && time === courtShots[2].start)
+      r.madeTwo = world.scores().get(player) === 2;
     // Sleeping props lose their thrower, so capture the splash when it
     // happens even if BENCH_FRAMES holds this view for several more seconds.
     if (
@@ -217,7 +231,7 @@ export class Replay {
     const parts = this.props.current!.parts;
     switch (shot) {
       case "court":
-        r.made = r.missed && world.scores().get(player) === 2;
+        r.madeThree = r.madeTwo && world.scores().get(player) === 5;
         break;
       case "range": {
         const hits = world.records<PracticeHit>(PLATE_SCOPE);

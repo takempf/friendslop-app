@@ -6,7 +6,7 @@ import {
   type Material,
   type Mesh,
 } from "three";
-import { COURT } from "@/constants/basketball";
+import { COURT, RACK_DEPTH } from "@/constants/basketball";
 import { LAB } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import { gates } from "./fixtures";
@@ -86,16 +86,20 @@ const paneTests = glazing
   .join("\n        || ");
 
 // Split the rooms in the gap between their walls. Reconstructing world
-// position from view space can round either way on the west goal face,
-// and the fluted recesses extend beyond that face even without rounding.
+// position from view space can round either way on the west goal face.
 const courtLabDivider = (COURT.x - COURT.halfLength + LAB.hall) / 2;
+// Outside the doorway, divide the rooms inside the concrete behind the
+// alcoves. The west recess would otherwise pick up the lab's lighting.
+const courtBacking = COURT.entryZ - (RACK_DEPTH + COURT.entryWallDepth) / 2;
 
 // A shadow lookup outside its map defaults to fully lit. Test the path
 // independently so turning shadows off also keeps the building opaque.
 // Swizzle X and Z for the east window and the lab's west-facing passage.
 const daylight = /* glsl */ `
   bool onCourt(vec3 p) {
-    return p.z >= ${glslFloat(gates.court.center[2])} && p.x >= ${glslFloat(courtLabDivider)};
+    bool atDoor = abs(p.x - ${glslFloat(COURT.x)}) < ${glslFloat(gates.court.width / 2)};
+    float divider = atDoor ? ${glslFloat(gates.court.center[2])} : ${glslFloat(courtBacking)};
+    return p.z >= divider && p.x >= ${glslFloat(courtLabDivider)};
   }
   bool insideLab(vec3 p) {
     return p.x < ${glslFloat(LAB.hall)} ||

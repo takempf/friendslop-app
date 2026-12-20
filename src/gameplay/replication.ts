@@ -27,6 +27,8 @@ export function validSnapshot(value: unknown): value is EntitySnapshot {
     (s.generation === undefined ||
       (Number.isSafeInteger(s.generation) && s.generation >= 0)) &&
     (s.held === undefined || typeof s.held === "boolean") &&
+    (s.rackSlot === undefined ||
+      (!s.held && Number.isSafeInteger(s.rackSlot) && s.rackSlot >= 0)) &&
     Number.isSafeInteger(s.ownerVersion) &&
     (s.ownerVersion ?? -1) >= 0 &&
     Number.isSafeInteger(s.sequence) &&

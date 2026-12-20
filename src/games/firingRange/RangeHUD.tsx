@@ -28,9 +28,8 @@ export function RangeHUD() {
         style={{ display: "none" }}
       >
         <div id="range-hit" className={styles.hit} />
-        <strong id="weapon-readout">FIRING RANGE</strong>
+        <strong id="weapon-readout" />
         <div id="range-status" />
-        <div id="range-hints" className={styles.hint} />
       </Panel>
     </>
   );

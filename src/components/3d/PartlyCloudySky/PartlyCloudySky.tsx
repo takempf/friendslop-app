@@ -12,17 +12,18 @@ import { cacheDaylightShadows } from "@/level/shadowCache";
 import { Landscape } from "@/level/Landscape";
 import moonUrl from "@/level/sky/moon.webp";
 import { Stars } from "@/level/sky/Stars";
-import { Daylight } from "@/level/Daylight";
+import type { Daylight } from "@/level/Daylight";
 import { skyFragment, skyVertex } from "@/level/skyShader";
 import { VolumetricClouds } from "@/components/3d/VolumetricClouds/VolumetricClouds";
 import { gameConfig, subscribeToConfig } from "@/config";
 
 export function PartlyCloudySky({
+  sky,
   time = Date.now,
 }: {
+  sky: Daylight;
   time?: () => number;
 }): JSX.Element {
-  const [sky] = useState(() => new Daylight());
   const moonSurface = useLoader(TextureLoader, moonUrl);
   const [uniforms] = useState(() => ({
     ...sky.uniforms,

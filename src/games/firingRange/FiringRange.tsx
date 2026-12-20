@@ -1,6 +1,3 @@
-import { inLab } from "@/constants/lab";
-import { hint } from "@/input/preferences";
-import { inputManager } from "@/input/useInput";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
@@ -22,7 +19,7 @@ import { targetingSystem } from "@/targeting/TargetingSystem";
 import type { TargetProvider } from "@/targeting/types";
 import { useRangeSession } from "./FiringRangeProvider";
 import { Guns } from "./Guns";
-import { gunEnvironment } from "./gunModels";
+import type { Texture } from "three";
 import { RangeEffects } from "./RangeEffects";
 import {
   accuracy,
@@ -30,12 +27,15 @@ import {
   BULLSEYE_POINTS,
   TARGET_HP,
   RANGE_SCOPE,
+  targetHitDistance,
   TIERS,
   type Trial,
   isTrial,
   type Tier,
 } from "./trials";
 import { WEAPONS } from "./weapons";
+
+const trialPanel = { width: 1.18, height: 0.59 };
 
 function Console({ active }: { active: boolean }) {
   const range = useRangeSession();
@@ -80,14 +80,14 @@ function Console({ active }: { active: boolean }) {
                   `${goal.seconds}s / ${goal.score} PTS`,
                   `${goal.accuracy}% / ${goal.destroyed} TARGETS`,
                 ]}
-                width={1.18}
-                height={0.59}
+                {...trialPanel}
                 accent={["#d3a16e", "#c5d6e2", "#f7d55e"][i]}
               />
             </group>
             <WorldAction
               id={`range:start:${tier}`}
               position={[position[0] + 0.12, position[1], position[2]]}
+              panel={{ ...trialPanel, x: position[0] }}
               allowWhileHolding
               onInteract={() =>
                 active &&
@@ -106,20 +106,24 @@ function updateText(node: HTMLElement | null, text: string) {
   if (node && node.textContent !== text) node.textContent = text;
 }
 
-export function FiringRange({ active }: { active: boolean }) {
+export function FiringRange({
+  active,
+  environment,
+}: {
+  active: boolean;
+  environment: Texture;
+}) {
   const range = useRangeSession();
-  const [environment] = useState(gunEnvironment);
-  useEffect(() => () => environment.dispose(), [environment]);
   const { sync, myId, getPlayers } = useGameSync();
-  const { heldEntityRef, heldPropRef } = useEquipment();
+  const { heldEntityRef } = useEquipment();
   const hud = useRef<HTMLElement | null>(null);
+  const readout = useRef<HTMLElement | null>(null);
   const status = useRef<HTMLElement | null>(null);
-  const hints = useRef<HTMLElement | null>(null);
   useEffect(() => {
     range.attach(sync?.world ?? null, myId, sync?.myName ?? "Player");
     hud.current = document.getElementById("range-hud");
+    readout.current = document.getElementById("weapon-readout");
     status.current = document.getElementById("range-status");
-    hints.current = document.getElementById("range-hints");
     return () => {
       range.attach(null, myId, "Player");
     };
@@ -129,7 +133,7 @@ export function FiringRange({ active }: { active: boolean }) {
       kind: "shooting-target",
       isActive: (ctx) =>
         ctx.heldEquipmentKind === "gun" && inRange(ctx.cameraPosition),
-      collect(_ctx, out) {
+      collect(_ctx, out, ray) {
         const now = range.now();
         for (const i of TARGETS.keys()) {
           const target = range.target(i, now);
@@ -139,6 +143,11 @@ export function FiringRange({ active }: { active: boolean }) {
               kind: "shooting-target",
               index: i,
               point: target.point,
+              centerHitDistance: targetHitDistance(
+                ray.origin,
+                ray.direction,
+                target,
+              ),
             });
         }
       },
@@ -147,16 +156,42 @@ export function FiringRange({ active }: { active: boolean }) {
   );
   useEffect(() => targetingSystem.registerProvider(provider), [provider]);
   useFrame(() => range.setConnected(getPlayers().keys()), -0.7);
+  // Rooms explain themselves with wall signs. The panel carries only live
+  // weapon and trial state. Control hints live in the pause menu.
   useFrame(({ camera }) => {
     if (!hud.current) return;
     const weapon = EQUIPMENT[heldEntityRef.current]?.variant;
-    const lab = inLab(camera.position);
-    const visible = lab || inRange(camera.position) || weapon;
+    const here = inRange(camera.position);
+    const now = range.now();
+    // A held gun writes its own ammunition readout.
+    if (!weapon)
+      updateText(
+        readout.current,
+        here && range.recoverUntil > now
+          ? `RECOVER DRAGON FROM RACK · ${Math.ceil(range.recoverUntil - now)}s`
+          : "",
+      );
+    const trial = range.winner;
+    const mine = range.mine;
+    let text = "";
+    if (here && trial) {
+      const goal = TIERS[trial.tier];
+      text =
+        now < trial.start
+          ? `${trial.name} · ${trial.tier.toUpperCase()} · START IN ${Math.ceil(trial.start - now)}`
+          : trial.destroyed === TARGETS.length
+            ? `RANGE CLEAR · ${trial.score} PTS · ${Math.round(accuracy(trial))}%`
+            : `${trial.name} · ${Math.ceil(trial.end - now)}s · SCORE ${trial.score}/${goal.score} · ACC ${Math.round(accuracy(trial))}/${goal.accuracy}% · TARGETS ${trial.destroyed}/${goal.destroyed}`;
+    } else if (here && now < range.noticeUntil) text = range.notice;
+    // The last result stays with the shooter. The console keeps the history.
+    else if (here && weapon && mine && mine.status !== "active")
+      text = `${mine.tier.toUpperCase()} ${mine.status.toUpperCase()} · ${mine.score} PTS · ${Math.round(accuracy(mine))}% · ${mine.destroyed} TARGETS${mine.reason ? ` · ${mine.reason}` : ""}`;
+    updateText(status.current, text);
+    const visible = !!(text || readout.current?.textContent);
     const display = visible ? "block" : "none";
     if (hud.current.style.display !== display)
       hud.current.style.display = display;
     if (!visible) return;
-    const now = range.now();
     const hit = document.getElementById("range-hit");
     if (hit) {
       const opacity = now < range.lastHitUntil ? "1" : "0";
@@ -167,77 +202,6 @@ export function FiringRange({ active }: { active: boolean }) {
           (range.lastHitPoints ? " +" + range.lastHitPoints : ""),
       );
     }
-    const device = inputManager.getActiveDevice();
-    const use = hint("interact", device);
-    if (!weapon && (heldPropRef.current || heldEntityRef.current >= 0)) {
-      const toss =
-        device === "keyboard" ? `${hint("fire", device)} toss · ` : "";
-      updateText(
-        document.getElementById("weapon-readout"),
-        lab ? "03   /   PHYSICS LAB" : "02   /   FIRING RANGE",
-      );
-      updateText(
-        hints.current,
-        device === "touch"
-          ? "Tap Use to drop · Hold Throw and release to lob"
-          : `${use} drop · ${toss}Hold ${hint("chargeThrow", device)} and release to lob`,
-      );
-      updateText(
-        status.current,
-        lab ? "" : "Hit the white practice plates with a hard throw",
-      );
-      return;
-    }
-    if (lab) {
-      if (!weapon)
-        updateText(
-          document.getElementById("weapon-readout"),
-          "03   /   PHYSICS LAB",
-        );
-      let guide = `${use} pick up a gun or pull a prop`;
-      if (weapon)
-        guide = `${hint("fire", device)} fire · ${hint("reload", device)} reload · ${use} drop / reset`;
-      updateText(hints.current, guide);
-      updateText(
-        status.current,
-        "Shoot the timber supports or the brass pendulum",
-      );
-      return;
-    }
-    if (!weapon)
-      updateText(
-        document.getElementById("weapon-readout"),
-        range.recoverUntil > now
-          ? `RECOVER DRAGON FROM RACK · ${Math.ceil(range.recoverUntil - now)}s · ${use}`
-          : `NO WEAPON · ${use} TO PICK UP`,
-      );
-    updateText(
-      hints.current,
-      weapon
-        ? device === "touch"
-          ? "Drag Fire to aim · Use for terminal"
-          : `${hint("fire", device)} fire · ${hint("aim", device)} aim · ${hint("reload", device)} reload · ${hint("secondary", device)} function · ${use} terminal`
-        : `${use} · Pick up a weapon or crate · Trial buttons are on the blue terminal`,
-    );
-    if (!status.current) return;
-    const trial = range.winner;
-    const mine = range.mine;
-    if (trial) {
-      const goal = TIERS[trial.tier];
-      updateText(
-        status.current,
-        now < trial.start
-          ? `${trial.name} · ${trial.tier.toUpperCase()} · START IN ${Math.ceil(trial.start - now)}`
-          : trial.destroyed === TARGETS.length
-            ? `RANGE CLEAR · ${trial.score} PTS · ${Math.round(accuracy(trial))}%`
-            : `${trial.name} · ${Math.ceil(trial.end - now)}s · SCORE ${trial.score}/${goal.score} · ACC ${Math.round(accuracy(trial))}/${goal.accuracy}% · TARGETS ${trial.destroyed}/${goal.destroyed}`,
-      );
-    } else if (mine && mine.status !== "active") {
-      updateText(
-        status.current,
-        `${mine.tier.toUpperCase()} ${mine.status.toUpperCase()} · ${mine.score} PTS · ${Math.round(accuracy(mine))}% · ${mine.destroyed} TARGETS${mine.reason ? ` · ${mine.reason}` : ""} · Select a trial to retry.`,
-      );
-    } else updateText(status.current, range.notice);
   });
   return (
     <group>

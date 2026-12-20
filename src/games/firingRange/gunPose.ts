@@ -77,6 +77,7 @@ export class GunPose {
     range: RangeSession,
     cast: Cast,
     secondsAhead = 0,
+    constrain?: (position: Vector3, rotation: Quaternion) => void,
   ) {
     const state = gun?.state;
     const now = (gun?.time ?? 0) + secondsAhead;
@@ -159,6 +160,7 @@ export class GunPose {
     this.position
       .addScaledVector(this.forward, -setback)
       .sub(this.aim.set(0, boreY, 0).applyQuaternion(this.rotation));
+    constrain?.(this.position, this.rotation);
     this.muzzle
       .set(0, boreY, def.muzzleZ)
       .applyQuaternion(this.rotation)

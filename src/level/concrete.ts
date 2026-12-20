@@ -6,7 +6,6 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   Vector2,
-  Vector4,
 } from "three";
 import { randomStream } from "./geometry";
 
@@ -46,15 +45,32 @@ function layer(
   }
 }
 
-function texture(data: Uint8Array) {
-  const map = new DataTexture(data, size, size);
+function texture(data: Uint8Array, width = size, height = size) {
+  const map = new DataTexture(data, width, height);
   map.wrapS = map.wrapT = RepeatWrapping;
   map.generateMipmaps = true;
   map.minFilter = LinearMipmapLinearFilter;
   map.magFilter = LinearFilter;
-  map.anisotropy = 4;
+  map.anisotropy = height === 1 ? 1 : 4;
   map.needsUpdate = true;
   return map;
+}
+
+// One vertical rib. Its tangent-space normal and cavity shading share the
+// same mip levels, fading together to a flat surface at a distance.
+function fluteMap() {
+  const width = 64;
+  const data = new Uint8Array(width * 4);
+  for (let x = 0; x < width; x++) {
+    const phase = ((x + 0.5) * 2 * Math.PI) / width;
+    const slope = 0.75 * Math.sin(phase);
+    const scale = 127.5 / Math.hypot(1, slope);
+    data[4 * x] = Math.round(127.5 + slope * scale);
+    data[4 * x + 1] = 128;
+    data[4 * x + 2] = Math.round(127.5 + scale);
+    data[4 * x + 3] = Math.round(195 + 60 * Math.cos(phase));
+  }
+  return texture(data, width, 1);
 }
 
 // Generate once per palette. All rooms use the same metre scale, with a
@@ -117,7 +133,7 @@ export function concreteMaps() {
   }
   const map = texture(albedo);
   map.colorSpace = SRGBColorSpace;
-  return { map, normalMap: texture(normals) };
+  return { map, normalMap: texture(normals), fluteMap: fluteMap() };
 }
 
 // Use a second, rotated footprint for the slow change of colour over a pour.
@@ -130,18 +146,13 @@ export const cementVariation = /* glsl */ `
 
 const formwork = /* glsl */ `
   varying vec4 vForm;
+  uniform sampler2D fluteMap;
 
   // Coordinates and sheet dimensions in metres. Filter before wrapping to
   // preserve the width of a hairline in the distance and at grazing angles.
   float shutterFinish(vec4 form){
     vec2 footprint=max(fwidth(form.xy),vec2(.0001));
-    if(form.z<=0.) {
-      if(form.w<=0.)return 1.;
-      // Only the fundamental survives at a distance. Fade to the mean
-      // before one period shrinks below two pixels.
-      float contrast = 1. - smoothstep(.17, .5, footprint.x);
-      return 1. + .31 * form.w * contrast * cos(PI2 * form.x);
-    }
+    if(form.z<=0.)return 1.;
     vec2 panel=form.xy/form.zw;
     vec2 folded=(fract(panel+.5)-.5)*form.zw;
     vec2 edge=abs(folded);
@@ -165,6 +176,7 @@ const formwork = /* glsl */ `
 export function castConcrete({
   map,
   normalMap,
+  fluteMap,
 }: ReturnType<typeof concreteMaps>) {
   const material = new MeshStandardMaterial({
     vertexColors: true,
@@ -173,36 +185,17 @@ export function castConcrete({
     normalScale: new Vector2(0.78, 0.78),
     roughness: 0.78,
   });
-  const viewport = new Vector4();
-  material.onBeforeRender = (renderer) => renderer.getCurrentViewport(viewport);
   material.customProgramCacheKey = () => "cast-concrete";
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.sceneViewport = { value: viewport };
+    shader.uniforms.fluteMap = { value: fluteMap };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 form;\nvarying vec4 vForm;\nuniform vec4 sceneViewport;",
-      )
-      .replace(
-        "#include <beginnormal_vertex>",
-        /* glsl */ `#include <beginnormal_vertex>
-        vForm = form;
-        float flatten = 0.;
-        if (form.z == 0. && form.w > 0.) {
-          // Six facets per rib. Blend out the actual relief as each facet
-          // approaches a pixel, accounting for zoom and the viewing angle.
-          vec3 eye = cameraPosition - vec3(form.y, position.yz);
-          float focal = .5 * sceneViewport.w * projectionMatrix[1][1];
-          float pixels = focal * form.w * abs(eye.x) / max(dot(eye, eye), .001);
-          flatten = 1. - smoothstep(7., 15., pixels);
-          objectNormal = normalize(mix(normal, vec3(sign(normal.x), 0., 0.), flatten));
-          vColor.rgb = mix(vColor.rgb, vec3(.73), flatten);
-          vForm.w = flatten;
-        }`,
+        "#include <common>\nattribute vec4 form;\nvarying vec4 vForm;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\ntransformed.x = mix(position.x, form.y, flatten);",
+        "#include <begin_vertex>\nvForm = form;",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\n" + formwork)
@@ -211,6 +204,17 @@ export function castConcrete({
         `#include <map_fragment>
         ${cementVariation}
         diffuseColor.rgb*=shutterFinish(vForm);`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        /* glsl */ `#include <normal_fragment_maps>
+        if (vForm.z == 0. && vForm.w > 0.) {
+          vec4 rib = texture2D(fluteMap, vec2(vForm.x, .5));
+          // Tilt the grain normal along the horizontal texture tangent.
+          vec2 tilt = rib.rb * 2. - 1.;
+          normal = normalize(normal * tilt.y + tbn[0] * tilt.x);
+          diffuseColor.rgb *= rib.a;
+        }`,
       )
       .replace(
         "#include <roughnessmap_fragment>",

@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import path from "path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -10,10 +11,15 @@ export default defineConfig({
   // unauthenticated GitHub API and hit rate limits on shared CI runners.
   plugins: [react(), tailwindcss(), ...(process.env.VITEST ? [] : [mkcert()])],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
+  test: {
+    // Node 25+ defines a global localStorage that is undefined without
+    // --localstorage-file and shadows happy-dom's storage.
+    execArgv: ["--no-experimental-webstorage"],
+  },
   server: {
     proxy: {
-      "/party": {
-        target: "http://127.0.0.1:1999",
+      "/signaling": {
+        target: "http://127.0.0.1:8787",
         ws: true,
       },
     },
@@ -30,7 +36,7 @@ export default defineConfig({
               entriesAware: true,
               test: /\/(?:@react-three|postprocessing)\//,
             },
-            { name: "vendor-sync", test: /\/(?:yjs|y-webrtc|partykit)\// },
+            { name: "vendor-sync", test: /\/(?:yjs|y-webrtc)\// },
           ],
         },
       },

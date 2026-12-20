@@ -1,4 +1,5 @@
 import { BoxGeometry } from "three";
+import { COURT } from "@/constants/basketball";
 import {
   BARREL_RAMP,
   DROP_SLOTS,
@@ -9,6 +10,7 @@ import {
   POOL,
 } from "@/constants/lab";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { flutedBand } from "./fluting";
 import type { Room } from "./layout";
 
 function tank(room: Room) {
@@ -89,7 +91,18 @@ function sides(room: Room, back: number, entrance: number, halfWidth: number) {
   const span = entrance - back;
   for (const s of [-1, 1]) {
     const edge = z + s * halfWidth;
-    room.solid("concrete", [back + span / 2, h / 2, edge], [span, h, 0.4]);
+    // The lab entrance shares a partition with the west ball alcove.
+    // Keep the lab face in place and stop at the court's concrete backing.
+    const inside = edge - s * 0.2;
+    const outside =
+      s === 1 && entrance === LAB.entrance
+        ? COURT.entryZ - COURT.entryWallDepth
+        : edge + s * 0.2;
+    room.solid(
+      "concrete",
+      [back + span / 2, h / 2, (inside + outside) / 2],
+      [span, h, Math.abs(outside - inside)],
+    );
     room.trim(
       "steel",
       [back + span / 2, 0.055, edge - s * 0.217],
@@ -195,16 +208,35 @@ export function fitLab(room: Room) {
   sides(room, hall, entrance, entryHalfWidth);
   room.solid("concrete", [back, h / 2, z], [0.48, h, 2 * halfWidth]);
   const wing = halfWidth - entryHalfWidth;
+  const panelHeight = 5.4;
+  const panelY = h - 4;
+  const sill = panelY - panelHeight / 2;
+  const head = panelY + panelHeight / 2;
   for (const s of [-1, 1]) {
     const center = z + s * (halfWidth - wing / 2);
-    room.solid("concrete", [hall, h / 2, center], [0.4, h, wing + 0.2]);
-    room.pieces.push({
-      finish: "concrete",
-      center: [hall - 0.25, h - 4, center],
-      size: [0.09, 5.4, wing - 1],
-      flutes: 48,
-      end: 1,
-    });
+    const width = wing + 0.2;
+    const panelWidth = wing - 1;
+    const jamb = (width - panelWidth) / 2;
+    room.solid("concrete", [hall, sill / 2, center], [0.4, sill, width]);
+    room.solid(
+      "concrete",
+      [hall, (head + h) / 2, center],
+      [0.4, h - head, width],
+    );
+    for (const side of [-1, 1])
+      room.solid(
+        "concrete",
+        [hall, panelY, center + (side * (width - jamb)) / 2],
+        [0.4, panelHeight, jamb],
+      );
+    const panel = flutedBand(
+      room,
+      [hall - 0.2, panelY, center],
+      1,
+      width,
+      panelHeight,
+    );
+    panel(center, panelWidth, 48);
   }
   pegWall(room);
 

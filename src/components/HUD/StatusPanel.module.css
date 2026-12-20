@@ -43,12 +43,6 @@
   background: #c4504e;
   transform-origin: left;
 }
-.hint {
-  margin-top: var(--tk-space-1);
-  color: var(--tk-fg-muted);
-  font-family: var(--tk-font-sans);
-  font-size: var(--tk-text-xs);
-}
 .hit {
   position: absolute;
   left: 50%;
@@ -73,9 +67,6 @@
   top: max(env(safe-area-inset-top), 0.5rem);
   max-width: calc(100% - 21rem);
   font-size: var(--tk-text-xs);
-}
-[data-input="touch"] .hint {
-  display: none;
 }
 [data-input="touch"] .hit {
   bottom: auto;

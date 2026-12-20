@@ -3,7 +3,8 @@
 ../friendslop-audio/.venv/bin/python scripts/generate-impact-sounds.py
 ../friendslop-audio/.venv/bin/python scripts/pack-range-sounds.py ../friendslop-audio/v2/sounds
 
-Only needed when updating the audio. The game build uses the packed files.
+For court sounds, extract the approved Basketball-SFX pack into
+bench/results/basketball-audio. The game build uses the packed files.
 """
 
 import argparse
@@ -26,14 +27,46 @@ chunks = [gap]
 cursor = len(gap)
 cues = {}
 
+
+def attack_db(mono):
+    """Loudest 80 ms of K-weighted audio, in dBFS, before spatialization."""
+    # BS.1770 shelf and high-pass at the bank's fixed 44.1 kHz. Measure a
+    # short window so a long, quiet ring doesn't boost the initial strike.
+    def biquad(samples, b0, b1, b2, a1, a2):
+        out = np.empty_like(samples)
+        x1 = x2 = y1 = y2 = 0.0
+        for i, x in enumerate(samples):
+            y = b0*x + b1*x1 + b2*x2 - a1*y1 - a2*y2
+            out[i] = y
+            x2, x1, y2, y1 = x1, x, y1, y
+        return out
+
+    shelf = biquad(mono, 1.53084123, -2.650979995, 1.16907908, -1.663655113, 0.712595428)
+    weighted = biquad(shelf, 1, -2, 1, -1.989169674, 0.989199036)
+    energy = np.r_[0.0, np.cumsum(weighted ** 2)]
+    window = min(len(mono), round(rate * 0.08))
+    return 10 * np.log10(np.max(energy[window:] - energy[:-window]) / window)
+
+
 impacts = root / "bench/results/impact-audio/sounds"
+court = root / "bench/results/basketball-audio/sounds"
+basketball = {
+    "floor": "bounce-A-maple.wav",
+    "rim": "rim-A-clean-iron.wav",
+    "backboard": "backboard-B-heavy-frame.wav",
+}
 # Append new categories so a rebuild preserves all existing weapon offsets.
 original = "bolt brass ceramic concrete pistol plywood rifle shatter slide smg steel".split()
 extra = "clatter drum glass metal padded soft splash splinter stone timber tink".split()
-for name in original + extra:
+for name in original + extra + list(basketball):
     folder = source if name in original else impacts
-    takes = sorted(folder.glob(f"{name}-*.wav"))
-    expected = 8 if name in ("pistol", "smg", "rifle") else 3
+    if name in basketball:
+        folder = court
+        takes = list(folder.glob(basketball[name]))
+        expected = 1
+    else:
+        takes = sorted(folder.glob(f"{name}-*.wav"))
+        expected = 8 if name in ("pistol", "smg", "rifle") else 3
     if len(takes) != expected:
         parser.error(f"Expected {expected} takes for {name} in {folder}")
     cues[name] = []
@@ -59,7 +92,9 @@ for name in original + extra:
         if peak >= 1 or not mono_peak:
             parser.error(f"Clipped or silent take in {path}")
         mono *= peak / mono_peak
-        cues[name].append([round(cursor / rate, 7), round(len(mono) / rate, 7)])
+        cues[name].append([
+            round(cursor / rate, 7), round(len(mono) / rate, 7), round(attack_db(mono), 2)
+        ])
         chunks.extend([mono, gap])
         cursor += len(mono) + len(gap)
 

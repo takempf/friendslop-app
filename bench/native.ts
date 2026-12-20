@@ -28,7 +28,10 @@ export async function offscreen(width: number, height: number) {
         bind(target, fb?.handle ?? null),
     },
     deleteFramebuffer: {
-      value: (fb: { handle: WebGLFramebuffer }) => release(fb.handle),
+      // Three can dispose an unused reflection target before it has a framebuffer.
+      value: (fb?: { handle: WebGLFramebuffer } | null) => {
+        if (fb) release(fb.handle);
+      },
     },
   });
   const upload = gl.texSubImage2D.bind(gl);

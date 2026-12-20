@@ -7,6 +7,7 @@ import {
 } from "@/constants/range";
 import type { Room } from "./layout";
 import { lightTray } from "./fixtures";
+import { flutedBand, fluteInset } from "./fluting";
 import { mountPlates } from "./plates";
 
 const {
@@ -31,25 +32,49 @@ function shell(room: Room) {
   );
   for (const s of [-1, 1] as const) {
     const at = (d: number) => center + s * (halfWidth - d);
-    room.solid("concrete", [at(0), ceiling / 2, mid], [0.4, ceiling, length]);
+    const sill = 5.51;
+    const head = 9.84;
+    const panelY = (sill + head) / 2;
+    const panelHeight = head - sill;
+    const panel = flutedBand(
+      room,
+      [at(0.2), panelY, mid],
+      s,
+      length,
+      panelHeight,
+    );
+    const railBottom = sill - 0.42;
+    room.solid(
+      "concrete",
+      [at(0), railBottom / 2, mid],
+      [0.4, railBottom, length],
+    );
     room.trim("steel", [at(0.217), 0.055, mid], [0.045, 0.11, length]);
-    room.trim("concrete", [at(0.42), 10.92, mid], [0.56, 2.16, length]);
-    room.trim("concrete", [at(0.34), 5.3, mid], [0.46, 0.42, length]);
+    // Carry the projecting rails and piers back past the inset panel.
+    const rear = 0.2 - fluteInset - 0.05;
+    room.solid(
+      "concrete",
+      [at(0.25), (head + ceiling) / 2, mid],
+      [0.9, ceiling - head, length],
+    );
+    room.solid(
+      "concrete",
+      [at(0.185), (sill + railBottom) / 2, mid],
+      [0.77, 0.42, length],
+    );
     room.trim("steel", [at(0.37), 5.055, mid], [0.32, 0.078, length]);
     room.trim("warm", [at(0.47), 5.01, mid], [0.1, 0.02, length]);
     for (let z = back + 12; z < entrance; z += 12) {
-      room.solid("concrete", [at(0.57), ceiling / 2, z], [0.86, ceiling, 0.95]);
+      room.solid(
+        "concrete",
+        [at((1 + rear) / 2), ceiling / 2, z],
+        [1 - rear, ceiling, 0.95],
+      );
       room.trim("steel", [at(1), 0.055, z], [0.04, 0.11, 0.95]);
     }
-    for (let z = back + 6; z < entrance; z += 12) {
-      room.pieces.push({
-        finish: "concrete",
-        center: [at(0.26), 7.67, z],
-        size: [0.09, 4.38, 11.3],
-        flutes: 72,
-        end: s,
-      });
-    }
+    for (const z of [back + 0.175, entrance - 0.175])
+      room.solid("concrete", [at(0), panelY, z], [0.4, panelHeight, 0.35]);
+    for (let z = back + 6; z < entrance; z += 12) panel(z, 11.3, 72);
   }
   for (let z = back + 6; z < entrance; z += 12) {
     // Broad, flush fields of light leave strips of uninterrupted soffit.

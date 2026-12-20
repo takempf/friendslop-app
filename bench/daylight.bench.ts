@@ -10,7 +10,12 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import { COURT, GOAL_BAY_PITCH } from "@/constants/basketball";
+import {
+  COURT,
+  GOAL_BAY_PITCH,
+  RACK_CENTERS,
+  RACK_DEPTH,
+} from "@/constants/basketball";
 import { batchRoom } from "@/level/geometry";
 import { cacheDaylightShadows } from "@/level/shadowCache";
 import {
@@ -115,9 +120,17 @@ test("only unobstructed windows admit direct light, even without a shadow map", 
       expect(sample([6, 2, -20], [0.01, 1, 0])).toBe(0);
       expect(sample([6, 2, 0], [0, 0.3, 1])).toBeGreaterThan(100);
       expect(sample([6, 2, 0], [1, 0.05, 0])).toBe(0);
-      // The entrance wall is solid beside the lab and glazed at the east end.
-      expect(sample([-7, 2, 0], [0, 0.1, -1])).toBe(0);
-      expect(sample([22, 2, 0], [0, 0.1, -1])).toBeGreaterThan(100);
+      // Both ends and the backs of the ball alcoves are solid. The opposite
+      // sideline still admits sunlight across the full width of the court.
+      for (const x of [-7, ...RACK_CENTERS, 22]) {
+        expect(sample([x, 1.4, 0], [0, 0.02, -1])).toBe(0);
+        expect(sample([x, 1.4, 0], [0, 0.02, 1])).toBeGreaterThan(100);
+      }
+      // A probe at the rear of either recess still faces the court windows.
+      for (const x of RACK_CENTERS) {
+        const back: Point = [x, 1.5, COURT.entryZ - RACK_DEPTH];
+        expect(sample(back, [0, 0.02, 1])).toBeGreaterThan(100);
+      }
       expect(gl.getError()).toBe(gl.NO_ERROR);
     }
     // A moving obstruction in a valid beam still casts an ordinary shadow,

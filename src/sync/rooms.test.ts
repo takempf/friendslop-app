@@ -73,7 +73,7 @@ function run(count: number, adverse: boolean) {
         {
           ...base,
           ownerId: 2,
-          gameData: shotCredit(0, 2, 1, first.room.epoch("scores"), [0, 0]),
+          gameData: shotCredit(0, 2, 1, first.room.epoch("scores"), [0, 0], 10),
         },
         1,
       );

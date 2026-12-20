@@ -2,33 +2,37 @@
 
 This application consists of two main parts that need to be deployed:
 
-1. **PartyKit** handles WebRTC signaling. Peers exchange game state, chat and voice directly.
+1. **A Cloudflare Worker** handles WebRTC signaling. Peers exchange game state, chat and voice directly.
 2. **Vite and React** build the static 3D game client.
 
-## Step 1: Deploy the PartyKit Backend
+## Step 1: Deploy the Signaling Worker
 
-The backend is powered by [PartyKit](https://docs.partykit.io/), which runs on Cloudflare Workers.
+The [signaling service](signaling/index.ts) is a Cloudflare Worker. Each game room gets its own Durable Object, which relays y-webrtc signaling messages between the players in that room. It uses WebSocket hibernation, so idle rooms are not billed for duration. You need a Cloudflare account; the free Workers plan covers this.
 
-1. Open a terminal at the project root and run `npm ci` with Node 24.
-2. Run the deployment command:
+1. Open a terminal at the project root, run `nvm use` to switch to Node 26, then run `npm ci`.
+2. Log in to Cloudflare:
    ```bash
-   npx partykit deploy
+   npx wrangler login
    ```
-3. The CLI will prompt you to log in via GitHub and create a free PartyKit account.
-4. Once deployed, PartyKit will output your production URL.
-   It usually looks like: `friendslop-app.<your-github-username>.partykit.dev`
-5. Save this URL, as you will need it for the frontend configuration.
+3. Deploy the Worker:
+   ```bash
+   npm run deploy:signaling
+   ```
+   The first deploy also creates the `SignalingRoom` Durable Object class from the migration in [wrangler.jsonc](wrangler.jsonc).
+4. Wrangler prints the production URL, for example `https://friendslop-signaling.<your-subdomain>.workers.dev`. Save the hostname for the next step.
+
+Redeploy with `npm run deploy:signaling` whenever [signaling/index.ts](signaling/index.ts) changes. Never edit or remove an existing entry in `migrations`; add a new tagged entry instead.
 
 ## Step 2: Update the Frontend Configuration
 
 Now that your backend is live, you need to tell the frontend where to connect when running in production.
 
 1. Create a `.env` file in the root of your project.
-2. Add your PartyKit hostname to the `.env` file based on the URL from Step 1:
+2. Add the Worker hostname from Step 1 to the `.env` file, without a scheme:
    ```env
-   VITE_PARTYKIT_HOST=friendslop-app.<your-github-username>.partykit.dev
+   VITE_SIGNALING_HOST=friendslop-signaling.<your-subdomain>.workers.dev
    ```
-3. When deploying the frontend to a hosting provider in the next step, ensure you add `VITE_PARTYKIT_HOST` to their Environment Variables section (e.g. in Vercel or Netlify site settings).
+3. When deploying the frontend to a hosting provider in the next step, ensure you add `VITE_SIGNALING_HOST` to their Environment Variables section (e.g. in Vercel or Netlify site settings).
 
 ## Step 3: Deploy the Frontend
 
@@ -36,9 +40,9 @@ Because the frontend is a static Vite application, you can deploy it to any stat
 
 ### General Settings for Any Host
 
-- Run `npm run validate` and `npm run build` with Node 24.
+- Run `npm run validate` and `npm run build` with Node 26.
 - Publish the contents of `dist/`.
-- For GitHub Pages, set the repository variable `VITE_PARTYKIT_HOST` to the hostname without a scheme. The [deployment workflow](.github/workflows/deploy.yml) builds with `--base=/friendslop-app/` on pushes to main.
+- For GitHub Pages, set the repository variable `VITE_SIGNALING_HOST` to the hostname without a scheme. The [deployment workflow](.github/workflows/deploy.yml) builds with `--base=/friendslop-app/` on pushes to main.
 
 ### Option A: Deploying to Vercel (Recommended)
 

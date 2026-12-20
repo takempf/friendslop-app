@@ -14,6 +14,7 @@ import { GRAVITY } from "@/constants/physics";
 import { type ReactNode, type RefObject, useState, useEffect } from "react";
 import type { SummitProps } from "@/level/props";
 import { makePalette } from "@/level/materials";
+import { Daylight } from "@/level/Daylight";
 import { PHYSICS_PRIORITY, PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { EquipmentProvider } from "@/gameplay/EquipmentContext";
 import { gameConfig } from "@/config";
@@ -40,10 +41,15 @@ export function GameScene({
   };
 }) {
   const [palette] = useState(makePalette);
+  const [sky] = useState(() => new Daylight());
   useEffect(() => () => palette.dispose(), [palette]);
   return (
     <>
-      <PartlyCloudySky time={benchmark?.skyTime} key={`sky-${generation}`} />
+      <PartlyCloudySky
+        sky={sky}
+        time={benchmark?.skyTime}
+        key={`sky-${generation}`}
+      />
       <EquipmentProvider>
         {children}
 
@@ -55,14 +61,18 @@ export function GameScene({
           >
             {!benchmark && <WorldAudio />}
             <TargetingManager />
-            <HilltopFacility liveScores={!benchmark} palette={palette} />
+            <HilltopFacility
+              liveScores={!benchmark}
+              palette={palette}
+              sky={sky}
+            />
             <WorldProps
               active={active}
               probe={palette.probes.lab}
               propsRef={benchmark?.props}
             />
             {benchmark?.player ?? <FirstPersonPlayer active={active} />}
-            <FiringRange active={active} />
+            <FiringRange active={active} environment={palette.environment} />
             <RemotePlayers probes={palette.probes} />
             <EquipmentSync />
           </Physics>

@@ -11,29 +11,29 @@ import { rooms } from "./layout";
 import { makePalette } from "./materials";
 import { applyPanelLighting } from "./lighting";
 
-it("updates the packed panel data when a score strip turns on and off", () => {
+it("updates the packed panel data when a backboard lights up and fades", () => {
   const panel = {
     color: new Color(1, 1, 1),
     position: new Vector3(2, 3, 4),
     halfWidth: new Vector3(5, 0, 0),
     halfHeight: new Vector3(0, 0, 6),
   };
-  const strip = { ...panel, color: new Color(0) };
+  const board = { ...panel, color: new Color(0) };
   const shader = { ...ShaderLib.standard, uniforms: {} } as Parameters<
     MeshStandardMaterial["onBeforeCompile"]
   >[0];
-  shader.uniforms.rectAreaLights = { value: [strip, panel] };
+  shader.uniforms.rectAreaLights = { value: [board, panel] };
   applyPanelLighting(shader);
   const data = shader.uniforms.panelData;
   const buffer = data.value;
   expect(Array.from(buffer.slice(0, 15))).toEqual([
     1, 1, 1, 2, 3, 4, 5, 0, 0, 0, 0, 6, 0, 0, 0,
   ]);
-  strip.color.setRGB(22, 0, 0);
+  board.color.setRGB(1.5, 0, 0);
   expect(data.value).toBe(buffer);
-  expect(buffer[0]).toBe(22);
+  expect(buffer[0]).toBe(1.5);
   expect(buffer[12]).toBe(1);
-  strip.color.set(0);
+  board.color.set(0);
   expect(data.value[12]).toBe(0);
 });
 
@@ -94,6 +94,13 @@ it("shares one correctly sized reflection map per room between the floor and gla
   const cleanup = vi.fn();
   wall.map!.addEventListener("dispose", cleanup);
   wall.normalMap!.addEventListener("dispose", cleanup);
+  const concrete = { ...ShaderLib.standard, uniforms: {} } as Parameters<
+    typeof wall.onBeforeCompile
+  >[0];
+  wall.onBeforeCompile(concrete, {} as WebGLRenderer);
+  const ribs = concrete.uniforms.fluteMap.value as Texture;
+  expect(ribs.generateMipmaps).toBe(true);
+  ribs.addEventListener("dispose", cleanup);
   const metal = palette.materials.aluminum;
   const shader = { ...ShaderLib.standard, uniforms: {} } as Parameters<
     typeof metal.onBeforeCompile
@@ -104,6 +111,6 @@ it("shares one correctly sized reflection map per room between the floor and gla
   expect(shader.fragmentShader).toContain("#undef RE_Direct_RectArea");
   expect(maps.size).toBe(rooms.length);
   palette.dispose();
-  expect(cleanup).toHaveBeenCalledTimes(2);
+  expect(cleanup).toHaveBeenCalledTimes(3);
   expect(disposed).toHaveBeenCalledTimes(2 * rooms.length);
 });
