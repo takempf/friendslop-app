@@ -21,6 +21,7 @@ import type { InputCommand, InputTimeline } from "./InputTimeline";
 import type { ButtonTransition, InputFrame } from "@/input/actions";
 import { useInput } from "@/input/useInput";
 import { useGameSync } from "@/sync/GameSyncProvider";
+import { useClaimEquipment } from "./useClaimEquipment";
 import { useEquipment } from "./EquipmentContext";
 import { EQUIPMENT } from "./equipment";
 import { fitsRack, placeOnRack, rackClear } from "./racks";
@@ -36,6 +37,7 @@ import {
 import { gameConfig } from "@/config";
 import { resolveEquipmentAim } from "./equipmentAim";
 import { aimState } from "@/targeting/aimState";
+import { TARGET_KINDS } from "@/targeting/types";
 import { autoAimEnabled } from "@/targeting/assistPolicy";
 
 const launchVelocity = new Vector3(),
@@ -67,6 +69,7 @@ interface ToolAim {
 
 export type EquipmentIntent =
   | ToolAim
+  | { kind: "screen"; activate?: () => void }
   | {
       kind: "interact";
       target: string | null;
@@ -124,7 +127,9 @@ export function useEquipmentController({
   const { camera, size } = useThree();
   const input = useInput();
   const { rapier, world } = useRapier();
-  const { myId, remoteEntityStates, broadcastReset } = useGameSync();
+  const { broadcastReset } = useGameSync();
+  const claim = useClaimEquipment();
+  const screenTrigger = useRef(false);
   const {
     bodyRefs,
     visualRefs,
@@ -133,8 +138,7 @@ export function useEquipmentController({
     heldPose,
     worldActions,
     ownedEntityIds,
-    ownerVersions,
-    ownerIds,
+    screens,
     grabCandidateRef,
     buttonCandidateRef,
     lastThrowRef,
@@ -187,6 +191,14 @@ export function useEquipmentController({
       return;
     }
     if (!timeline) return;
+    if (screens.hovered) {
+      timeline.setViewContext(undefined);
+      timeline.captureActions((edge) => ({
+        kind: "screen",
+        activate: screens.capture(edge, input.getActiveDevice()),
+      }));
+      return;
+    }
     const holding = heldEntityRef.current;
     const grab = grabCandidateRef.current;
     const item = heldPropRef.current
@@ -223,9 +235,15 @@ export function useEquipmentController({
         return {
           kind: "interact",
           target:
-            aimState.targetKind === "world-action" ? aimState.targetId : null,
+            aimState.targetKind === TARGET_KINDS.worldAction ||
+            aimState.targetKind === TARGET_KINDS.prop
+              ? aimState.targetId
+              : null,
           grab,
-          slot: aimState.targetKind === "rack" ? aimState.targetIndex : -1,
+          slot:
+            aimState.targetKind === TARGET_KINDS.rack
+              ? aimState.targetIndex
+              : -1,
           reset: buttonCandidateRef.current,
           holding: heldItem(),
           orientation: camera.quaternion.clone(),
@@ -353,15 +371,7 @@ export function useEquipmentController({
       heldEntityRef.current = id;
       clearance.reset();
       handling.reset(EQUIPMENT[id].handling, intent.orientation);
-      ownerIds.current.set(id, myId);
-      ownedEntityIds.current.add(id);
-      ownerVersions.current.set(
-        id,
-        Math.max(
-          remoteEntityStates.current.get(id)?.ownerVersion ?? 0,
-          ownerVersions.current.get(id) ?? 0,
-        ) + 1,
-      );
+      claim(id);
       body.setBodyType(rapier.RigidBodyType.KinematicPositionBased, true);
       body.collider(0)?.setCollisionGroups(HELD_BALL_COLLISION_GROUPS);
       const q = body.rotation();
@@ -405,7 +415,10 @@ export function useEquipmentController({
       sprinting,
       delta,
       firing:
-        action === "fire" || (!action && (buttons.fire || buttons.chargeThrow)),
+        action === "fire" ||
+        (!action &&
+          !screenTrigger.current &&
+          (buttons.fire || buttons.chargeThrow)),
       firePressed: action === "fire",
       reloadPressed: action === "reload",
       secondaryPressed: action === "secondary",
@@ -472,6 +485,7 @@ export function useEquipmentController({
     releasedVisual.current = -1;
     if (command.cancelled || heldItem() !== chargingId.current) cancelCharge();
     const { frame, transitions } = command;
+    if (command.cancelled) screenTrigger.current = false;
     stepView.position.set(origin.x, origin.y + eyeHeight, origin.z);
     stepView.projectionMatrix.copy(camera.projectionMatrix);
     // Keep discrete actions ordered relative to pickup, drop and terminals.
@@ -479,6 +493,18 @@ export function useEquipmentController({
     let advancedTool = -1;
     for (const edge of transitions) {
       const { action, down, context } = edge;
+      if (down && (action === "fire" || action === "chargeThrow"))
+        screenTrigger.current = context?.kind === "screen";
+      if (context?.kind === "screen") {
+        if (
+          action === "interact" ||
+          action === "fire" ||
+          action === "chargeThrow"
+        )
+          cancelCharge();
+        context.activate?.();
+        continue;
+      }
       if (action === "interact" && down && context?.kind === "interact") {
         interact(context, frame);
         continue;

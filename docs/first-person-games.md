@@ -18,6 +18,8 @@ Losing focus, rotating the screen, losing a pointer or disconnecting a controlle
 
 Everyone arrives in the atrium gallery. Follow the orange stripe left to **01 Court**, the blue stripe right to **02 Range** or the green stripe straight ahead to **03 Physics**. The signs above the exits point back to the atrium. If you fall out of the level, you return to your starting position.
 
+Look at a ball, weapon or loose prop within reach to see **Pick up** at the bottom of the screen. The prompt shows your current binding. Aim at an empty rack slot while holding matching equipment to see **Return**.
+
 With empty hands, aim directly at a loose prop within eight metres. Press **Interact** (E / X) to pull it toward you. Press again to drop it, even during a charge. Left-click to toss it straight ahead. For a longer, arcing throw, hold Q or RT to build power and release to throw. On touch, hold and release Throw. You can carry props between rooms and pick them up again wherever they land. Two supply crates sit beside the right weapon rack in the range.
 
 Each plywood panel takes four pistol or SMG hits, two rifle hits, or a mix. Damage stays on the panel you hit. Once it breaks, you can shoot through the opening or carry the lighter shell. Fragments clear after five seconds.
@@ -32,9 +34,10 @@ A full day lasts 16 real minutes. The moon goes through its phases over 12 game 
 
 Enter at midcourt. The maple floor extends four metres past the sidelines and baselines. Both hoops count toward the same scoreboard. When your ball hits a backboard, the LEDs at the impact point glow in your color. Score a basket and your color spreads from the rim across that backboard, then fades.
 
-- Aim at a ball on either side of the entrance and press E or gamepad X to pick it up. Aim at an empty divot on either rack and press the same button when **Return** appears. Away from a slot, press it to drop the ball.
+- Aim at a ball on either side of the entrance and press E or gamepad X to pick it up. Aim at an empty divot on either rack and press the same button when **Return** appears. Aim away from the rack and controls to drop the ball with the same button.
+- Aim at the screen beside either rack to turn the reticle into a pointer. Click **Reset ball racks** or press RT to return every unheld ball to its original slot. Scores stay the same. Press E or X to focus on the screen, move the pointer with the mouse or right stick, and press E or X again to step back.
 - Move to dribble. Left-click for a quick forward pass. Hold Q or RT to gather and charge, aim and release to shoot. Full charge takes 2.5 seconds. Opening a menu or chat cancels the shot.
-- A basket is worth two or three points based on the last place the shooter stood on the floor. Aim at the reset button and press E or X to clear the scores.
+- A basket is worth two or three points based on the last place the shooter stood on the floor. Aim at the reset button below a scoreboard and press E or X to clear the scores.
 
 ## Firing range
 
@@ -63,7 +66,7 @@ The lab has its own rack of the three range weapons on the left as you enter.
 - Throw a crate, sealed drum or concrete block into the tank. The block sinks. The bridge crosses the tank and the ramps on either side lead back to the deck.
 - Shoot the brass pendulum to swing it through the block wall. Pull a limb or shoot the articulated test dummy to release it from its pose.
 - At the far end, shoot the suspended dummy to drop it through eight staggered rows of pegs. You can also throw loose props into the pegs.
-- Use **Reset Lab** beside the drop wall or on the right of the entrance to rebuild the experiments for everyone and return loose lab guns to the rack. This leaves court scores and range trials alone.
+- The control screens stand to the right of the entrance and beside the drop wall. Press E or X to focus and again to step back. Click **Reset lab** or press RT over the button to rebuild the experiments for everyone and return loose lab guns to the rack. Court scores and range trials stay intact.
 
 ## Composition and extension
 

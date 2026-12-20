@@ -8,6 +8,7 @@ import { useFrame } from "@react-three/fiber";
 import { createPanelLights } from "./panelLights";
 import { HOOPS } from "@/constants/basketball";
 import { BasketballHoop } from "@/components/3d/BasketballHoop/BasketballHoop";
+import { CourtScreens } from "@/components/3d/CourtScreens/CourtScreens";
 import { Basketballs } from "@/components/3d/Basketballs/Basketballs";
 import { Scoreboard } from "@/components/3d/Scoreboard/Scoreboard";
 import { ScoreTicker } from "@/components/3d/ScoreTicker/ScoreTicker";
@@ -108,6 +109,7 @@ export const HilltopFacility = memo(function HilltopFacility({
         <BasketballHoop key={hoop.end} hoop={hoop} sky={sky} />
       ))}
       <Scoreboard />
+      <CourtScreens />
       <Basketballs environment={palette.environment} />
     </group>
   );

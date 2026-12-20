@@ -1,0 +1,22 @@
+.slots {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.slots i {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  border: 4px solid #929495;
+  border-radius: 18px;
+}
+
+.slots i[data-filled] {
+  border-color: #f6f6f6;
+  background: #f6f6f6;
+}
+
+.slots i:nth-child(5) {
+  margin-left: 38px;
+}

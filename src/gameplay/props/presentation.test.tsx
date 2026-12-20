@@ -9,7 +9,8 @@ import {
   ShaderMaterial,
   Vector3,
 } from "three";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { interactionPromptElement } from "@/components/HUD/Reticle/reticleCircleElement";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { InputManager } from "@/input/InputManager";
@@ -24,6 +25,9 @@ extend({ Group, InstancedMesh, PlaneGeometry, ShaderMaterial });
 let input: InputManager;
 vi.mock("@/input/useInput", () => ({ useInput: () => input }));
 vi.mock("@/gameplay/WorldSign", () => ({ WorldSign: () => null }));
+vi.mock("@/components/3d/ControlScreen/ControlScreen", () => ({
+  ControlScreen: () => null,
+}));
 vi.mock("@/audio/AudioManager", () => ({
   audioManager: { updateListener: vi.fn(), setRoom: vi.fn() },
 }));
@@ -37,6 +41,11 @@ vi.mock("@/sync/GameSyncProvider", () => ({
 
 it("keeps a carried crate steady relative to a strafing camera across uneven frames", async () => {
   const mount = await createPhysicsScene();
+  const prompt = (interactionPromptElement.current =
+    document.createElement("span"));
+  onTestFinished(() => {
+    interactionPromptElement.current = null;
+  });
   let moving = false,
     grabbing = false;
   input = new InputManager([
@@ -82,11 +91,15 @@ it("keeps a carried crate steady relative to a strafing camera across uneven fra
   advance(0);
   camera.lookAt(14.1, 0.38, -35);
   advance(0.1);
+  // Targeting reads the broad phase from the previous physics step.
+  advance(0.11);
+  expect(prompt.textContent).toBe("Pick up");
   grabbing = true;
   advance(0.12);
   grabbing = false;
   advance(0.14);
   expect(held!.current?.id).toBe(0);
+  expect(prompt.textContent).toBe("");
   camera.rotation.set(0, 0, 0);
   moving = true;
   const crates = scene.getObjectByName("props:crate") as InstancedMesh;

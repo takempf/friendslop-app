@@ -9,6 +9,7 @@ import {
 } from "@react-three/rapier";
 import * as THREE from "three";
 import { rimEnamel, rimHardware, ringCollider } from "./rim";
+import { board, extrusion, roundedRect } from "../boardHousing";
 import { createBackboardDisplay } from "./backboard";
 import { BACKBOARD_CUE, BASKET_CUE } from "@/games/basketball/scoring";
 import { useGameSync } from "@/sync/GameSyncProvider";
@@ -37,37 +38,6 @@ import {
 
 const orange = "#ff560b";
 
-// One closed contour for the bevel and both edges of each painted strip.
-function roundedRect(w: number, h: number, radius: number, stroke = 0) {
-  const path = new THREE.Shape();
-  const x = w / 2 - radius,
-    y = h / 2 - radius;
-  const half = Math.PI / 2;
-  path.absarc(x, y, radius, 0, half, false);
-  path.absarc(-x, y, radius, half, 2 * half, false);
-  path.absarc(-x, -y, radius, 2 * half, 3 * half, false);
-  path.absarc(x, -y, radius, 3 * half, 4 * half, false);
-  path.closePath();
-  if (stroke) {
-    const inside = roundedRect(w - 2 * stroke, h - 2 * stroke, radius - stroke);
-    path.holes.push(new THREE.Path(inside.getPoints(6).reverse()));
-  }
-  return path;
-}
-
-const bevel = 0.009;
-const board = roundedRect(
-  BOARD_WIDTH - 2 * bevel,
-  BOARD_HEIGHT - 2 * bevel,
-  0.085 - bevel,
-);
-const extrusion = {
-  depth: BOARD_THICKNESS - 2 * bevel,
-  bevelSize: bevel,
-  bevelThickness: bevel,
-  bevelSegments: 4,
-  curveSegments: 6,
-};
 // Give the satin paint a small rolled edge that catches the overhead lights.
 const paintEdge = 0.002;
 const box = roundedRect(

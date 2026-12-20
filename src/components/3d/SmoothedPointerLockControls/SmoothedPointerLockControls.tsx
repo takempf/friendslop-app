@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useThree, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { gameConfig } from "@/config";
+import type { WorldScreens } from "@/gameplay/WorldScreens";
 import { LOOK_PRIORITY } from "@/gameplay/frameOrder";
 import { useInput } from "@/input/useInput";
 import {
@@ -12,11 +13,12 @@ import {
 
 interface Props {
   active: boolean;
+  screens: WorldScreens;
 }
 
 const PI_2 = Math.PI / 2;
 
-export function SmoothedPointerLockControls({ active }: Props): null {
+export function SmoothedPointerLockControls({ active, screens }: Props): null {
   const { camera } = useThree();
   const input = useInput();
 
@@ -29,6 +31,13 @@ export function SmoothedPointerLockControls({ active }: Props): null {
   useFrame((_, delta): void => {
     const frame = input.getFrame();
 
+    screens.restore(camera, active);
+    if (screens.focused) {
+      aimCursor.active = false;
+      aimCursor.x = aimCursor.y = 0;
+      screens.move(frame);
+      return;
+    }
     updateAimCursor(aimCursor, frame);
 
     if (!active) return;

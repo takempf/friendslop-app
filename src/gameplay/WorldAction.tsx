@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { Vector3 } from "three";
 import { targetingSystem } from "@/targeting/TargetingSystem";
-import type { TargetProvider } from "@/targeting/types";
+import { TARGET_KINDS, type TargetProvider } from "@/targeting/types";
 import { panelHitDistance } from "@/targeting/screenRay";
 import { useEquipment } from "./EquipmentContext";
 
@@ -28,13 +28,13 @@ export function WorldAction({
     const point = new Vector3(x, y, z);
     const face = width && height ? { width, height, x: faceX } : null;
     return {
-      kind: "world-action",
+      kind: TARGET_KINDS.worldAction,
       isActive: (ctx) => allowWhileHolding || !ctx.isHoldingEquipment,
       collect(ctx, out, ray) {
         if (ctx.cameraPosition.distanceTo(point) <= 2.5)
           out.push({
             id,
-            kind: "world-action",
+            kind: TARGET_KINDS.worldAction,
             point,
             centerHitDistance: face
               ? panelHitDistance(ray, point, face)

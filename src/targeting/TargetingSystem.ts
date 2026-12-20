@@ -110,14 +110,16 @@ export class TargetingSystem {
     // Manual aim overrides every candidate, so return before gathering rather
     // than after — the gather/rank pass would spend occlusion raycasts on a
     // winner this branch throws away.
-    if (ctx.isManualAiming) {
+    if (ctx.isManualAiming || ctx.overScreen) {
       this.clearLock();
       this.scoredScratch.length = 0;
 
       // Hand motion is simulated downstream. Keep the player's pointer immediate.
       aimState.screenX = ctx.manualAimX ?? 0;
       aimState.screenY = ctx.manualAimY ?? 0;
-      aimState.lock = THREE.MathUtils.damp(aimState.lock, 1, smoothing, dt);
+      aimState.lock = ctx.overScreen
+        ? 0
+        : THREE.MathUtils.damp(aimState.lock, 1, smoothing, dt);
       return aimState;
     }
 

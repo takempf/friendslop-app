@@ -389,7 +389,7 @@ describe("equipment input routing", () => {
       equipment.heldPropRef,
     ));
     const index = scene.parts.findIndex((p) => p.model === "crate");
-    aimState.targetKind = "world-action";
+    aimState.targetKind = "prop";
     aimState.targetId = "prop:pull:" + index;
     equipment.worldActions.current.set(aimState.targetId, () =>
       session.grab(index),

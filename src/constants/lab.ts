@@ -12,7 +12,8 @@ export const LAB = {
   ceiling: 24,
   rackX: -5.5,
   rackZ: -16.8,
-  reset: [-4.92, 1.32, -23.2] as [number, number, number],
+  reset: [-5.5, 1.64, -23.2] as [number, number, number],
+  screenTilt: (10 * Math.PI) / 180,
   pivot: [-39, 6.6, -30] as [number, number, number],
   dummy: [-34, 0, -9] as [number, number, number],
 };
@@ -61,7 +62,7 @@ export const pegCenters = Array.from({ length: PEGS.rows }, (_, row) => {
   }));
 }).flat();
 export const DROP_RESET: [number, number, number] = [
-  PEGS.wall + 0.21,
+  PEGS.wall + 0.56,
   LAB.reset[1],
   LAB.z + 13.8,
 ];

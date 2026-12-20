@@ -185,6 +185,25 @@ it("keeps lab equipment and reset within reach and provides two sloping exits fr
     }
   }
 });
+it("supports both lab monitors on rounded desks clear of the screen faces", () => {
+  for (const [x, y, z] of [LAB.reset, DROP_RESET]) {
+    const surface = 0.77;
+    for (const offset of [-0.9, 0, 0.9]) {
+      const eye: Point = [x + 1.6, 1.83, z + offset];
+      expect(ray(eye, [x, y, z + offset])).toBeNull();
+      expect(
+        ray([x + 0.4, y, z + offset], [x + 0.4, 0, z + offset])?.timeOfImpact,
+      ).toBeCloseTo(y - surface, 4);
+    }
+    // The foot is thin at the leading edge and bends upward into the neck.
+    const height = (dx: number) =>
+      y - ray([x + dx, y, z], [x + dx, 0, z])!.timeOfImpact;
+    expect(height(0.25)).toBeGreaterThan(surface);
+    expect(height(-0.18)).toBeGreaterThan(height(0.25));
+    expect(height(-0.18)).toBeLessThan(y);
+  }
+});
+
 it("opens out beyond the court, with a clear route to the drop station", () => {
   const z = LAB.z + LAB.halfWidth - 1.5;
   expect(inLab({ x: LAB.hall + 1, z })).toBe(false);

@@ -12,3 +12,7 @@ export const reticleDotElement: RefObject<SVGSVGElement | null> = {
 export const interactionElement: RefObject<SVGSVGElement | null> = {
   current: null,
 };
+
+export const interactionPromptElement: RefObject<HTMLSpanElement | null> = {
+  current: null,
+};

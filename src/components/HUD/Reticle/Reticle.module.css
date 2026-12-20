@@ -43,7 +43,6 @@
 
 .rackCue {
   display: none;
-  font: 600 13px var(--tk-font-sans);
 }
 
 .assistCircleContainer[data-rack] {

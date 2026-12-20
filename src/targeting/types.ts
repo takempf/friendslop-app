@@ -8,6 +8,8 @@ import type * as THREE from "three";
  */
 export const TARGET_KINDS = {
   equipment: "equipment",
+  prop: "prop",
+  worldAction: "world-action",
   rack: "rack",
   hoop: "hoop",
   shootingTarget: "shooting-target",
@@ -41,6 +43,8 @@ export interface TargetingContext {
   cameraPosition: THREE.Vector3;
   /** Whether the user is holding the manual aim trigger/button (L2 / aim). */
   isManualAiming?: boolean;
+  /** A direct surface hit takes precedence over nearby assisted targets. */
+  overScreen?: boolean;
   /** Height-relative normalized manual aim offset X (-0.5..0.5). */
   manualAimX?: number;
   /** Height-relative normalized manual aim offset Y (-0.5..0.5). */

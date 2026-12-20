@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 import { targetingSystem } from "@/targeting/TargetingSystem";
 import { gameConfig, subscribeToConfig } from "@/config";
-import { hint } from "@/input/preferences";
-import { useActiveDevice } from "@/input/useInput";
 import {
   interactionElement,
   reticleCircleElement,
@@ -39,7 +37,6 @@ function DebugCircle({
 }
 
 export function Reticle(): JSX.Element {
-  const device = useActiveDevice();
   const debugLabelsRef = useRef<HTMLDivElement>(null);
   const [, setConfigTick] = useState(0);
   const showTargetDebug = gameConfig.showTargetDebug;
@@ -148,12 +145,7 @@ export function Reticle(): JSX.Element {
         strokeWidth="2"
       >
         <path d="M2 8V2H8 M16 2H22V8 M22 16V22H16 M8 22H2V16" />
-        <g className={styles.rackCue}>
-          <path d="M12 -16V-5 M7 -10L12 -5L17 -10" />
-          <text x="12" y="-23" textAnchor="middle" fill="white" stroke="none">
-            {device === "touch" ? "Tap Use" : hint("interact", device)} · Return
-          </text>
-        </g>
+        <path className={styles.rackCue} d="M12 -16V-5 M7 -10L12 -5L17 -10" />
       </svg>
 
       <div ref={debugLabelsRef} className={styles.debugLabelsContainer} />

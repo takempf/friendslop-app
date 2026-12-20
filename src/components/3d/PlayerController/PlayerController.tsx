@@ -63,7 +63,7 @@ export function PlayerController({
   const ref = useRef<RapierRigidBody>(null);
   const visual = useRef<THREE.Object3D>(null);
   const input = useInput();
-  const { heldEntityRef, completedEye } = useEquipment();
+  const { heldEntityRef, completedEye, screens } = useEquipment();
 
   const { camera } = useThree();
 
@@ -140,7 +140,11 @@ export function PlayerController({
       lastGroundPos.current[0] = pos.x;
       lastGroundPos.current[1] = pos.z;
     }
-    body.setLinvel(movement.step(command, grounded, velocity.y), true);
+    if (screens.focused) {
+      movement.reset();
+      command.frame.moveX = command.frame.moveY = 0;
+      body.setLinvel({ x: 0, y: velocity.y, z: 0 }, true);
+    } else body.setLinvel(movement.step(command, grounded, velocity.y), true);
     stepEquipment(command, pos, eyeHeight(), movement.sprinting);
   });
 
@@ -203,7 +207,7 @@ export function PlayerController({
 
   return (
     <>
-      <SmoothedPointerLockControls active={active} />
+      <SmoothedPointerLockControls active={active} screens={screens} />
       <RigidBody
         ref={ref}
         position={spawn.position}

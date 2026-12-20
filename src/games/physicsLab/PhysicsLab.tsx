@@ -1,16 +1,40 @@
-import { Fragment } from "react";
+import { ControlScreen } from "@/components/3d/ControlScreen/ControlScreen";
 import { BLAST_BAY, DROP_RESET, LAB, PEGS, POOL } from "@/constants/lab";
 import { PegShadows } from "./PegShadows";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { WorldSign } from "@/gameplay/WorldSign";
-import { WorldAction } from "@/gameplay/WorldAction";
 import { LAB_GUNS } from "@/gameplay/equipment";
 import { WEAPONS } from "@/games/firingRange/weapons";
 import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
 
 const accent = "#66f5c7";
 const side = Math.PI / 2;
-const resetPanel = { width: 0.95, height: 0.35 };
+const labControls = {
+  title: "Physics lab",
+  action: "Reset lab",
+  confirmation: "Lab reset",
+  footer: "Restores all experiments for everyone",
+  drawIcon(ctx: CanvasRenderingContext2D) {
+    // Newton's cradle with one weight raised.
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = ctx.fillStyle = "#f6f6f6";
+    ctx.beginPath();
+    ctx.moveTo(4, 4);
+    ctx.lineTo(106, 4);
+    for (const x of [13, 34, 55, 76]) {
+      ctx.moveTo(x, 4);
+      ctx.lineTo(x === 76 ? 100 : x, x === 76 ? 50 : 56);
+    }
+    ctx.stroke();
+    for (const x of [13, 34, 55, 100]) {
+      ctx.beginPath();
+      ctx.arc(x, x === 100 ? 50 : 56, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
+};
+
 export function PhysicsLab({
   active,
   onReset,
@@ -20,6 +44,11 @@ export function PhysicsLab({
 }) {
   const { heldEntityRef } = useEquipment();
   const range = useRangeSession();
+  function reset() {
+    if (!active) return;
+    onReset();
+    if (LAB_GUNS.some((g) => g.id === heldEntityRef.current)) range.restock();
+  }
   return (
     <>
       {LAB_GUNS.map(({ id, variant, spawn }) => (
@@ -36,24 +65,15 @@ export function PhysicsLab({
           />
         </group>
       ))}
-      {[LAB.reset, DROP_RESET].map((position, i) => (
-        <Fragment key={i}>
-          <group position={position} rotation-y={side}>
-            <WorldSign lines={["RESET LAB"]} {...resetPanel} accent={accent} />
-          </group>
-          <WorldAction
-            id={i === 0 ? "lab:reset" : "lab:reset-drop"}
-            allowWhileHolding
-            position={position}
-            panel={resetPanel}
-            onInteract={() => {
-              if (!active) return;
-              onReset();
-              if (LAB_GUNS.some((g) => g.id === heldEntityRef.current))
-                range.restock();
-            }}
-          />
-        </Fragment>
+      {[LAB.reset, DROP_RESET].map((position) => (
+        <ControlScreen
+          key={position[0]}
+          position={position}
+          yaw={side}
+          tilt={LAB.screenTilt}
+          content={labControls}
+          onReset={reset}
+        />
       ))}
       <PegShadows />
       <group

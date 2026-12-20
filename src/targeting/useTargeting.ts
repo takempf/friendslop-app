@@ -10,6 +10,7 @@ import { ResetButtonProvider } from "./providers/resetButtonProvider";
 import { HoopProvider } from "./providers/hoopProvider";
 import {
   interactionElement,
+  interactionPromptElement,
   reticleCircleElement,
   reticleDotElement,
 } from "@/components/HUD/Reticle/reticleCircleElement";
@@ -19,7 +20,10 @@ import { aimCursor } from "@/input/aimCursor";
 import { useInput } from "@/input/useInput";
 import { autoAimEnabled } from "./assistPolicy";
 import { aimState } from "./aimState";
-import { HELD_PRESENTATION_PRIORITY } from "@/gameplay/frameOrder";
+import {
+  HELD_PRESENTATION_PRIORITY,
+  SCREEN_PRESENTATION_PRIORITY,
+} from "@/gameplay/frameOrder";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import { TARGET_KINDS, type TargetingContext } from "./types";
 import type { OcclusionPredicate } from "./occlusion";
@@ -36,9 +40,11 @@ export function useTargeting(): void {
   const { rapier, world } = useRapier();
   const {
     bodyRefs,
+    visualRefs,
     heldEntityRef,
     heldPropRef,
     heldPose,
+    screens,
     rackSlots,
     grabCandidateRef,
     buttonCandidateRef,
@@ -133,6 +139,8 @@ export function useTargeting(): void {
     ctx.manualAimX = aimCursor.x;
     ctx.manualAimY = aimCursor.y;
 
+    screens.pick(camera, ctx.aspect, aimCursor, isOccluded);
+    ctx.overScreen = !!screens.hovered;
     const state = targetingSystem.update(ctx, gameConfig, delta, isOccluded);
 
     // Publish the pick to the outline/interaction refs the basketball scene reads.
@@ -140,6 +148,18 @@ export function useTargeting(): void {
       state.targetKind === TARGET_KINDS.equipment ? state.targetIndex : -1;
     buttonCandidateRef.current = state.targetKind === TARGET_KINDS.resetButton;
   }, -0.6);
+
+  useFrame((_, dt) => {
+    // Reproject the cursor if the physics step moved the eye since capture.
+    if (!camera.position.equals(_cameraPos))
+      screens.pick(camera, ctxRef.current.aspect, aimCursor, isOccluded);
+    screens.present(
+      camera,
+      visualRefs.current[heldEntityRef.current],
+      dt,
+      gameConfig.reduceCameraMotion,
+    );
+  }, SCREEN_PRESENTATION_PRIORITY);
 
   // Read the final pose after Rapier, including on frames between ticks.
   useFrame(() => {
@@ -152,9 +172,34 @@ export function useTargeting(): void {
     const circleEl = reticleCircleElement.current;
     const pose = heldPose.current.get(heldEntityRef.current);
     const action = interactionElement.current;
+    const rack = aimState.targetKind === TARGET_KINDS.rack;
+    const prompt = interactionPromptElement.current;
+    if (prompt) {
+      let label = "";
+      if (screens.hovered) label = screens.focused ? "Back" : "Focus";
+      else if (rack && heldEntityRef.current >= 0) label = "Return";
+      else if (
+        heldEntityRef.current < 0 &&
+        !heldPropRef.current &&
+        (aimState.targetKind === TARGET_KINDS.equipment ||
+          aimState.targetKind === TARGET_KINDS.prop)
+      )
+        label = "Pick up";
+      if (prompt.textContent !== label) {
+        prompt.textContent = label;
+        prompt.toggleAttribute("data-focused", screens.focused);
+      }
+    }
+    const visibility = screens.hovered ? "hidden" : "";
+    if (dot) dot.style.visibility = visibility;
+    if (circleEl) circleEl.style.visibility = visibility;
+    if (screens.hovered) {
+      if (action) action.style.visibility = "hidden";
+      return;
+    }
+    const selected =
+      pose && (rack || aimState.targetKind === TARGET_KINDS.worldAction);
     if (action) {
-      const rack = aimState.targetKind === TARGET_KINDS.rack;
-      const selected = pose && (rack || aimState.targetKind === "world-action");
       if (action.hasAttribute("data-rack") !== rack)
         action.toggleAttribute("data-rack", rack);
       action.style.visibility = selected ? "visible" : "hidden";

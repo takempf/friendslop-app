@@ -116,6 +116,13 @@ export function Basketballs({ environment }: { environment?: THREE.Texture }) {
               true,
             );
           }
+          // Rapier interpolates from the pose saved before the input tick.
+          // A return is instantaneous, even on frames between physics steps.
+          const visual = visualRefs.current[i]?.parent;
+          if (visual) {
+            visual.position.fromArray(sp);
+            visual.quaternion.identity();
+          }
           // Resting rack positions round to floats in Rapier.
           if (distanceSq > 1e-10)
             ballRef.setNextKinematicTranslation({

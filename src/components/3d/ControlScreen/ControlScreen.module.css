@@ -1,0 +1,72 @@
+/* Three's HTMLMesh reads the laid-out boxes, including the button hit area. */
+.display {
+  position: fixed;
+  left: -1600px;
+  top: 0;
+  width: 1400px;
+  height: 792px;
+  box-sizing: border-box;
+  padding: 0 80px;
+  display: grid;
+  grid-template-rows: 172px 1fr 152px;
+  background: #0e0f10;
+  color: #f6f6f6;
+  font:
+    500 44px/1 "Geist Variable",
+    sans-serif;
+  letter-spacing: normal;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+.display header,
+.display footer,
+.display button {
+  display: flex;
+  align-items: center;
+}
+
+.display header {
+  gap: 32px;
+  font-size: 66px;
+  border-bottom: 3px solid #525356;
+}
+
+.target {
+  place-self: center;
+  background: #0e0f10;
+  border: 6px solid transparent;
+  border-radius: 44px;
+  padding: 12px;
+}
+
+.target[data-hover] {
+  border-color: #fff;
+}
+
+.display button {
+  appearance: none;
+  justify-content: center;
+  width: 938px;
+  height: 204px;
+  padding: 0;
+  gap: 32px;
+  border: none;
+  border-radius: 28px;
+  background: #e3e4e5;
+  color: #101113;
+  font:
+    700 78px/1 "Geist Variable",
+    sans-serif;
+}
+
+.target[data-hover] button {
+  background: #fff;
+}
+
+.display footer {
+  justify-content: space-between;
+  color: #d3d4d5;
+  border-top: 3px solid #525356;
+}

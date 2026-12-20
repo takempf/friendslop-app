@@ -25,6 +25,8 @@ import { useEquipment } from "@/gameplay/EquipmentContext";
 import { GameMenu } from "@/components/GameMenu/GameMenu";
 import { ChatOverlay } from "@/components/ChatOverlay/ChatOverlay";
 import { Reticle } from "@/components/HUD/Reticle/Reticle";
+import { interactionPromptElement } from "@/components/HUD/Reticle/reticleCircleElement";
+import hud from "@/components/HUD/StatusPanel.module.css";
 import { usePointerLock, type PointerLockMode } from "@/hooks/usePointerLock";
 import { Diagnostics, type TimingCapture } from "./Diagnostics";
 import { metrics } from "@/gameplay/metrics";
@@ -422,7 +424,19 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
           </output>
         </Panel>
       )}
-      <RangeHUD />
+      <div className={hud.bottom}>
+        {mode === "playing" && sceneReady && !lost && (
+          <div className={hud.prompt} role="status">
+            <Kbd>
+              {activeDevice === "touch"
+                ? "Use"
+                : hint("interact", activeDevice)}
+            </Kbd>
+            <span ref={interactionPromptElement} />
+          </div>
+        )}
+        <RangeHUD />
+      </div>
 
       {mode === "playing" && activeDevice === "touch" && (
         <TouchControls

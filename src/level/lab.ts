@@ -11,6 +11,7 @@ import {
 } from "@/constants/lab";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { flutedBand } from "./fluting";
+import { controlDesk } from "./controlDesk";
 import type { Room } from "./layout";
 
 function tank(room: Room) {
@@ -176,11 +177,6 @@ function pegWall(room: Room) {
         6,
       );
   }
-  room.solid(
-    "green",
-    [wall + 0.085, DROP_RESET[1], DROP_RESET[2]],
-    [0.17, 0.47, 1.06],
-  );
   for (const {
     position: [x, , z],
   } of DROP_SLOTS) {
@@ -240,21 +236,14 @@ export function fitLab(room: Room) {
   }
   pegWall(room);
 
-  // A low rack and a separate reset pedestal frame the unobstructed approach.
-  for (const [u, width] of [
-    [rackZ, 3.9],
-    [reset[2], 1.42],
-  ]) {
-    room.solid("steel", [rackX, 0.055, u], [0.94, 0.11, width - 0.17]);
-    room.solid("concrete", [rackX, 0.465, u], [1.06, 0.71, width - 0.05]);
-    room.solid("obsidian", [rackX, 0.865, u], [1.1, 0.09, width]);
-    room.trim("warm", [rackX + 0.532, 0.809, u], [0.015, 0.021, width - 0.16]);
-  }
+  controlDesk(room, reset);
+  controlDesk(room, DROP_RESET);
+  room.solid("steel", [rackX, 0.055, rackZ], [0.94, 0.11, 3.73]);
+  room.solid("concrete", [rackX, 0.465, rackZ], [1.06, 0.71, 3.85]);
+  room.solid("obsidian", [rackX, 0.865, rackZ], [1.1, 0.09, 3.9]);
+  room.trim("warm", [rackX + 0.532, 0.809, rackZ], [0.015, 0.021, 3.74]);
   for (const i of [-1, 0, 1])
     room.trim("rubber", [rackX, 0.91, rackZ + i * 1.25], [0.75, 0.018, 1.15]);
-  room.solid("steel", [rackX, 1.37, reset[2]], [0.52, 0.92, 1.18]);
-  room.solid("green", [rackX + 0.38, 1.32, reset[2]], [0.24, 0.47, 1.06]);
-  room.trim("cool", [rackX + 0.497, 1.064, reset[2]], [0.03, 0.03, 0.94]);
 
   // The impact rig occupies one side bay, leaving a clear view down
   // the centre of the hall to the drop wall.

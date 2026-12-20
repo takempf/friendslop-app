@@ -11,6 +11,7 @@ import { usePhysicsAnimation } from "@/gameplay/usePhysicsAnimation";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { targetingSystem } from "@/targeting/TargetingSystem";
 import { aimState } from "@/targeting/aimState";
+import { TARGET_KINDS } from "@/targeting/types";
 import { screenToWorldDirection } from "@/targeting/screenRay";
 import type { RoomProbe } from "@/level/reflections";
 import { SummitProps } from "@/level/props";
@@ -103,7 +104,7 @@ export function WorldProps({
         );
     }
     const unregister = targetingSystem.registerProvider({
-      kind: "world-action",
+      kind: TARGET_KINDS.prop,
       isActive: (ctx) => active && !ctx.isHoldingEquipment,
       collect(_ctx, out, ray) {
         const hit = state.props.pick(ray.origin, ray.direction);
@@ -111,7 +112,7 @@ export function WorldProps({
         ray.at(Math.max(0.1, hit.distance - 0.015), point);
         out.push({
           id: ids.get(hit.id)!,
-          kind: "world-action",
+          kind: TARGET_KINDS.prop,
           point,
           centerHitDistance: hit.distance,
         });
