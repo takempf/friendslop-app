@@ -2,6 +2,11 @@ import { dualSenseHidSource } from "./dualsenseSource";
 
 export class NavigationPad {
   private previous = 0;
+  // Start may have already resumed play before the next gameplay sample.
+  get startHeld() {
+    return Boolean(this.previous & (1 << 9));
+  }
+
   poll() {
     const pads = navigator.getGamepads?.();
     let pad: Gamepad | undefined;

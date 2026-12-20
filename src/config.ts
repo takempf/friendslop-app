@@ -1,3 +1,4 @@
+import { FPS_OPTIONS } from "./graphics/settings";
 import {
   SCENE_HEIGHTS,
   type SceneHeight,
@@ -35,6 +36,8 @@ type GameConfig = {
   funnelStrength: number;
   /** Target vertical render resolution in physical pixels. */
   renderHeight: number;
+  frameLimit: (typeof FPS_OPTIONS)[number];
+  reduceBackground: boolean;
   showFps: boolean;
   sceneHeight: SceneHeight;
   shadowSize: number;
@@ -107,6 +110,8 @@ const LS = {
   crtScanlines: "friendslop_graphics_crtScanlines",
   crtRgbShift: "friendslop_graphics_crtRgbShift",
   crtFlicker: "friendslop_graphics_crtFlicker",
+  frameLimit: "friendslop_graphics_frameLimit",
+  reduceBackground: "friendslop_graphics_reduceBackground",
   showFps: "friendslop_graphics_showFps",
   sceneHeight: "friendslop_graphics_sceneHeight",
   shadowSize: "friendslop_graphics_shadowSize",
@@ -203,6 +208,8 @@ export const gameConfig: GameConfig = {
     lsNum(LS.shadowSize, SHADOW_MAP_SIZE) !== 0,
   ),
   diagnostics: lsBool(LS.diagnostics, false),
+  frameLimit: FPS_OPTIONS.find((fps) => fps === lsNum(LS.frameLimit, 0)) ?? 0,
+  reduceBackground: lsBool(LS.reduceBackground, true),
   showFps: lsBool(LS.showFps, false),
   showPerf: lsBool(LS.showPerf, false),
   showClouds: lsBool(LS.showClouds, true),

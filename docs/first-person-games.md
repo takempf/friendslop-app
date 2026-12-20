@@ -120,6 +120,8 @@ This remains cooperative peer-authoritative multiplayer. It does not provide tru
 
 ## Rendering and measurements
 
+The game renders at up to 15 FPS behind the open menu. Choosing **Play** restores the current frame rate setting. Reduced background rendering caps the game at 30 FPS during chat and 5 FPS in hidden tabs.
+
 **Graphics** offers Battery (360p scene, shadows and clouds off), Balanced (480p, 1024 shadow map) and Full (640p, 2048 shadow map). The scene resolution slider also offers higher fixed sizes and **Native**, which follows the window’s physical pixel dimensions when you resize it or move it between displays. Native keeps CRT output at the same resolution. Lower settings allow independent CRT output scaling. **Performance summary** updates once per second and includes frame, physics, input and packet timings, draw calls, geometry and texture counts and outgoing presence payload. Voice, relayed traffic and provider overhead require separate network measurements. The optional advanced graph loads when enabled.
 
 ### Compare input and frame timing across browsers

@@ -1,10 +1,21 @@
 /* Keep modal input handling without dimming the game beside the menu. */
 :global(.tk-backdrop):has(+ :global(.tk-dialog-viewport) .popup) {
   background: transparent;
+  transition: none;
+
+  &[data-ending-style] {
+    pointer-events: none;
+  }
 }
 
 .popup {
   --tk-control-text: var(--tk-text-sm);
+  /* Bureau's default fade deliberately flickers. Keep the panel and its
+     tab contents on a continuous curve, including when a close reverses. */
+  --tk-ease-fade: ease-in-out;
+  transition:
+    opacity var(--tk-duration-3) var(--tk-ease-fade),
+    transform var(--tk-duration-3) ease-out;
   position: fixed;
   inset: 0 0 0 auto;
   height: 100%;
@@ -17,7 +28,20 @@
 }
 .popup[data-starting-style],
 .popup[data-ending-style] {
+  opacity: 0;
+  filter: none;
   transform: translateX(calc(var(--tk-enter-offset) * 4));
+}
+.popup[data-ending-style] {
+  transition-duration: var(--tk-duration-2);
+  transition-timing-function: var(--tk-ease-fade), ease-in;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .popup[data-starting-style],
+  .popup[data-ending-style] {
+    transform: none;
+  }
 }
 .popup :global(.tk-dialog-body) {
   flex: 1;

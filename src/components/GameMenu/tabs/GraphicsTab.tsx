@@ -1,13 +1,17 @@
+import { FPS_OPTIONS } from "@/graphics/settings";
 import { downloadJson } from "@/utils/downloadJson";
 import { useLastRun } from "@/benchmark/lastRun";
 import { benchmarkHeight, longFrameMs } from "@/benchmark/route";
 import { gameConfig, updateConfig } from "@/config";
-import { MAX_CLOUD_HEIGHT } from "@/constants/render";
+import { MAX_CLOUD_HEIGHT, MENU_FPS } from "@/constants/render";
 import { useRenderResolution } from "@/hooks/useRenderResolution";
 import type { TimingCapture } from "@/components/Game/Diagnostics";
 import {
   Button,
   Eyebrow,
+  Field,
+  Select,
+  type Option,
   Separator,
   Toggle,
   ToggleGroup,
@@ -17,7 +21,12 @@ import { SettingSlider } from "../SettingSlider";
 import styles from "../Settings.module.css";
 
 type ToggleKey =
-  "crtEnabled" | "ditherEnabled" | "crtSmoothing" | "showFps" | "showPerf";
+  | "reduceBackground"
+  | "crtEnabled"
+  | "ditherEnabled"
+  | "crtSmoothing"
+  | "showFps"
+  | "showPerf";
 
 const TOGGLES: { key: ToggleKey; label: string; sublabel?: string }[] = [
   { key: "crtEnabled", label: "CRT Filter" },
@@ -27,6 +36,11 @@ const TOGGLES: { key: ToggleKey; label: string; sublabel?: string }[] = [
     sublabel: "PS1 15-bit color dithering",
   },
   { key: "crtSmoothing", label: "Smoothing", sublabel: "CRT texture filter" },
+  {
+    key: "reduceBackground",
+    label: "Reduce background rendering",
+    sublabel: "Limit the game to 30 FPS during chat and 5 FPS in hidden tabs.",
+  },
   { key: "showFps", label: "Show FPS" },
   {
     key: "showPerf",
@@ -145,6 +159,44 @@ function TimingControl({ capture }: { capture?: TimingCapture }) {
   );
 }
 
+function Picker<T extends number | string>({
+  label,
+  items,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  items: readonly Option<T>[];
+  value: T;
+  onChange: (next: T) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Field.Root>
+      <Field.Label>{label}</Field.Label>
+      <Select
+        aria-label={label}
+        disabled={disabled}
+        items={items}
+        value={value}
+        onValueChange={(next) => {
+          if (next !== null && next !== value) {
+            onChange(next);
+          }
+        }}
+      />
+    </Field.Root>
+  );
+}
+
+function frameOptions(zero: string) {
+  return FPS_OPTIONS.map((value) => ({
+    value,
+    label: value ? `${value} FPS` : zero,
+  }));
+}
+
 export function GraphicsTab({ capture }: { capture?: TimingCapture }) {
   const { heights, native, sceneHeight, outputHeight, outputWidth } =
     useRenderResolution();
@@ -214,6 +266,15 @@ export function GraphicsTab({ capture }: { capture?: TimingCapture }) {
         </SettingSwitch>
         <BenchmarkControl />
         <Eyebrow as="h3">Display</Eyebrow>
+        <Picker
+          label="Frame rate limit"
+          value={gameConfig.frameLimit}
+          items={frameOptions("Uncapped")}
+          onChange={(v) => updateConfig("frameLimit", v)}
+        />
+        <span className={styles.hint}>
+          The game runs at up to {MENU_FPS} FPS while the menu is open.
+        </span>
         <TimingControl capture={capture} />
         {TOGGLES.map(({ key, label, sublabel }) => (
           <SettingSwitch

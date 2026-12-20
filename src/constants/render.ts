@@ -5,6 +5,7 @@ export const SCENE_HEIGHTS = [
 export type SceneHeight = (typeof SCENE_HEIGHTS)[number] | "native";
 
 export const MAX_CLOUD_HEIGHT = 320;
+export const MENU_FPS = 15;
 
 /** Resolution (width and height) for the main directional light shadow map. */
 export const SHADOW_MAP_SIZE = 2048;

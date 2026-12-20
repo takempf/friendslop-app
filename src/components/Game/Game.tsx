@@ -1,3 +1,4 @@
+import { FrameDriver } from "./FrameDriver";
 import { NavigationPad, navigate } from "@/input/navigation";
 import { listenForInterruptions } from "@/input/interruption";
 import { usePreferences, hint, moveHint } from "@/input/preferences";
@@ -13,6 +14,8 @@ import {
   useRef,
   useState,
   useEffect,
+  useEffectEvent,
+  useLayoutEffect,
   useCallback,
   type JSX,
 } from "react";
@@ -41,13 +44,15 @@ type UiMode = "playing" | "chat" | "menu";
 const IDLE_CURSOR_TIMEOUT_MS = 3000;
 
 /** Sample once before look and targeting. Rapier consumes movement later. */
-function InputTicker({
+export function InputTicker({
   readLockMode,
+  menuOpen,
   onMenu,
   onButton,
   onHeld,
 }: {
   readLockMode: () => PointerLockMode;
+  menuOpen: boolean;
   onMenu: () => void;
   onButton: (button: number) => void;
   onHeld: (held: string | undefined) => void;
@@ -55,6 +60,27 @@ function InputTicker({
   const [pad] = useState(() => new NavigationPad());
   const { heldEntityRef, heldPropRef } = useEquipment();
   const previous = useRef<string | undefined>(undefined);
+  function pollNavigation(menuPressed = false) {
+    const button = gameConfig.gamepadEnabled ? pad.poll() : undefined;
+    if (button !== undefined) {
+      inputManager.setActiveDevice("gamepad");
+      onButton(button);
+    } else if (menuPressed && !pad.startHeld) onMenu();
+  }
+
+  // A tap can begin and end between two menu renders. Poll only navigation
+  // at display cadence, keeping gameplay samples on the simulation clock.
+  const pollMenu = useEffectEvent(pollNavigation);
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    function tick() {
+      request = requestAnimationFrame(tick);
+      if (!document.hidden) pollMenu();
+    }
+    let request = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(request);
+  }, [menuOpen]);
+
   useFrame((_, delta) => {
     inputManager.update(delta);
     metrics.trace?.sample(
@@ -62,11 +88,7 @@ function InputTicker({
       readLockMode(),
       performance.now(),
     );
-    const button = gameConfig.gamepadEnabled ? pad.poll() : undefined;
-    if (button !== undefined) {
-      inputManager.setActiveDevice("gamepad");
-      onButton(button);
-    } else if (inputManager.justPressed("menu")) onMenu();
+    if (!menuOpen) pollNavigation(inputManager.justPressed("menu"));
     const held = heldPropRef.current
       ? "prop"
       : EQUIPMENT[heldEntityRef.current]?.kind;
@@ -82,9 +104,11 @@ function InputTicker({
 function ControlHints({
   held,
   device,
+  open,
 }: {
   held: string | undefined;
   device: ActiveDevice;
+  open: boolean;
 }): JSX.Element {
   const gun = held === "gun";
   const hints: [string, string][] = [
@@ -110,7 +134,12 @@ function ControlHints({
   }
   hints.push([device === "keyboard" ? "Enter" : "View", "Chat"]);
   return (
-    <Panel className={css.controls} as="aside" aria-label="Controls">
+    <Panel
+      className={css.controls}
+      as="aside"
+      aria-label="Controls"
+      aria-hidden={!open}
+    >
       {hints.map(([key, label]) => (
         <span key={label}>
           <Kbd>{key}</Kbd>
@@ -139,6 +168,7 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
   }, []);
   const { locked, readLockMode, setPointerLockOnElement } = usePointerLock();
   const [mode, setMode] = useState<UiMode>("menu");
+  const menuOpen = mode === "menu" && (sceneReady || lost);
   const [capture, setCapture] = useState<TimingCapture>();
   const measuring = gameConfig.diagnostics && mode === "playing";
   const modeRef = useRef<UiMode>(mode);
@@ -338,10 +368,15 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
       onClick={handleContainerClick}
     >
       <GameCanvas
+        frameloop="never"
         ref={bindCanvas}
         dpr={dpr}
         onSceneReady={sceneReady || lost ? undefined : onSceneReady}
       >
+        <FrameDriver
+          playing={mode === "playing" && sceneReady && !lost}
+          menuOpen={menuOpen}
+        />
         {measuring && (
           <Diagnostics sceneHeight={sceneHeight} onCapture={setCapture} />
         )}
@@ -353,6 +388,7 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
         >
           <InputTicker
             readLockMode={readLockMode}
+            menuOpen={menuOpen}
             onHeld={setHeld}
             onMenu={handleMenuAction}
             onButton={(button) => {
@@ -395,9 +431,9 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
           chat={() => switchMode("chat")}
         />
       )}
-      {/* Control hints stay off the play screen. Pausing lays them along the bottom. */}
-      {mode === "menu" && sceneReady && !lost && activeDevice !== "touch" && (
-        <ControlHints held={held} device={activeDevice} />
+      {/* Keep the hints mounted so they can fade out with the menu. */}
+      {sceneReady && !lost && activeDevice !== "touch" && (
+        <ControlHints held={held} device={activeDevice} open={menuOpen} />
       )}
 
       {/* Throw charge meter - visibility and fill driven by EquipmentController */}
@@ -424,7 +460,7 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
         capture={capture}
         lost={lost}
         loading={!sceneReady || lost}
-        open={mode === "menu" && (sceneReady || lost)}
+        open={menuOpen}
         onOpenChange={handleMenuOpenChange}
       />
     </div>

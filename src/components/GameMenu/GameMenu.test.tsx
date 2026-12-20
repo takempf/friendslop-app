@@ -402,6 +402,42 @@ describe("Game menu", () => {
     await act(async () => toggle.click());
   });
 
+  it("keeps the panel mounted through its exit and cancels a stale close on reopen", async () => {
+    const dialog = control('[role="dialog"]');
+    const render = (open: boolean) =>
+      act(async () => {
+        root.render(
+          <StrictMode>
+            <GameMenu open={open} onOpenChange={onOpenChange} />
+          </StrictMode>,
+        );
+      });
+    // happy-dom has no CSS animation timeline. Let the real dialog observe
+    // a pending transition, then signal completion after reopening.
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const getAnimations = vi.fn(() => [{ finished }]);
+    Object.assign(dialog, { getAnimations });
+    const nextFrame = () =>
+      act(async () => {
+        await new Promise(requestAnimationFrame);
+      });
+    await render(false);
+    await nextFrame();
+    expect(getAnimations).toHaveBeenCalled();
+    expect(control('[role="dialog"][data-ending-style]')).toBe(dialog);
+    await render(true);
+    await act(async () => finish());
+    await nextFrame();
+    expect(control('[role="dialog"][data-open]')).toBe(dialog);
+    expect(dialog.hasAttribute("data-ending-style")).toBe(false);
+    await render(false);
+    await nextFrame();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it("resumes via Play and leaves the menu open on Escape", async () => {
     const dialog = control('[role="dialog"]');
     await act(async () => {

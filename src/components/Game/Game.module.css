@@ -25,6 +25,19 @@
   pointer-events: none;
   background: color-mix(in srgb, var(--tk-surface-raised) 90%, transparent);
   font-size: var(--tk-text-xs);
+  transition:
+    opacity var(--tk-duration-3) ease-in-out,
+    visibility var(--tk-duration-3);
+}
+.controls[aria-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+  transition-duration: var(--tk-duration-2);
+}
+@starting-style {
+  .controls {
+    opacity: 0;
+  }
 }
 .controls > span {
   display: inline-flex;
