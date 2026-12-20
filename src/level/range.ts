@@ -3,7 +3,7 @@ import { RANGE_STANDS } from "@/constants/weaponStands";
 import { weaponStands } from "./weaponStands";
 import { controlDesk } from "./controlDesk";
 import type { Room } from "./layout";
-import { lightTray } from "./fixtures";
+import { gates, lightTray, rangeBase, rangeStrip } from "./fixtures";
 import { flutedBand, fluteInset } from "./fluting";
 import { mountPlates } from "./plates";
 
@@ -19,6 +19,36 @@ const {
 } = RANGE;
 const length = entrance - back;
 const mid = (back + entrance) / 2;
+const pierWidth = 0.95;
+
+// Butt the returns into the long runs so the ledges don't overlap.
+function baseboards(room: Room, at: (inset: number) => number, side: number) {
+  const depth = 0.065;
+  const wall = 0.2 + depth;
+  const end = entrance - gates.range.depth / 2;
+  const span = halfWidth - wall - gates.range.width / 2;
+  function board(x: number, z: number, w: number, d: number, facing: number) {
+    room.pieces.push({
+      finish: "steel",
+      baseboard: facing,
+      center: [at(x), rangeBase / 2, z],
+      size: [w, rangeBase, d],
+    });
+  }
+  board(wall - depth / 2, mid, depth, length, -side);
+  board(wall + span / 2, end - depth / 2, span, depth, -1);
+  for (let z = back + 12; z < entrance; z += 12) {
+    board(1 + depth / 2, z, depth, pierWidth + 2 * depth, -side);
+    for (const sign of [-1, 1])
+      board(
+        (1 + wall) / 2,
+        z + (sign * (pierWidth + depth)) / 2,
+        1 - wall,
+        depth,
+        sign,
+      );
+  }
+}
 
 // The same six structural bays carry the side-wall ribs and the light wells.
 function shell(room: Room) {
@@ -41,12 +71,9 @@ function shell(room: Room) {
       panelHeight,
     );
     const railBottom = sill - 0.42;
-    room.solid(
-      "concrete",
-      [at(0), railBottom / 2, mid],
-      [0.4, railBottom, length],
-    );
-    room.trim("steel", [at(0.217), 0.055, mid], [0.045, 0.11, length]);
+    const { height, inset } = rangeStrip;
+    room.solid("concrete", [at(0), height / 2, mid], [0.4, height, length]);
+    baseboards(room, at, s);
     // Carry the projecting rails and piers back past the inset panel.
     const rear = 0.2 - fluteInset - 0.05;
     room.solid(
@@ -59,15 +86,20 @@ function shell(room: Room) {
       [at(0.185), (sill + railBottom) / 2, mid],
       [0.77, 0.42, length],
     );
-    room.trim("steel", [at(0.37), 5.055, mid], [0.32, 0.078, length]);
-    room.trim("warm", [at(0.47), 5.01, mid], [0.1, 0.02, length]);
+    // The housing closes the wall above the last panel. Only the underside
+    // of the inset diffuser is luminous, just clear of the steel.
+    room.solid(
+      "steel",
+      [at(0.165), (railBottom + height) / 2, mid],
+      [0.73, railBottom - height, length],
+    );
+    room.trim("warm", [at(inset), height - 0.002, mid], [0.1, 0, length]);
     for (let z = back + 12; z < entrance; z += 12) {
       room.solid(
         "concrete",
         [at((1 + rear) / 2), ceiling / 2, z],
-        [1 - rear, ceiling, 0.95],
+        [1 - rear, ceiling, pierWidth],
       );
-      room.trim("steel", [at(1), 0.055, z], [0.04, 0.11, 0.95]);
     }
     for (const z of [back + 0.175, entrance - 0.175])
       room.solid("concrete", [at(0), panelY, z], [0.4, panelHeight, 0.35]);

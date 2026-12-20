@@ -17,7 +17,14 @@ import {
   RACK_WIDTH,
   RACK_Z,
 } from "@/constants/basketball";
-import { gates, panelBanks, panelPitch } from "./fixtures";
+import {
+  gates,
+  panelBanks,
+  panelPitch,
+  rangeBase,
+  rangePanel,
+  rangeStrip,
+} from "./fixtures";
 import type { Room, Piece, Zone } from "./layout";
 
 const falloff = (value: number, reach: number) =>
@@ -87,6 +94,13 @@ export function shadeConcrete(
   const fluted = "flutes" in piece;
   const width = Math.max(w, d);
   const cast = !fluted && width >= 2.7 && h >= 2 && Math.min(w, d) < 1;
+  // The entrance partition is batched with the atrium, but its joints
+  // turn the corner into the range. Start a full sheet at either jamb.
+  const entrance = room.zone === "atrium" && cz === RANGE.entrance;
+  const range = room.zone === "range" || entrance;
+  const origin = entrance
+    ? RANGE.x + (Math.sign(cx - RANGE.x) * gates.range.width) / 2
+    : (w > d ? cx : cz) - width / 2;
   // Smaller square forms and a darker pour behind the pale peg array.
   const dropWall = room.zone === "lab" && cx === LAB.back && cast;
   const pitch = dropWall ? 2 : width / Math.max(1, Math.round(width / 3));
@@ -98,8 +112,11 @@ export function shadeConcrete(
       z = position.getZ(i);
     const along = w > d ? x - cx : z - cz;
     const face = Math.abs(w > d ? normal.getZ(i) : normal.getX(i));
-    if (cast && face > 0.99)
-      form.setXYZW(i, along + width / 2, y - cy + h / 2, pitch, rise);
+    if (cast && face > 0.99) {
+      const u = (w > d ? x : z) - origin;
+      if (range) form.setXYZW(i, u, y - rangeBase, rangePanel, rangePanel);
+      else form.setXYZW(i, u, y - cy + h / 2, pitch, rise);
+    }
     let light = 1;
     if (fluted) {
       // With no form joints, x counts unwrapped repeats for mip filtering
@@ -200,8 +217,14 @@ export function bakeSpill(
       }
     } else {
       const side = Math.abs(x - RANGE.x);
+      // The strip washes the inward wall below its lip. Don't light the
+      // outward faces, the fronts of the piers or the housing itself.
       const cove =
-        falloff(side - RANGE.halfWidth + 0.48, 3.5) * falloff(y - 4.91, 2.45);
+        y < rangeStrip.height &&
+        side > RANGE.halfWidth - rangeStrip.inset &&
+        normal.getX(i) * (x - RANGE.x) < 0
+          ? falloff(rangeStrip.height - y, 2.45)
+          : 0;
       const panel = gap(
         ((z - RANGE.back) % 12) - 6,
         z > RANGE.firingLine ? 4.5 : 2.25,
@@ -274,7 +297,8 @@ const panelLighting = /* glsl */ `
   ReflectedLight panels = ReflectedLight(vec3(0.),vec3(0.),vec3(0.),vec3(0.));
   #if NUM_RECT_AREA_LIGHTS > 0
     PhysicalMaterial surface;
-    surface.diffuseContribution = vec3(1.-metalness);
+    // Apply metal coverage in the fragment, including the form-tie bolts.
+    surface.diffuseContribution = vec3(1.);
     surface.roughness = roughness;
     // Use unit reflectance for the integral, then split the Fresnel term
     // into its constant and albedo-dependent components below.
@@ -334,7 +358,7 @@ export function applySpill(material: MeshStandardMaterial) {
       .replace("#include <common>", "#include <common>\nvarying vec3 vSpill;")
       .replace(
         "#include <lights_fragment_end>",
-        "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * (1.-metalnessFactor) * vSpill;",
+        "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += material.diffuseContribution * vSpill;",
       );
     applyPanelLighting(shader);
   };
@@ -370,7 +394,7 @@ export function applyPanelLighting(
     .replace(
       "#include <lights_fragment_end>",
       `#include <lights_fragment_end>
-        reflectedLight.directDiffuse += diffuseColor.rgb * vPanelDiffuse;
+        reflectedLight.directDiffuse += material.diffuseContribution * vPanelDiffuse;
         reflectedLight.directSpecular += vPanelSpecular + diffuseColor.rgb * vPanelMetal;`,
     );
 }

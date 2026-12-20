@@ -73,7 +73,9 @@ it("shares one correctly sized reflection map per room between the floor and gla
     material.onBeforeCompile(shader, {} as WebGLRenderer);
     expect(shader.vertexShader).toContain("RE_Direct_RectArea(");
     expect(shader.fragmentShader).toContain("#undef RE_Direct_RectArea");
-    expect(shader.fragmentShader).toContain("diffuseColor.rgb * vPanelDiffuse");
+    expect(shader.fragmentShader).toContain(
+      "material.diffuseContribution * vPanelDiffuse",
+    );
     if (zone === "court") expect(shader.fragmentShader).toContain("floorInk(");
     expect(shader.uniforms.roomAtlas.value).toBe(roomAtlas.value);
     expect(material).toHaveProperty("map", floorMap.value);
@@ -101,6 +103,9 @@ it("shares one correctly sized reflection map per room between the floor and gla
   const ribs = concrete.uniforms.fluteMap.value as Texture;
   expect(ribs.generateMipmaps).toBe(true);
   ribs.addEventListener("dispose", cleanup);
+  const bolts = concrete.uniforms.boltMap.value as Texture;
+  expect(bolts.generateMipmaps).toBe(true);
+  bolts.addEventListener("dispose", cleanup);
   const metal = palette.materials.aluminum;
   const shader = { ...ShaderLib.standard, uniforms: {} } as Parameters<
     typeof metal.onBeforeCompile
@@ -111,6 +116,6 @@ it("shares one correctly sized reflection map per room between the floor and gla
   expect(shader.fragmentShader).toContain("#undef RE_Direct_RectArea");
   expect(maps.size).toBe(rooms.length);
   palette.dispose();
-  expect(cleanup).toHaveBeenCalledTimes(3);
+  expect(cleanup).toHaveBeenCalledTimes(4);
   expect(disposed).toHaveBeenCalledTimes(2 * rooms.length);
 });

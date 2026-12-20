@@ -3,15 +3,20 @@ import {
   BoxGeometry,
   BufferGeometry,
   CylinderGeometry,
+  ExtrudeGeometry,
   Matrix3,
   type Material,
   Mesh,
   PlaneGeometry,
   Quaternion,
   type Raycaster,
+  Shape,
   Vector3,
 } from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  mergeGeometries,
+  mergeVertices,
+} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Box, Finish, Piece, Room } from "./layout";
 import { bakeSpill, shadeConcrete } from "./lighting";
 import { panelPitch, panelSeam } from "./fixtures";
@@ -118,6 +123,32 @@ function roundedLowerEdge(
   return alongZ ? box.rotateY(Math.PI / 2) : box;
 }
 
+// Fold the toe, face and sloping cap from one profile. Only long runs need
+// intermediate lighting samples, and the short returns keep their silhouette.
+function baseboard({ center, size }: Box, side: number) {
+  const [x, h, z] = size;
+  const d = Math.min(x, z);
+  const span = Math.max(x, z);
+  const profile = new Shape();
+  profile.moveTo(0, 0);
+  profile.lineTo(d, 0);
+  profile.lineTo(d, 0.022);
+  profile.lineTo(d - 0.012, 0.038);
+  profile.lineTo(d - 0.012, h - 0.034);
+  profile.lineTo(d, h - 0.028);
+  profile.lineTo(d, h - 0.014);
+  profile.lineTo(d - 0.014, h);
+  profile.lineTo(0, h);
+  const strip = new ExtrudeGeometry(profile, {
+    depth: span,
+    steps: Math.ceil(span / 2),
+    bevelEnabled: false,
+  });
+  strip.translate(-d / 2, -h / 2, -span / 2);
+  strip.rotateY(x > z ? (-side * Math.PI) / 2 : side > 0 ? 0 : Math.PI);
+  return mergeVertices(strip.translate(...center));
+}
+
 function shape(piece: Piece) {
   if ("geometry" in piece)
     return piece.finish === "concrete"
@@ -125,6 +156,11 @@ function shape(piece: Piece) {
       : piece.geometry;
   if ("center" in piece) {
     const [x, y, z] = piece.size;
+    if ("baseboard" in piece) return baseboard(piece, piece.baseboard);
+    if (piece.finish === "warm" && y === 0)
+      return new PlaneGeometry(x, z)
+        .rotateX(Math.PI / 2)
+        .translate(...piece.center);
     if (piece.lowerEdge) return roundedLowerEdge(piece, piece.lowerEdge);
     if (piece.finish === "cool") {
       const light = new BoxGeometry(x, y, z);

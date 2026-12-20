@@ -323,6 +323,7 @@ export function makePalette() {
         concrete.map,
         concrete.normalMap,
         concrete.fluteMap,
+        concrete.boltMap,
         obsidian,
       ])
         texture.dispose();

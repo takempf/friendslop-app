@@ -1,4 +1,5 @@
 import {
+  ClampToEdgeWrapping,
   DataTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -73,6 +74,37 @@ function fluteMap() {
   return texture(data, width, 1);
 }
 
+// One 64 mm stamp for all the socket heads. Pack the tangent normal in RG,
+// socket occlusion in B and metal coverage in A so they filter together.
+function boltMap() {
+  const n = 128;
+  const data = new Uint8Array(n * n * 4);
+  const hex = (x: number, y: number) =>
+    Math.max(Math.abs(y), Math.abs(x) * Math.sqrt(0.75) + Math.abs(y) * 0.5);
+  function height(x: number, y: number) {
+    const r = Math.hypot(x, y);
+    const socket = Math.max(0, Math.min(2.5, (6.8 - hex(x, y)) * 1.6));
+    // A slightly crowned face with a rolled shoulder and a chamfered drive.
+    return -0.004 * r * r - 0.13 * Math.max(0, r - 13) ** 2 - socket;
+  }
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const x = (i + 0.5 - n / 2) * 0.5;
+      const y = (j + 0.5 - n / 2) * 0.5;
+      const dx = height(x - 0.5, y) - height(x + 0.5, y);
+      const dy = height(x, y - 0.5) - height(x, y + 0.5);
+      const scale = 127 / Math.hypot(1, dx, dy);
+      const k = 4 * (j * n + i);
+      data[k] = 128 + dx * scale;
+      data[k + 1] = 128 + dy * scale;
+      data[k + 2] = 24 + 231 * Math.max(0, Math.min(1, hex(x, y) - 5));
+      data[k + 3] = 255 * Math.max(0, Math.min(1, 18 - Math.hypot(x, y)));
+    }
+  const map = texture(data, n, n);
+  map.wrapS = map.wrapT = ClampToEdgeWrapping;
+  return map;
+}
+
 // Generate once per palette. All rooms use the same metre scale, with a
 // much shallower surface profile on the ground and sealed tank lining.
 export function concreteMaps() {
@@ -133,7 +165,12 @@ export function concreteMaps() {
   }
   const map = texture(albedo);
   map.colorSpace = SRGBColorSpace;
-  return { map, normalMap: texture(normals), fluteMap: fluteMap() };
+  return {
+    map,
+    normalMap: texture(normals),
+    fluteMap: fluteMap(),
+    boltMap: boltMap(),
+  };
 }
 
 // Use a second, rotated footprint for the slow change of colour over a pour.
@@ -147,11 +184,14 @@ export const cementVariation = /* glsl */ `
 const formwork = /* glsl */ `
   varying vec4 vForm;
   uniform sampler2D fluteMap;
+  uniform sampler2D boltMap;
 
   // Coordinates and sheet dimensions in metres. Filter before wrapping to
   // preserve the width of a hairline in the distance and at grazing angles.
-  float shutterFinish(vec4 form){
-    vec2 footprint=max(fwidth(form.xy),vec2(.0001));
+  float shutterFinish(vec4 form, out vec4 bolt){
+    bolt=vec4(0.);
+    vec2 dx=dFdx(form.xy), dy=dFdy(form.xy);
+    vec2 footprint=max(abs(dx)+abs(dy),vec2(.0001));
     if(form.z<=0.)return 1.;
     vec2 panel=form.xy/form.zw;
     vec2 folded=(fract(panel+.5)-.5)*form.zw;
@@ -160,13 +200,16 @@ const formwork = /* glsl */ `
     float joint=max(cut.x,cut.y);
     float lip=clamp((.0035-abs(folded.y+.009))/footprint.y+.5,0.,min(1.,.007/footprint.y));
 
-    // Shallow circular recesses around the four filled form ties.
-    vec2 tie=edge-vec2(.34,.32);
+    // Undo the fold so all four sockets share the surface tangent frame.
+    vec2 tie=(edge-vec2(.34,.32))*(2.*step(0.,folded)-1.);
     float r=length(tie);
     float aa=max(footprint.x,footprint.y);
     float hole=clamp((.027-r)/aa+.5,0.,1.)*min(1.,.0029/(footprint.x*footprint.y));
-    float plug=1.-smoothstep(.017,.022,r);
-    float recess=hole*(.61-.27*plug+.18*clamp(tie.y*sign(folded.y)*40.,-1.,1.));
+    if(r<.032 && aa<.032){
+      bolt=textureGrad(boltMap,tie/.064+.5,dx/.064,dy/.064);
+      bolt.a*=1.-smoothstep(.01,.032,aa);
+    }
+    float recess=hole*(.84-.26*smoothstep(.0175,.025,r)+.18*clamp(tie.y*40.,-1.,1.));
     vec2 sheet=floor(panel);
     float tint=fract(dot(sheet,vec2(.75487,.56984))+.24)-.5;
     return 1.+.084*tint-.6*joint+.18*lip-recess;
@@ -177,6 +220,7 @@ export function castConcrete({
   map,
   normalMap,
   fluteMap,
+  boltMap,
 }: ReturnType<typeof concreteMaps>) {
   const material = new MeshStandardMaterial({
     vertexColors: true,
@@ -188,6 +232,7 @@ export function castConcrete({
   material.customProgramCacheKey = () => "cast-concrete";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.fluteMap = { value: fluteMap };
+    shader.uniforms.boltMap = { value: boltMap };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -203,7 +248,9 @@ export function castConcrete({
         "#include <map_fragment>",
         `#include <map_fragment>
         ${cementVariation}
-        diffuseColor.rgb*=shutterFinish(vForm);`,
+        vec4 bolt;
+        diffuseColor.rgb*=shutterFinish(vForm,bolt);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.14,.155,.18)*bolt.b,bolt.a);`,
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -214,12 +261,35 @@ export function castConcrete({
           vec2 tilt = rib.rb * 2. - 1.;
           normal = normalize(normal * tilt.y + tbn[0] * tilt.x);
           diffuseColor.rgb *= rib.a;
+        } else if (bolt.a > 0.) {
+          vec2 tilt = bolt.rg * 2. - 1.;
+          vec3 head = vec3(tilt, sqrt(max(0.,1.-dot(tilt,tilt))));
+          normal = normalize(mix(normal,tbn * head,bolt.a));
         }`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor+=clamp((.37-sampledDiffuseColor.g)*.8,-.08,.14);`,
+        roughnessFactor+=clamp((.37-sampledDiffuseColor.g)*.8,-.08,.14);
+        roughnessFactor=mix(roughnessFactor,.23,bolt.a);`,
+      )
+      .replace(
+        "#include <metalnessmap_fragment>",
+        `#include <metalnessmap_fragment>
+        metalnessFactor=.94*bolt.a;`,
+      )
+      .replace(
+        "#include <lights_fragment_end>",
+        /* glsl */ `#include <lights_fragment_end>
+        // Panel lights are evaluated per vertex. Approximate the ceiling
+        // and floor in the curved metal without an environment lookup.
+        if (bolt.a > 0.) {
+          vec3 ray = reflect(-normalize(vViewPosition), normal);
+          float up = dot(ray, viewMatrix[1].xyz);
+          float room = .21 - .16*smoothstep(-.35,0.,up)
+                     + .32*smoothstep(-.04,.36,up) + 1.45*smoothstep(.46,.94,up);
+          reflectedLight.indirectSpecular += room * diffuseColor.rgb * metalnessFactor;
+        }`,
       );
   };
   return material;

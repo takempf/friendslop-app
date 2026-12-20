@@ -64,6 +64,11 @@ export function entryHeader(room: Room, kind: keyof typeof gates) {
   header.lowerEdge = { radius: 0.02, bothFaces: true };
 }
 
+// Two square courses between the skirting and the underside of the lights.
+export const rangeBase = 0.2;
+export const rangePanel = 2.4;
+export const rangeStrip = { height: rangeBase + 2 * rangePanel, inset: 0.45 };
+
 // Fields of flush 1.5 m diffusers. The same dimensions drive the
 // baked light on the concrete and floor, including the gap between fields.
 export const panelBanks = {

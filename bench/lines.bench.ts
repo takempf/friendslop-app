@@ -8,10 +8,63 @@ import {
   WebGLRenderer,
 } from "three";
 import { COURT } from "@/constants/basketball";
+import { RANGE } from "@/constants/range";
+import { rangeBase, rangePanel } from "@/level/fixtures";
 import { batchRoom } from "@/level/geometry";
 import { rooms } from "@/level/layout";
 import { makePalette } from "@/level/materials";
 import { offscreen } from "./native";
+
+test("each form tie has a dark socket and a view-dependent metal highlight", async () => {
+  const n = 128;
+  const { gl, canvas } = await offscreen(n, n);
+  const renderer = new WebGLRenderer({ canvas, context: gl });
+  renderer.setSize(n, n, false);
+  // A 64 mm field at half a metre gives two pixels per millimetre.
+  const camera = new PerspectiveCamera(
+    (2 * Math.atan(0.064) * 180) / Math.PI,
+    1,
+  );
+  const scene = new Scene();
+  const palette = makePalette();
+  const batches = batchRoom(rooms.find((r) => r.zone === "range")!);
+  const wall = batches.find((b) => b.finish === "concrete")!;
+  scene.add(
+    new Mesh(wall.geometry, palette.materials.concrete),
+    new AmbientLight(0xffffff, 2),
+  );
+  const pixel = new Uint8Array(4);
+  function sample(mm: number) {
+    gl.readPixels(64, 64 + 2 * mm, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return pixel[0];
+  }
+  try {
+    const x = RANGE.x - RANGE.halfWidth + 0.2;
+    for (const u of [-0.34, 0.34])
+      for (const v of [-0.32, 0.32]) {
+        const y = rangeBase + rangePanel + v;
+        const z = RANGE.entrance - rangePanel + u;
+        camera.position.set(x + 0.5, y, z);
+        camera.lookAt(x, y, z);
+        renderer.render(scene, camera);
+        const face = sample(10);
+        expect(sample(0)).toBeLessThan(face);
+        expect(face).toBeLessThan(sample(30));
+        expect(sample(15)).toBeGreaterThan(sample(-15) + 30);
+        camera.position.set(x + 0.4, y - 0.3, z);
+        camera.lookAt(x, y, z);
+        renderer.render(scene, camera);
+        expect(sample(10)).toBeGreaterThan(face + 15);
+      }
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  } finally {
+    batches.forEach(({ geometry }) => geometry.dispose());
+    palette.dispose();
+    renderer.dispose();
+    gl.destroy();
+    vi.restoreAllMocks();
+  }
+});
 
 test("ceiling seams survive subpixel motion and distant flutes lose contrast", async () => {
   const { gl, canvas } = await offscreen(128, 128);

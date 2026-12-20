@@ -44,6 +44,7 @@ export type Piece = { finish: Finish } & (
   | (Box & { finish: "glass"; bays: number })
   | (Box & { finish: "cool"; grid: true })
   | (Box & { finish: "aluminum"; clip: true })
+  | (Box & { finish: "steel"; baseboard: number })
   | (Box & { finish: "concrete"; flutes: number; end: -1 | 1 })
   | { from: Point; to: Point; width: number; depth: number }
   | { from: Point; to: Point; base: number; tip: number; sides: number }

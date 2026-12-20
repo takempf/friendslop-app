@@ -47,7 +47,7 @@ import {
 } from "@/constants/basketball";
 import { courtHeight } from "./court";
 import { createPanelLights } from "./panelLights";
-import { gates } from "./fixtures";
+import { gates, rangeBase, rangePanel, rangeStrip } from "./fixtures";
 import { plates } from "./plates";
 import { batchRoom } from "./geometry";
 import { bakeSpill } from "./lighting";
@@ -880,6 +880,76 @@ it.each([
     meshes.forEach(({ geometry }) => geometry.dispose());
   },
 );
+
+it("emits only from the bottom of the range strips and washes the walls below", () => {
+  const batches = batchRoom(rooms.find((room) => room.zone === "range")!);
+  const { normal, position: lights } = batches.find((b) => b.finish === "warm")!
+    .geometry.attributes;
+  const strips = new Set<number>();
+  for (let i = 0; i < normal.count; i++) {
+    if (lights.getY(i) < 3) continue;
+    expect(normal.getY(i)).toBeCloseTo(-1);
+    strips.add(Math.sign(lights.getX(i) - RANGE.x));
+  }
+  expect(strips).toEqual(new Set([-1, 1]));
+  const lit = new Set<number>();
+  for (const { geometry } of batches) {
+    const { position, spill } = geometry.attributes;
+    // Above the firing counters only the strips add warm spill. Ceiling
+    // lights contribute equally to the red and green channels.
+    if (spill)
+      for (let i = 0; i < spill.count; i++) {
+        const warm = spill.getX(i) - spill.getY(i);
+        if (position.getY(i) < 3 || warm <= 0) continue;
+        expect(position.getY(i)).toBeLessThan(rangeStrip.height);
+        const x = position.getX(i) - RANGE.x;
+        expect(Math.abs(x)).toBeGreaterThan(RANGE.halfWidth - rangeStrip.inset);
+        if (warm > 0.1) lit.add(Math.sign(x));
+      }
+    geometry.dispose();
+  }
+  expect(lit).toEqual(new Set([-1, 1]));
+});
+
+it("turns square panel courses and profiled skirting around both range corners", () => {
+  const batches = rooms
+    .filter((r) => r.zone === "atrium" || r.zone === "range")
+    .flatMap(batchRoom);
+  const material = new MeshBasicMaterial();
+  const meshes = batches.map(({ geometry, finish }) => {
+    const mesh = new Mesh(geometry, material);
+    mesh.name = finish;
+    return mesh;
+  });
+  try {
+    for (const side of [-1, 1]) {
+      const x = RANGE.x + side * (RANGE.halfWidth - 1.2);
+      const z = RANGE.entrance - gates.range.depth / 2 - 1;
+      for (const dir of [new Vector3(side, 0, 0), new Vector3(0, 0, 1)]) {
+        const probe = (y: number) =>
+          new Raycaster(new Vector3(x, y, z), dir).intersectObjects<Mesh>(
+            meshes,
+          )[0];
+        const wall = probe(1.5);
+        expect(wall.object.name).toBe("concrete");
+        const { form, position } = wall.object.geometry.attributes;
+        const i = wall.face!.a;
+        expect(form.getZ(i)).toBeCloseTo(rangePanel);
+        expect(form.getW(i)).toBeCloseTo(rangePanel);
+        expect(position.getY(i) - form.getY(i)).toBeCloseTo(rangeBase);
+        const cap = probe(rangeBase - 0.02);
+        const face = probe(rangeBase / 2);
+        expect(cap.object.name).toBe("steel");
+        expect(cap.distance).toBeLessThan(face.distance);
+        expect(face.distance).toBeLessThan(wall.distance);
+        expect(probe(rangeBase + 0.01).distance).toBeCloseTo(wall.distance);
+      }
+    }
+  } finally {
+    material.dispose();
+    batches.forEach(({ geometry }) => geometry.dispose());
+  }
+});
 
 it("keeps the cast panels aligned to the large walls without tiling over the flutes", () => {
   for (const room of rooms) {
