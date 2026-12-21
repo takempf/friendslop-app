@@ -39,7 +39,7 @@ export const sprayMaterial: Record<ImpactSurface, number> = {
   plywood: 1,
   steel: 2,
   glass: 3,
-  soft: 3,
+  soft: 6,
   obsidian: 4,
 };
 
@@ -83,7 +83,7 @@ export function impactSpray(
 }
 
 const shapes = /* glsl */ `
-  const int CLOUD = 0, PUFF = 1, SPARK = 2, CHIP = 3, SPLINTER = 4;
+  const int CLOUD = 0, PUFF = 1, SPARK = 2, CHIP = 3, SPLINTER = 4, SHARD = 5;
 `;
 
 // Plumes overlap heavily at close range. Bake ten units of the four noise
@@ -210,7 +210,8 @@ const vertexShader = /* glsl */ `
     vec3 s = random3(i+73.);
     float t = pointAge.w + .008;
     bool metal = reflectionMaterial.w == ${sprayMaterial.steel}.;
-    bool dust = !debris && i < (metal ? 2. : 6.);
+    bool glass = reflectionMaterial.w == ${sprayMaterial.glass}.;
+    bool dust = !debris && !glass && i < (metal ? 2. : 6.);
     bool spark = metal && !dust;
     float life = dust ? .12+.13*s.y : (spark ? .065+.125*s.y : .13+.19*s.y);
     if (debris) life = ${debrisLifetime}*(.6+.4*s.y);
@@ -235,6 +236,10 @@ const vertexShader = /* glsl */ `
       dir = .75*reflected + .2*n + radial*.9*sqrt(r.y);
       speed = 2.6+4.8*r.z;
       drag = 2.8;
+    } else if (glass) {
+      dir = reflected + radial*.72*sqrt(r.y);
+      speed = 1.6+5.2*r.z;
+      drag = 3.2;
     } else {
       float spread = dust ? .08 : (spark ? .11 : .16);
       dir = reflected + radial * spread * r.y;
@@ -270,7 +275,14 @@ const vertexShader = /* glsl */ `
       float spin = (s.z-.5)*(.16+12.*t);
       axis = cos(spin)*axis + sin(spin)*vec2(-axis.y,axis.x);
       vec3 chip;
-      if (wood) {
+      if (glass) {
+        // The shard flashes as its broad face turns through the light.
+        shape = SHARD;
+        float turn = abs(cos(6.283*s.z + (17.+21.*s.x)*t));
+        width = (.003+.007*s.x)*(.22+.78*turn);
+        extent = .006+.012*s.y+.001*rate;
+        chip = mix(vec3(.08,.19,.23),vec3(1.25,1.4,1.5),turn*turn);
+      } else if (wood) {
         // Slivers tumble end over end as their outward velocity decays.
         shape = SPLINTER;
         width = .005+.009*s.x;
@@ -286,6 +298,7 @@ const vertexShader = /* glsl */ `
         else chip = vec3(.34,.315,.29)*(.24+1.18*r.z);
       }
       tint = vec4(chip, min(1.,fade*3.));
+      if (glass) tint.a *= .67;
     }
     eye.xy += (vec2(axis.y,-axis.x)*coord.x*width + axis*coord.y*extent)*min(1.,fade*4.);
     gl_Position = projectionMatrix * eye;
@@ -317,6 +330,10 @@ const fragmentShader = /* glsl */ `
       coverage *= coverage;
     } else if (shape == SPARK) {
       coverage = 1.-smoothstep(.55,1.,d);
+    } else if (shape == SHARD) {
+      float edge = max(abs(coord.x-.17*coord.y)*1.55+.58*coord.y,abs(coord.y+.35*coord.x));
+      coverage = 1.-smoothstep(.83,1.,edge);
+      color += vec3(.45,.52,.56)*smoothstep(.48,.8,edge);
     } else if (shape == SPLINTER) {
       float ridge = coord.x+.1*coord.y;
       float edge = max(abs(ridge)/(.6-.31*coord.y),abs(coord.y+.21*coord.x));

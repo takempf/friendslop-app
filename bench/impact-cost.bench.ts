@@ -119,7 +119,7 @@ test("stone impact cost under sustained fire", async () => {
     );
     for (let i = 0; i < 128; i++) {
       const { point, spray } = shots[i];
-      const matrix = holePose(point, normal, String(i));
+      const matrix = holePose(point, normal, String(i), spray.surface);
       holes.setMatrixAt(i, matrix);
       holes.geometry.attributes.recess.setX(i, breakDepth * fracture);
       breaks.setMatrixAt(i, matrix.scale(scale));

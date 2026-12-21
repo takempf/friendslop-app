@@ -13,7 +13,7 @@ import {
 } from "three";
 import { grainField } from "@/level/concrete";
 import { randomStream } from "@/level/geometry";
-import { impactSeed } from "@/level/impactSurface";
+import { impactSeed, type ImpactSurface } from "@/level/impactSurface";
 
 export const holeSpan = 0.084;
 
@@ -116,12 +116,18 @@ export function holeBatch(capacity: number, targetRadius?: number) {
 }
 
 const forward = new Vector3(0, 0, 1);
-export function holePose(point: Vector3, normal: Vector3, id = "") {
+export function holePose(
+  point: Vector3,
+  normal: Vector3,
+  id = "",
+  surface?: ImpactSurface,
+) {
   const angle = point.x * 71 + point.y * 131 + point.z * 43 + impactSeed(id);
   // Uniform scale keeps the bore, the stone relief and its recess aligned.
-  const size =
+  const variation =
     0.82 +
     0.36 * randomStream(Math.imul(Math.round(angle * 1000), 0x9e3779b1))();
+  const size = surface === "obsidian" ? variation * 0.66 : variation;
   const q = new Quaternion()
     .setFromUnitVectors(forward, normal)
     .multiply(new Quaternion().setFromAxisAngle(forward, angle));

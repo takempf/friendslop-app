@@ -2,8 +2,11 @@ import { writeFileSync } from "node:fs";
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
   AmbientLight,
+  Box3,
   DirectionalLight,
+  Matrix4,
   Mesh,
+  OrthographicCamera,
   PerspectiveCamera,
   Raycaster,
   Scene,
@@ -18,6 +21,8 @@ import { impactBay, impactPanels } from "@/constants/range";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { PropWorld } from "@/gameplay/props/PropWorld";
 import { createDisplay } from "@/gameplay/props/display";
+import { GlassMarks } from "@/games/firingRange/glassMarks";
+import { prewarmImpact } from "@/games/firingRange/prewarmImpact";
 import {
   ImpactParticles,
   impactSpray,
@@ -28,8 +33,88 @@ import { impactSurface, isStone } from "@/level/impactSurface";
 import { Room } from "@/level/layout";
 import { makePalette } from "@/level/materials";
 import { materialSamples } from "@/level/range";
+import { metalEnvironment } from "@/level/reflections";
 import { distribution } from "@/utils/frameTiming";
 import { offscreen } from "./native";
+
+test("keeps glass bores clear through overlapping cracks and clips them at the pane edge", async () => {
+  const size = 384;
+  const { gl, canvas } = await offscreen(size, size);
+  const renderer = new WebGLRenderer({ canvas, context: gl });
+  renderer.setSize(size, size, false);
+  renderer.setClearColor(0xbcbcbc);
+  const environment = metalEnvironment();
+  const marks = new GlassMarks(2, environment);
+  const scene = new Scene();
+  scene.add(marks);
+  // Two pixels per millimetre, with the pane ending 55 mm right of centre.
+  const camera = new OrthographicCamera(-0.096, 0.096, 0.096, -0.096, 0.01, 3);
+  camera.position.z = 1;
+  const pane = new Box3(new Vector3(-1, -1, -0.0254), new Vector3(0.055, 1, 0));
+  const first = new Matrix4();
+  const second = new Matrix4().makeRotationZ(0.65).setPosition(0.04, 0, 0);
+  function draw(...poses: Matrix4[]) {
+    marks.count = 0;
+    for (const pose of poses) marks.mark(pose, pane, 1);
+    marks.finish();
+    renderer.render(scene, camera);
+    const data = new Uint8Array(size * size * 4);
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+    return data;
+  }
+  try {
+    prewarmImpact(scene, marks);
+    const bare = draw();
+    const warm = renderer.info.programs!.length;
+    const single = draw(first);
+    const both = draw(first, second);
+    expect(renderer.info.render.calls).toBe(1);
+    expect(renderer.info.programs!.length).toBe(warm);
+    let leak = 0,
+      dark = 0,
+      bright = 0,
+      covered = 0,
+      cracks = 0;
+    for (let i = 0; i < bare.length; i += 4) {
+      const x = ((i / 4) % size) - size / 2,
+        y = Math.floor(i / 4 / size) - size / 2;
+      const r = Math.hypot(x, y);
+      const neighbour = Math.hypot(x - 80, y) < 16;
+      if (r < 16 || neighbour || x > 112) leak += Math.abs(both[i] - bare[i]);
+      const delta = single[i] - bare[i];
+      if (neighbour && delta > 4) covered++;
+      if (r < 47 && delta < -20) dark++;
+      if (r < 90 && delta > 12) bright++;
+      if (r > 165 && Math.abs(delta) > 4) cracks++;
+    }
+    expect(leak).toBe(0);
+    expect(covered).toBeGreaterThan(100);
+    expect(bright).toBeGreaterThan(2000);
+    expect(dark).toBeGreaterThan(100);
+    expect(cracks).toBeGreaterThan(50);
+    // Removing a neighbour restores the original cracks. The reverse side
+    // shows the same damage, with a different reflection.
+    expect(draw(first).every((v, i) => v === single[i])).toBe(true);
+    camera.position.z = -1;
+    camera.lookAt(0, 0, 0);
+    const back = draw(first);
+    let changed = 0;
+    for (let i = 0; i < back.length; i += 4) {
+      const mirror = i + 4 * (size - 1 - 2 * ((i / 4) % size));
+      if (back[i] !== bare[i] && Math.abs(back[i] - single[mirror]) > 10)
+        changed++;
+    }
+    expect(changed).toBeGreaterThan(100);
+    expect(draw().every((v, i) => v === bare[i])).toBe(true);
+  } finally {
+    marks.dispose();
+    environment.dispose();
+    renderer.dispose();
+    gl.destroy();
+    vi.restoreAllMocks();
+  }
+});
 
 // Freeze the burst so every layer sees the same marks, spray ages, camera
 // and lighting. The gameplay replay separately measures live simulation.
@@ -71,14 +156,16 @@ test("renders and times the particle and decal layers on each range panel", asyn
     palette.probes.range,
     palette.environment,
   );
-  const holes = display.group.getObjectByName("props:bullet-holes")!;
+  const solid = display.group.getObjectByName("props:bullet-holes")!;
+  const glass = display.group.getObjectByName("props:glass-marks")!;
   const breaks = display.group.getObjectByName("props:stone-breaks")!;
   const particles = new ImpactParticles(materialBurst.rounds);
   scene.add(
     ...meshes,
     lamp,
     new AmbientLight(0xffffff, 1.45),
-    holes,
+    solid,
+    glass,
     breaks,
     particles,
   );
@@ -118,6 +205,8 @@ test("renders and times the particle and decal layers on each range panel", asyn
       }
       particles.finish();
       display.draw(props, 0, -1);
+      const holes = panel.surface === "glass" ? glass : solid;
+      expect(solid.visible && glass.visible).toBe(false);
       expect(holes.visible).toBe(true);
       expect(breaks.visible).toBe(isStone(panel.surface));
       materialView(panel, burstTime, camera.position, focus);

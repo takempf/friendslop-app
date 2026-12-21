@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { impactBay, impactPanels } from "@/constants/range";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { WEAPONS, stoneImpact } from "@/games/firingRange/weapons";
+import { holePose } from "@/games/firingRange/bulletHoles";
 import { fitMark } from "@/games/firingRange/wrappedMarks";
 import { surfaceQuery } from "@/level/geometry";
 import { impactSurface } from "@/level/impactSurface";
@@ -64,8 +65,14 @@ it.each(impactPanels)(
         stoneImpact("dragon").fracture,
       )!;
       expect(mark.wrap).toBeFalsy();
+      expect(!!mark.glass).toBe(panel.surface === "glass");
       expect(mark.variant >= 0).toBe(stone);
       expect(mark.obsidian).toBe(panel.id === "obsidian");
+      const base = holePose(hit.point, hit.normal, String(i));
+      expect(mark.pose.getMaxScaleOnAxis()).toBeCloseTo(
+        base.getMaxScaleOnAxis() * (panel.id === "obsidian" ? 0.66 : 1),
+        5,
+      );
     }
   },
 );

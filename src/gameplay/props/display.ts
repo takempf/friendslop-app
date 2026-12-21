@@ -25,6 +25,7 @@ import { drumMaterials } from "./drum";
 import { BlastEffects } from "./BlastEffects";
 import { grainOffset } from "./plywood";
 import { holeBatch } from "@/games/firingRange/bulletHoles";
+import { GlassMarks } from "@/games/firingRange/glassMarks";
 import { prewarmImpact } from "@/games/firingRange/prewarmImpact";
 import { fitMark, WrappedMarks } from "@/games/firingRange/wrappedMarks";
 import { breakDepth, stoneBreakBatch } from "@/games/firingRange/stoneBreaks";
@@ -247,10 +248,11 @@ export function createDisplay(
   const neutral = new Color(0xffffff);
   const obsidianRim = new Color(0x647999);
   holes.name = "props:bullet-holes";
+  const glass = new GlassMarks(propsWorld.markLimit, environment);
   const breaks = stoneBreakBatch(propsWorld.markLimit, environment);
   const wrapped = new WrappedMarks(holes.material, breaks.material);
   holes.setColorAt(0, neutral);
-  for (const mesh of [holes, breaks, wrapped.holes, wrapped.breaks])
+  for (const mesh of [holes, glass, breaks, wrapped.holes, wrapped.breaks])
     prewarmImpact(group, mesh);
   const recess = holes.geometry.getAttribute("recess");
   const patch = breaks.geometry.getAttribute("stonePatch");
@@ -266,7 +268,7 @@ export function createDisplay(
   function drawMarks(state: PropWorld) {
     let dirty = false;
     let breaksDirty = false;
-    holes.count = breaks.count = 0;
+    holes.count = glass.count = breaks.count = 0;
     for (const [
       id,
       { point, normal, prop, surface, fracture },
@@ -286,6 +288,10 @@ export function createDisplay(
         localMarks.set(point, local);
       }
       if (!local) continue;
+      if (local.glass) {
+        glass.mark(local.pose, local.glass, fracture);
+        continue;
+      }
       const transform = prop === undefined ? undefined : poses[prop];
       const { variant, obsidian } = local;
       const stone = variant >= 0;
@@ -330,6 +336,7 @@ export function createDisplay(
     if (breaksDirty)
       breaks.instanceMatrix.needsUpdate = patch.needsUpdate = true;
     holes.visible = holes.count > 0;
+    glass.finish();
     breaks.visible = breaks.count > 0;
   }
   const bolts = boltBatch(
@@ -345,6 +352,7 @@ export function createDisplay(
     cable,
     shadows,
     holes,
+    glass,
     breaks,
     wrapped.holes,
     wrapped.breaks,
@@ -458,6 +466,7 @@ export function createDisplay(
     },
     dispose() {
       wrapped.dispose();
+      glass.dispose();
       for (const id of damaged.keys()) clearDamage(id);
       drums.drum.map?.dispose();
       drums.explosive.map?.dispose();

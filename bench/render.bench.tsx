@@ -134,6 +134,7 @@ test("Summit gameplay frame budget", async () => {
     const batches = [
       "range:particles",
       "props:bullet-holes",
+      "props:glass-marks",
       "props:stone-breaks",
     ];
     if (!materialsOnly)

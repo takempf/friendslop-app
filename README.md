@@ -64,7 +64,7 @@ Each pass warms up all 15 scenes for 24 frames each, then measures 9,960 frames 
 
 ### Gunshot particles and decals
 
-Enter the firing range and turn right, opposite the control desk. The four numbered panels are concrete, glass, obsidian and wood. They use the same surfaces as the building and plywood props. The panels stay in place for repeated shots. Aim near an exposed edge to check how decals wrap.
+Enter the firing range and turn right, opposite the control desk. The four numbered panels are concrete, glass, obsidian and wood. They use the same surfaces as the building and plywood props. The panels stay in place for repeated shots. Aim near an exposed edge to check how decals wrap. On glass, cracks stop at the edge of the sheet. Fire a tight group and move sideways to see the rims catch the light while the centers stay clear.
 
 ```sh
 BENCH_MATERIALS=1 npm run benchmark -- bench/render.bench.tsx

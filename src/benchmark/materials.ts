@@ -103,7 +103,9 @@ export function panelEffects(
   return {
     hits,
     sprays,
-    holes: decals("props:bullet-holes"),
+    holes: decals(
+      panel.surface === "glass" ? "props:glass-marks" : "props:bullet-holes",
+    ),
     breaks: decals("props:stone-breaks"),
   };
 }

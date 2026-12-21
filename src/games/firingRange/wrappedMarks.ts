@@ -45,7 +45,18 @@ export function fitMark(
   const mesh = "mesh" in hit ? hit.mesh : prop!;
   const at = hit.point;
   const n = "mesh" in hit ? hit.normal : (hit.face?.normal ?? normal);
-  const pose = holePose(at, n, id);
+  const pose = holePose(at, n, id, surface);
+  // Glazing is planar. Clip the transparent fracture to its own sheet in
+  // the shader, without unfolding it onto the thin returns or rear face.
+  if (surface === "glass") {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    return {
+      pose,
+      glass: mesh.geometry.boundingBox!,
+      variant: -1,
+      obsidian: false,
+    };
+  }
   const span = isStone(surface) ? breakSpan * fracture : holeSpan;
   const wrap = fold(mesh, at, n, pose, span);
   const variant = isStone(surface)
