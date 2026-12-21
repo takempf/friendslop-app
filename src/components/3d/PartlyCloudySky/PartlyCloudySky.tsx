@@ -1,17 +1,16 @@
 import { useState, useEffect, useLayoutEffect, useRef, type JSX } from "react";
-import { useFrame, useLoader, useThree } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import {
   BackSide,
   DirectionalLight,
   HemisphereLight,
   Object3D,
-  TextureLoader,
+  type Texture,
   type Scene,
 } from "three";
 import { configureDaylightShadow, daylightDistance } from "@/level/windowLight";
 import { cacheDaylightShadows } from "@/level/shadowCache";
 import { Landscape } from "@/level/Landscape";
-import moonUrl from "@/level/sky/moon.webp";
 import { Stars } from "@/level/sky/Stars";
 import type { Daylight } from "@/level/Daylight";
 import { skyFragment, skyVertex } from "@/level/skyShader";
@@ -21,13 +20,14 @@ import { gameConfig, subscribeToConfig } from "@/config";
 export function PartlyCloudySky({
   sky,
   casters,
+  moonSurface,
   time = Date.now,
 }: {
   sky: Daylight;
   casters: Scene;
+  moonSurface: Texture;
   time?: () => number;
 }): JSX.Element {
-  const moonSurface = useLoader(TextureLoader, moonUrl);
   const [uniforms] = useState(() => ({
     ...sky.uniforms,
     moonSurface: { value: moonSurface },

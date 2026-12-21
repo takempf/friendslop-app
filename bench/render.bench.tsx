@@ -37,6 +37,11 @@ test("Summit gameplay frame budget", async () => {
   const width = Math.round((height * 16) / 9);
   const started = performance.now();
   const { gl, canvas } = await offscreen(width, height);
+  const palette = vi.spyOn(await import("@/level/materials"), "makePalette");
+  const building = vi.spyOn(
+    await import("@/level/architecture"),
+    "createArchitecture",
+  );
   const { BenchmarkScene } = await import("@/benchmark/BenchmarkScene");
   const { Replay } = await import("@/benchmark/replay");
   extend(THREE as unknown as Parameters<typeof extend>[0]);
@@ -92,6 +97,8 @@ test("Summit gameplay frame budget", async () => {
       gameConfig.sharpness = 0;
     }
     async function mount(pass: string) {
+      palette.mockClear();
+      building.mockClear();
       ready = false;
       const run = new Replay();
       const store = root.render(
@@ -105,6 +112,8 @@ test("Summit gameplay frame budget", async () => {
         </Suspense>,
       );
       await vi.waitFor(() => expect(ready).toBe(true), { timeout: 15000 });
+      expect(palette).toHaveBeenCalledOnce();
+      expect(building).toHaveBeenCalledOnce();
       const state = store.getState();
       expect(state.gl).toBe(renderer);
       expect([canvas.width, canvas.height]).toEqual([width, height]);

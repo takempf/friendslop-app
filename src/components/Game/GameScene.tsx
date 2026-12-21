@@ -1,3 +1,6 @@
+import { useLoader } from "@react-three/fiber";
+import { TextureLoader } from "three";
+import moonUrl from "@/level/sky/moon.webp";
 import { WorldAudio } from "@/audio/WorldAudio";
 import { WorldProps } from "@/gameplay/props/WorldProps";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
@@ -20,15 +23,7 @@ import { PHYSICS_PRIORITY, PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { EquipmentProvider } from "@/gameplay/EquipmentContext";
 import { gameConfig } from "@/config";
 
-/** Shared by the live session and the offline render benchmark. */
-export function GameScene({
-  active,
-  sceneHeight,
-  outputHeight,
-  generation = 0,
-  children,
-  benchmark,
-}: {
+interface GameSceneProps {
   active: boolean;
   sceneHeight: number;
   outputHeight: number;
@@ -40,7 +35,31 @@ export function GameScene({
     player: ReactNode;
     props: RefObject<SummitProps | null>;
   };
-}) {
+}
+
+/** Let Rapier and the moon texture suspend before allocating the level.
+ * React retries an uncommitted subtree from scratch on each suspension. */
+export function GameScene(props: GameSceneProps) {
+  return (
+    <Physics
+      gravity={[0, GRAVITY, 0]}
+      timeStep={PHYSICS_STEP}
+      updatePriority={PHYSICS_PRIORITY}
+    >
+      <LoadedScene {...props} />
+    </Physics>
+  );
+}
+
+function LoadedScene({
+  active,
+  sceneHeight,
+  outputHeight,
+  generation = 0,
+  children,
+  benchmark,
+}: GameSceneProps) {
+  const moonSurface = useLoader(TextureLoader, moonUrl);
   const [palette] = useState(makePalette);
   const [architecture] = useState(() => createArchitecture(palette));
   useEffect(() => () => architecture.dispose(), [architecture]);
@@ -51,6 +70,7 @@ export function GameScene({
   return (
     <>
       <PartlyCloudySky
+        moonSurface={moonSurface}
         casters={architecture.casters}
         sky={sky}
         time={benchmark?.skyTime}
@@ -60,30 +80,24 @@ export function GameScene({
         {children}
 
         <FiringRangeProvider now={benchmark?.now}>
-          <Physics
-            gravity={[0, GRAVITY, 0]}
-            timeStep={PHYSICS_STEP}
-            updatePriority={PHYSICS_PRIORITY}
-          >
-            {!benchmark && <WorldAudio />}
-            <TargetingManager />
-            <HilltopFacility
-              architecture={architecture}
-              liveScores={!benchmark}
-              palette={palette}
-              sky={sky}
-            />
-            <WorldProps
-              active={active}
-              probe={palette.probes.lab}
-              environment={palette.environment}
-              propsRef={benchmark?.props}
-            />
-            {benchmark?.player ?? <FirstPersonPlayer active={active} />}
-            <FiringRange active={active} environment={palette.environment} />
-            <RemotePlayers probes={palette.probes} />
-            <EquipmentSync />
-          </Physics>
+          {!benchmark && <WorldAudio />}
+          <TargetingManager />
+          <HilltopFacility
+            architecture={architecture}
+            liveScores={!benchmark}
+            palette={palette}
+            sky={sky}
+          />
+          <WorldProps
+            active={active}
+            probe={palette.probes.lab}
+            environment={palette.environment}
+            propsRef={benchmark?.props}
+          />
+          {benchmark?.player ?? <FirstPersonPlayer active={active} />}
+          <FiringRange active={active} environment={palette.environment} />
+          <RemotePlayers probes={palette.probes} />
+          <EquipmentSync />
         </FiringRangeProvider>
       </EquipmentProvider>
       {(sceneHeight !== outputHeight ||
