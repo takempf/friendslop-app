@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { InstancedMesh, Matrix4 } from "three";
 import { LAB, PEGS, pegCenters } from "@/constants/lab";
-import { panelBanks, panelPitch } from "@/level/fixtures";
+import { panelBanks, panelPitch } from "@/world/summit/fixtures/fixtures";
 
 // The ceiling panels don't have shadow maps. Project the fixed arms down
 // the wall in a single draw, widening the penumbra away from the mounts.

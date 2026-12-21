@@ -13,8 +13,8 @@ import {
   GRAPHICS_DEFAULTS,
   graphicsSnapshot,
   type GraphicsSettings,
-} from "@/graphics/settings";
-import { CRTRenderer } from "@/components/3d/CRTRenderer/CRTRenderer";
+} from "@/engine/rendering/settings";
+import { CRTRenderer } from "@/engine/rendering/postprocessing/CRTRenderer";
 import { offscreen } from "./native";
 
 test("presentation keeps the CRT fixed to output pixels while the scene and AA change", async () => {

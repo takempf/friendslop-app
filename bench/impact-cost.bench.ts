@@ -13,21 +13,21 @@ import {
   WebGLRenderer,
 } from "three";
 import { GRAVITY } from "@/constants/physics";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
-import { holePose, holeBatch } from "@/games/firingRange/bulletHoles";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
+import { holePose, holeBatch } from "@/gameplay/impacts/bulletHoles";
 import {
   ImpactParticles,
   impactSpray,
-} from "@/games/firingRange/ImpactParticles";
-import { StoneChunks } from "@/games/firingRange/StoneChunks";
-import { stoneBreakBatch, breakDepth } from "@/games/firingRange/stoneBreaks";
-import { stoneImpact, WEAPONS } from "@/games/firingRange/weapons";
-import { fitMark } from "@/games/firingRange/wrappedMarks";
+} from "@/gameplay/impacts/ImpactParticles";
+import { StoneChunks } from "@/gameplay/impacts/StoneChunks";
+import { stoneBreakBatch, breakDepth } from "@/gameplay/impacts/stoneBreaks";
+import { stoneImpact, WEAPONS } from "@/gameplay/equipment/weapons";
+import { fitMark } from "@/gameplay/impacts/wrappedMarks";
 import { gameConfig } from "@/config";
-import { metalEnvironment } from "@/level/reflections";
+import { metalEnvironment } from "@/world/summit/materials/reflections";
 import { offscreen } from "./native";
-import { registerImpactDust } from "@/graphics/impactDust";
-import { QUALITY_PRESETS } from "@/graphics/settings";
+import { registerImpactDust } from "@/engine/rendering/impactDust";
+import { QUALITY_PRESETS } from "@/engine/rendering/settings";
 import { impactPipeline } from "./impactPipeline";
 
 function stats(samples: number[]) {

@@ -6,9 +6,9 @@ import {
   Scene,
   WebGLRenderer,
 } from "three";
-import { createArchitecture } from "@/level/architecture";
-import { makePalette } from "@/level/materials";
-import { gates } from "@/level/fixtures";
+import { createArchitecture } from "@/world/summit/architecture/architecture";
+import { makePalette } from "@/world/summit/materials/materials";
+import { gates } from "@/world/summit/fixtures/fixtures";
 import { offscreen } from "./native";
 
 test("portal and box tests leave the first visible surface intact through every entrance", async () => {

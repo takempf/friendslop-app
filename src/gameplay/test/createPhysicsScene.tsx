@@ -3,8 +3,8 @@ import { createRoot, extend, useThree } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { type WebGLRenderer, Object3D } from "three";
 import { expect, vi, onTestFinished } from "vitest";
-import { PHYSICS_PRIORITY, PHYSICS_STEP } from "../frameOrder";
-import { BASE_FOV } from "@/components/3d/PlayerController/fieldOfView";
+import { PHYSICS_PRIORITY, PHYSICS_STEP } from "@/engine/physics/frameOrder";
+import { BASE_FOV } from "@/gameplay/player/fieldOfView";
 
 extend({ Object3D });
 

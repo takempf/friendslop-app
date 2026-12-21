@@ -1,11 +1,11 @@
 import { Vector3, type Camera } from "three";
-import type { InputFrame } from "@/input/actions";
-import type { PointerLockMode } from "@/hooks/usePointerLock";
+import type { InputFrame } from "@/engine/input/actions";
+import type { PointerLockMode } from "@/engine/input/usePointerLock";
 import {
   distribution,
   longFrameMs as defaultThreshold,
 } from "@/utils/frameTiming";
-import { PHYSICS_STEP } from "./frameOrder";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 
 // Keep 15 seconds at 120 Hz. A new Play starts with an empty history.
 export const traceCapacity = 1800;

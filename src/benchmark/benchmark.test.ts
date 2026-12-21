@@ -1,17 +1,17 @@
 import { PerspectiveCamera } from "three";
 import { expect, it, vi } from "vitest";
 import { Doc } from "yjs";
-import { SharedWorld } from "@/sync/SharedWorld";
+import { SharedWorld } from "@/engine/networking/SharedWorld";
 import { HOOPS } from "@/constants/basketball";
 import { shotValue } from "@/games/basketball/scoring";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
-import { SHOT_SCOPE } from "@/games/firingRange/RangeSession";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
+import { SHOT_SCOPE } from "@/gameplay/impacts/events";
 import {
   advanceWeapon,
   reloadWeapon,
   freshWeapon,
   WEAPONS,
-} from "@/games/firingRange/weapons";
+} from "@/gameplay/equipment/weapons";
 import { Replay } from "./replay";
 import { playback } from "./playback";
 import { runUncapped } from "./uncapped";

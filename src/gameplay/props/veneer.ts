@@ -4,7 +4,7 @@ import {
   LinearMipmapLinearFilter,
   RepeatWrapping,
 } from "three";
-import { randomStream } from "@/level/geometry";
+import { randomStream } from "@/world/summit/architecture/geometry";
 
 const size = 512;
 

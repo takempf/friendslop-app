@@ -1,13 +1,13 @@
 import { useRapier } from "@react-three/rapier";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
-import type { Cast } from "./ballistics";
+import type { Cast } from "./ballistics/ballistics";
 import { Quaternion, Raycaster, Vector3, type Vector3Like } from "three";
-import { propData } from "@/gameplay/props/PropWorld";
-import { fixedSurfaces, impactSurface } from "@/level/impactSurface";
-import { surfaceQuery } from "@/level/geometry";
-import { rooms } from "@/level/layout";
-import { useEquipment } from "@/gameplay/EquipmentContext";
-import { EQUIPMENT, GUNS } from "@/gameplay/equipment";
+import { propData } from "@/gameplay/props/propBodies";
+import { fixedSurfaces, impactSurface } from "@/gameplay/impacts/impactSurface";
+import { surfaceQuery } from "@/world/summit/architecture/geometry";
+import { rooms } from "@/world/summit/layout";
+import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
+import { EQUIPMENT, GUNS } from "@/gameplay/equipment/equipment";
 import { useRangeSession } from "./FiringRangeProvider";
 
 // The gun and its holder must never obstruct their own muzzle.

@@ -17,26 +17,27 @@ import {
   Vector3,
   Vector4,
 } from "three";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { LAB, POOL } from "@/constants/lab";
 import {
   reflectionQuality,
   roomProjection,
   type RoomProbe,
-} from "@/level/reflections";
-import type { FacilityView } from "@/level/visibility";
-import { props, type PropWorld, type Model } from "./PropWorld";
+} from "@/world/summit/materials/reflections";
+import type { FacilityView } from "@/world/summit/architecture/visibility";
+import { props, type Model } from "./propBodies";
+import { type PropWorld } from "./PropWorld";
 import { crateFaces, crateHalf, thickness, type PanelState } from "./crate";
 import { boltBatch, propGeometry } from "./models";
 import { drumMaterials } from "./drum";
 import { BlastEffects } from "./BlastEffects";
 import { grainOffset } from "./plywood";
 import { shadeWoodImpact } from "./woodImpact";
-import { holeBatch } from "@/games/firingRange/bulletHoles";
-import { GlassMarks } from "@/games/firingRange/glassMarks";
-import { prewarmImpact } from "@/games/firingRange/prewarmImpact";
-import { fitMark, WrappedMarks } from "@/games/firingRange/wrappedMarks";
-import { breakDepth, stoneBreakBatch } from "@/games/firingRange/stoneBreaks";
+import { holeBatch } from "@/gameplay/impacts/bulletHoles";
+import { GlassMarks } from "@/gameplay/impacts/glassMarks";
+import { prewarmImpact } from "@/gameplay/impacts/prewarmImpact";
+import { fitMark, WrappedMarks } from "@/gameplay/impacts/wrappedMarks";
+import { breakDepth, stoneBreakBatch } from "@/gameplay/impacts/stoneBreaks";
 
 function waterSurface(probe: RoomProbe) {
   const waves = Array.from({ length: 6 }, () => new Vector4(0, 0, -10, 0));

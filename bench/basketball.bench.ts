@@ -8,9 +8,9 @@ import {
   WebGLRenderer,
 } from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import { createBasketballs } from "@/components/3d/Basketballs/basketball";
+import { createBasketballs } from "@/games/basketball/ball/basketball";
 import { BALL_RADIUS } from "@/constants/basketball";
-import { metalEnvironment } from "@/level/reflections";
+import { metalEnvironment } from "@/world/summit/materials/reflections";
 import { offscreen } from "./native";
 
 test("basketball panels, contrasting seams and the mark survive a half turn", async () => {

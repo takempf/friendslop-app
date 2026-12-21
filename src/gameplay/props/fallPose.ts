@@ -1,5 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from "three";
-import type { Model } from "./PropWorld";
+import type { Model } from "./propBodies";
 
 /** A short, looping motion layered onto the joint springs. No body is
  * animated directly, so a peg, a wall or a grip can interrupt the reach. */

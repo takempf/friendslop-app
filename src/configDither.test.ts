@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { gameConfig, updateConfig, subscribeToConfig } from "@/config";
-import { ditherVert, fragDither } from "@/components/3d/Dither/ditherShader";
+import {
+  ditherVert,
+  fragDither,
+} from "@/engine/rendering/postprocessing/ditherShader";
 
 describe("dither configuration & shader", () => {
   beforeEach(() => {

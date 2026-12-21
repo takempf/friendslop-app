@@ -9,20 +9,20 @@ import {
   RANGE,
   TARGETS,
 } from "@/constants/range";
-import { Targets } from "./Targets";
-import { DistanceMarkers } from "./DistanceMarkers";
-import { RoomContents } from "@/level/RoomContents";
-import { WorldSign } from "@/gameplay/WorldSign";
+import { Targets } from "./targets/Targets";
+import { DistanceMarkers } from "./targets/DistanceMarkers";
+import { RoomContents } from "@/world/summit/RoomContents";
+import { WorldSign } from "@/gameplay/interactions/WorldSign";
 import { RANGE_STANDS } from "@/constants/weaponStands";
-import { WeaponLabels } from "./WeaponLabels";
+import { WeaponLabels } from "./weapons/WeaponLabels";
 import { LaneButton, RangeConsole } from "./RangeControls";
-import { useEquipment } from "@/gameplay/EquipmentContext";
-import { EQUIPMENT } from "@/gameplay/equipment";
-import { useGameSync } from "@/sync/GameSyncProvider";
-import { targetingSystem } from "@/targeting/TargetingSystem";
-import type { TargetProvider } from "@/targeting/types";
+import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
+import { EQUIPMENT } from "@/gameplay/equipment/equipment";
+import { useGameSync } from "@/engine/networking/GameSyncProvider";
+import { targetingSystem } from "@/engine/targeting/TargetingSystem";
+import type { TargetProvider } from "@/engine/targeting/types";
 import { useRangeSession } from "./FiringRangeProvider";
-import { Guns } from "./Guns";
+import { Guns } from "./weapons/Guns";
 import type { Texture } from "three";
 import { RangeEffects } from "./RangeEffects";
 import {
@@ -31,8 +31,8 @@ import {
   formatTime,
   targetHitDistance,
   type Trial,
-} from "./trials";
-import { WEAPONS } from "./weapons";
+} from "./trials/trials";
+import { WEAPONS } from "@/gameplay/equipment/weapons";
 
 // The readout is a live region. Retain its text nodes between visible changes.
 function updateText(node: Element | null, text: string) {

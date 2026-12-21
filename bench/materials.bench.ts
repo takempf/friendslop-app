@@ -18,22 +18,22 @@ import { burstTime, materialBurst, materialView } from "@/benchmark/materials";
 import { benchmarkHeight } from "@/benchmark/route";
 import { GRAVITY } from "@/constants/physics";
 import { impactBay, impactPanels } from "@/constants/range";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { PropWorld } from "@/gameplay/props/PropWorld";
 import { createDisplay } from "@/gameplay/props/display";
-import { GlassMarks } from "@/games/firingRange/glassMarks";
-import { prewarmImpact } from "@/games/firingRange/prewarmImpact";
+import { GlassMarks } from "@/gameplay/impacts/glassMarks";
+import { prewarmImpact } from "@/gameplay/impacts/prewarmImpact";
 import {
   ImpactParticles,
   impactSpray,
-} from "@/games/firingRange/ImpactParticles";
-import { stoneImpact } from "@/games/firingRange/weapons";
-import { batchRoom, surfaceQuery } from "@/level/geometry";
-import { impactSurface, isStone } from "@/level/impactSurface";
-import { Room } from "@/level/layout";
-import { makePalette } from "@/level/materials";
-import { materialSamples } from "@/level/range";
-import { metalEnvironment } from "@/level/reflections";
+} from "@/gameplay/impacts/ImpactParticles";
+import { stoneImpact } from "@/gameplay/equipment/weapons";
+import { batchRoom, surfaceQuery } from "@/world/summit/architecture/geometry";
+import { impactSurface, isStone } from "@/gameplay/impacts/impactSurface";
+import { Room } from "@/world/summit/layout";
+import { makePalette } from "@/world/summit/materials/materials";
+import { materialSamples } from "@/world/summit/fixtures/range";
+import { metalEnvironment } from "@/world/summit/materials/reflections";
 import { distribution } from "@/utils/frameTiming";
 import { offscreen } from "./native";
 

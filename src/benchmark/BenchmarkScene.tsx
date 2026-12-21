@@ -13,14 +13,20 @@ import {
   type RapierRigidBody,
 } from "@react-three/rapier";
 import { Vector3 } from "three";
-import { GameScene } from "@/components/Game/GameScene";
+import { GameScene } from "@/app/GameScene";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
-import type { PlayerController } from "@/components/3d/PlayerController/PlayerController";
+import type { PlayerController } from "@/gameplay/player/PlayerController";
 import { PLAYER_COLLISION_GROUPS } from "@/constants/physics";
-import { useEquipment } from "@/gameplay/EquipmentContext";
-import { useEquipmentController } from "@/gameplay/EquipmentController";
-import { physicsRemainder, PLAYER_VIEW_PRIORITY } from "@/gameplay/frameOrder";
-import { GameSyncProvider, useGameSync } from "@/sync/GameSyncProvider";
+import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
+import { useEquipmentController } from "@/gameplay/equipment/EquipmentController";
+import {
+  physicsRemainder,
+  PLAYER_VIEW_PRIORITY,
+} from "@/engine/physics/frameOrder";
+import {
+  GameSyncProvider,
+  useGameSync,
+} from "@/engine/networking/GameSyncProvider";
 import { benchmarkHeight } from "./route";
 import type { Replay } from "./replay";
 

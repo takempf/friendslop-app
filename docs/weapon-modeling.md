@@ -64,7 +64,7 @@ Select a visible mesh in Blender and open **Object Properties → Custom Propert
 
 ### Check the grip in Blender
 
-The [weapon definition](../src/games/firingRange/weapons.ts) specifies 32 rounds. The [flight model](../src/games/firingRange/ballistics.ts) has no cartridge dimensions. I used the widest part of the [brass effect](../src/games/firingRange/casings.ts) as a visual reference for the guide diameter (9.9 mm) and assumed a 27 mm overall length for the fictional game round. The 32 guides occupy two columns of 16. This is a visual volume check. The shape leaves out internal operating parts.
+The [weapon definition](../src/gameplay/equipment/weapons.ts) specifies 32 rounds. The [flight model](../src/games/firingRange/ballistics/ballistics.ts) has no cartridge dimensions. I used the widest part of the [brass effect](../src/games/firingRange/weapons/casings.ts) as a visual reference for the guide diameter (9.9 mm) and assumed a 27 mm overall length for the fictional game round. The 32 guides occupy two columns of 16. This is a visual volume check. The shape leaves out internal operating parts.
 
 - At frame 1, enable the **Fit study** collection in the Outliner and use X-ray to see the guides inside the grip and lower receiver. Only the magazine base projects below the grip.
 - Scrub to frame 3 for the trigger and bolt motion. The reload starts at frame 30, clears the grip at frame 87 and seats at frame 131. The timeline runs at 120 fps.
@@ -83,9 +83,9 @@ First person keeps the detailed mesh. Other copies switch to a static assembly b
 
 The counts exclude shadows and effects. Moving pieces use the shot clock and a shared reload timestamp. Only the seated assembly contributes to the pickup collider.
 
-Run from the repository root with Blender on the command path. The exporter reads the saved source and replaces `src/games/firingRange/vesper.bin`. It checks for missing purpose notes, checks the guides, samples each frame of magazine withdrawal and leaves the source unchanged. Mesh custom properties select the rigid part (`part`) and visibility (`lod` of 0 for Blender only, 1 for close views or 2 for both levels). The game uses matching trigger and magazine transforms in [cmp.ts](../src/games/firingRange/cmp.ts).
+Run from the repository root with Blender on the command path. The exporter reads the saved source and replaces `src/assets/models/weapons/vesper.bin`. It checks for missing purpose notes, checks the guides, samples each frame of magazine withdrawal and leaves the source unchanged. Mesh custom properties select the rigid part (`part`) and visibility (`lod` of 0 for Blender only, 1 for close views or 2 for both levels). The game uses matching trigger and magazine transforms in [cmp.ts](../src/games/firingRange/weapons/cmp.ts).
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python scripts/export-vesper.py
-npm test -- src/games/firingRange src/gameplay/HeldClearance.test.ts src/gameplay/physicsPresentation.test.tsx
+npm test -- src/games/firingRange src/gameplay/equipment/HeldClearance.test.ts src/gameplay/physicsPresentation.test.tsx
 ```

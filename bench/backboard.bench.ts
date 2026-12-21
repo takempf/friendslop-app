@@ -11,9 +11,9 @@ import {
   WebGLRenderer,
 } from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import { bakeSpill } from "@/level/lighting";
-import { makePalette } from "@/level/materials";
-import { createBackboardDisplay } from "@/components/3d/BasketballHoop/backboard";
+import { bakeSpill } from "@/world/summit/lighting/lighting";
+import { makePalette } from "@/world/summit/materials/materials";
+import { createBackboardDisplay } from "@/games/basketball/hoop/backboard";
 import {
   BACKBOARD_SQUARE_HEIGHT,
   BACKBOARD_SQUARE_STROKE,

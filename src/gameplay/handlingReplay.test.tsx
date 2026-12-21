@@ -8,7 +8,7 @@ import * as Y from "yjs";
 import {
   reticleCircleElement,
   reticleDotElement,
-} from "@/components/HUD/Reticle/reticleCircleElement";
+} from "@/ui/hud/reticleCircleElement";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import { TARGETS } from "@/constants/range";
 import { gameConfig } from "@/config";
@@ -17,28 +17,31 @@ import {
   FiringRangeProvider,
   useRangeSession,
 } from "@/games/firingRange/FiringRangeProvider";
-import { SHOT_SCOPE } from "@/games/firingRange/RangeSession";
-import { flightPosition, MAX_DISTANCE } from "@/games/firingRange/ballistics";
-import { boreY } from "@/games/firingRange/gunModels";
-import { WEAPONS } from "@/games/firingRange/weapons";
-import { InputManager } from "@/input/InputManager";
-import { SharedWorld } from "@/sync/SharedWorld";
-import { aimState } from "@/targeting/aimState";
-import { targetingSystem } from "@/targeting/TargetingSystem";
-import { TargetingManager } from "@/targeting/TargetingManager";
-import { EquipmentProvider, useEquipment } from "./EquipmentContext";
-import { GUNS } from "./equipment";
-import { INPUT_PRIORITY } from "./frameOrder";
+import { SHOT_SCOPE } from "@/gameplay/impacts/events";
+import {
+  flightPosition,
+  MAX_DISTANCE,
+} from "@/games/firingRange/ballistics/ballistics";
+import { boreY } from "@/games/firingRange/weapons/gunModels";
+import { WEAPONS } from "@/gameplay/equipment/weapons";
+import { InputManager } from "@/engine/input/InputManager";
+import { SharedWorld } from "@/engine/networking/SharedWorld";
+import { aimState } from "@/engine/targeting/aimState";
+import { targetingSystem } from "@/engine/targeting/TargetingSystem";
+import { TargetingManager } from "@/engine/targeting/TargetingManager";
+import { EquipmentProvider, useEquipment } from "./equipment/EquipmentContext";
+import { GUNS } from "./equipment/equipment";
+import { INPUT_PRIORITY } from "@/engine/physics/frameOrder";
 import { createPhysicsScene } from "./test/createPhysicsScene";
 
 let input: InputManager;
 const doc = new Y.Doc();
 const world = new SharedWorld(doc);
-vi.mock("@/input/useInput", () => ({ useInput: () => input }));
-vi.mock("@/audio/AudioManager", () => ({
+vi.mock("@/engine/input/useInput", () => ({ useInput: () => input }));
+vi.mock("@/engine/audio/AudioManager", () => ({
   audioManager: { updateListener: vi.fn(), setRoom: vi.fn() },
 }));
-vi.mock("@/sync/GameSyncProvider", () => ({
+vi.mock("@/engine/networking/GameSyncProvider", () => ({
   useGameSync: () => ({
     myId: 1,
     sync: { world },

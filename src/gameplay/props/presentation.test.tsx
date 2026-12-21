@@ -10,28 +10,31 @@ import {
   Vector3,
 } from "three";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { interactionPromptElement } from "@/components/HUD/Reticle/reticleCircleElement";
+import { interactionPromptElement } from "@/ui/hud/reticleCircleElement";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
-import { InputManager } from "@/input/InputManager";
-import { TargetingManager } from "@/targeting/TargetingManager";
-import type { RoomProbe } from "@/level/reflections";
-import { EquipmentProvider, useEquipment } from "../EquipmentContext";
-import { INPUT_PRIORITY } from "../frameOrder";
-import { createPhysicsScene } from "../test/createPhysicsScene";
+import { InputManager } from "@/engine/input/InputManager";
+import { TargetingManager } from "@/engine/targeting/TargetingManager";
+import type { RoomProbe } from "@/world/summit/materials/reflections";
+import {
+  EquipmentProvider,
+  useEquipment,
+} from "@/gameplay/equipment/EquipmentContext";
+import { INPUT_PRIORITY } from "@/engine/physics/frameOrder";
+import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { WorldProps } from "./WorldProps";
 
 extend({ Group, InstancedMesh, PlaneGeometry, ShaderMaterial });
 let input: InputManager;
-vi.mock("@/input/useInput", () => ({ useInput: () => input }));
-vi.mock("@/gameplay/WorldSign", () => ({ WorldSign: () => null }));
-vi.mock("@/components/3d/ControlScreen/ControlScreen", () => ({
+vi.mock("@/engine/input/useInput", () => ({ useInput: () => input }));
+vi.mock("@/gameplay/interactions/WorldSign", () => ({ WorldSign: () => null }));
+vi.mock("@/gameplay/interactions/ControlScreen", () => ({
   ControlScreen: () => null,
 }));
-vi.mock("@/audio/AudioManager", () => ({
+vi.mock("@/engine/audio/AudioManager", () => ({
   audioManager: { updateListener: vi.fn(), setRoom: vi.fn() },
 }));
-vi.mock("@/sync/GameSyncProvider", () => ({
+vi.mock("@/engine/networking/GameSyncProvider", () => ({
   useGameSync: () => ({
     myId: 1,
     getPlayers: () => new Map(),

@@ -4,19 +4,22 @@ import { basename, delimiter } from "node:path";
 import { useFrame } from "@react-three/fiber";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
+import {
+  EquipmentProvider,
+  useEquipment,
+} from "@/gameplay/equipment/EquipmentContext";
 import {
   INPUT_PRIORITY,
   MAX_PHYSICS_DELTA,
   PHYSICS_PRIORITY,
   PHYSICS_STEP,
-} from "@/gameplay/frameOrder";
+} from "@/engine/physics/frameOrder";
 import { FrameTrace, summarizeTiming } from "@/gameplay/frameTrace";
 import { metrics } from "@/gameplay/metrics";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
-import { InputManager } from "@/input/InputManager";
+import { InputManager } from "@/engine/input/InputManager";
 import { distribution } from "@/utils/frameTiming";
 
 // The graphics benchmark scripts the camera. Here we drive the actual player
@@ -31,7 +34,7 @@ const input = new InputManager([
     },
   },
 ]);
-vi.mock("@/input/useInput", () => ({ useInput: () => input }));
+vi.mock("@/engine/input/useInput", () => ({ useInput: () => input }));
 
 const cases = [
   { name: "120 Hz", ms: Array<number>(240).fill(1000 / 120), between: 120 },

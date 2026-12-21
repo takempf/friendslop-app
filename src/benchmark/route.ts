@@ -1,8 +1,8 @@
 import { budgetMs, targetFps } from "@/utils/frameTiming";
 import { MathUtils, Vector3, type Camera } from "three";
-import { DAY_MS } from "@/level/Daylight";
+import { DAY_MS } from "@/world/environment/sky/Daylight";
 import { COURT, HOOPS } from "@/constants/basketball";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import {
   BARREL_RAMP,
   BLAST_BAY,

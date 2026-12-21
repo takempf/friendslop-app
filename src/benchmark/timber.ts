@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 import { POOL } from "@/constants/lab";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
-import { WEAPONS } from "@/games/firingRange/weapons";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
+import { WEAPONS } from "@/gameplay/equipment/weapons";
 
 const rifle = WEAPONS.dragon;
 const burstTicks = Math.round((rifle.magazine * rifle.interval) / PHYSICS_STEP);

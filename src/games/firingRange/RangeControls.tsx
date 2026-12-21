@@ -2,17 +2,17 @@ import { useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Mesh, MeshBasicMaterial } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { ControlScreen } from "@/components/3d/ControlScreen/ControlScreen";
+import { ControlScreen } from "@/gameplay/interactions/ControlScreen";
 import { LAB } from "@/constants/lab";
 import { RANGE_DESK, trialButton } from "@/constants/range";
-import { useEquipment } from "@/gameplay/EquipmentContext";
-import { EQUIPMENT } from "@/gameplay/equipment";
-import { WorldAction } from "@/gameplay/WorldAction";
-import { WorldSign } from "@/gameplay/WorldSign";
-import { PLATE_SCOPE } from "@/level/plates";
-import { aimState } from "@/targeting/aimState";
+import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
+import { EQUIPMENT } from "@/gameplay/equipment/equipment";
+import { WorldAction } from "@/gameplay/interactions/WorldAction";
+import { WorldSign } from "@/gameplay/interactions/WorldSign";
+import { PLATE_SCOPE } from "@/world/summit/plates";
+import { aimState } from "@/engine/targeting/aimState";
 import { useRangeSession } from "./FiringRangeProvider";
-import { formatTime, RUN_SECONDS, type Trial } from "./trials";
+import { formatTime, RUN_SECONDS, type Trial } from "./trials/trials";
 
 function drawTarget(ctx: CanvasRenderingContext2D) {
   ctx.lineWidth = 5;

@@ -1,7 +1,7 @@
 import { Panel } from "tk-design-system";
-import styles from "@/components/HUD/StatusPanel.module.css";
+import styles from "@/ui/hud/StatusPanel.module.css";
 import { TARGETS } from "@/constants/range";
-import { TARGET_HP } from "./trials";
+import { TARGET_HP } from "./trials/trials";
 
 export function RangeHUD() {
   return (

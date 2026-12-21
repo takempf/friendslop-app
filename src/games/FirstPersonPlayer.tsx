@@ -1,18 +1,18 @@
-import { atriumSpawn } from "@/level/layout";
-import { useGameSync } from "@/sync/GameSyncProvider";
+import { atriumSpawn } from "@/world/summit/layout";
+import { useGameSync } from "@/engine/networking/GameSyncProvider";
 import { useMemo, useState } from "react";
 import { useRangeSession } from "./firingRange/FiringRangeProvider";
-import { gunRules } from "./firingRange/projectiles";
-import { SimulationBridge } from "@/engine/SimulationBridge";
+import { gunRules } from "./firingRange/ballistics/projectiles";
+import { SimulationBridge } from "@/engine/simulation/SimulationBridge";
 import { basketballRules } from "./basketball/scoring";
 import { useRangeRules } from "./firingRange/useRangeRules";
-import { useGunBehavior } from "./firingRange/useGunBehavior";
+import { useGunBehavior } from "./firingRange/weapons/useGunBehavior";
 import {
   PlayerController,
   type Spawn,
-} from "@/components/3d/PlayerController/PlayerController";
+} from "@/gameplay/player/PlayerController";
 import { useBasketballBehavior } from "./basketball/useBasketballBehavior";
-import { useChallengeRules } from "./basketball/useChallengeRules";
+import { useChallengeRules } from "./basketball/challenge/useChallengeRules";
 
 /** Game-specific composition; the shared player knows no sport rules. */
 export function FirstPersonPlayer({

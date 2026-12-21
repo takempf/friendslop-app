@@ -1,10 +1,10 @@
 import { createRequire } from "node:module";
 import { setTimeout as wait } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
-import { VoiceStats } from "@/sync/voiceStats";
+import { VoiceStats } from "@/engine/networking/voiceStats";
 import { WebrtcConn } from "y-webrtc";
-import { YjsWebRtcAdapter } from "@/sync/YjsWebRtcAdapter";
-import { RoomAcoustics } from "@/audio/RoomAcoustics";
+import { YjsWebRtcAdapter } from "@/engine/networking/YjsWebRtcAdapter";
+import { RoomAcoustics } from "@/engine/audio/RoomAcoustics";
 
 const native = createRequire(
   new URL("../../node_modules/.voice/index.js", import.meta.url),

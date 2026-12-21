@@ -1,11 +1,14 @@
 import { Quaternion, Vector3 } from "three";
 import { LAB_SCOPE, POOL } from "@/constants/lab";
-import type { ISharedWorld, SessionRecord } from "@/sync/ISharedWorld";
-import type { HeldProp } from "@/gameplay/EquipmentBehavior";
-import { IMPACT_SCOPE, SHOT_SCOPE } from "@/games/firingRange/RangeSession";
-import { shotImpulse, stoneImpact } from "@/games/firingRange/weapons";
-import type { SummitProps } from "@/level/props";
-import { isImpactSurface } from "@/level/impactSurface";
+import type {
+  ISharedWorld,
+  SessionRecord,
+} from "@/engine/networking/ISharedWorld";
+import type { HeldProp } from "@/gameplay/equipment/EquipmentBehavior";
+import { IMPACT_SCOPE, SHOT_SCOPE } from "@/gameplay/impacts/events";
+import { shotImpulse, stoneImpact } from "@/gameplay/equipment/weapons";
+import type { SummitProps } from "@/world/summit/props";
+import { isImpactSurface } from "@/gameplay/impacts/impactSurface";
 import { crateFaces, sheetHealth } from "./crate";
 import { blastContacts, ignitionChain } from "./blast";
 

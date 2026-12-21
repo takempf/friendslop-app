@@ -1,4 +1,4 @@
-import { cosmeticCount } from "@/graphics/effects";
+import { cosmeticCount } from "@/engine/rendering/effects";
 import type Rapier from "@dimforge/rapier3d-compat";
 import {
   Sphere,

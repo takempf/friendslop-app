@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { PerspectiveCamera } from "three";
 import { expect, it, vi } from "vitest";
-import { GraphicsTab } from "@/components/GameMenu/tabs/GraphicsTab";
+import { GraphicsTab } from "@/ui/menu/tabs/GraphicsTab";
 import Benchmark from "./Benchmark";
 import { Replay } from "./replay";
 import { route, scenes, warmupFrames } from "./route";
@@ -21,12 +21,12 @@ const getParameter = vi.fn();
 const beginQuery = vi.fn();
 const endQuery = vi.fn();
 
-vi.mock("@/components/Game/GameCanvas", () => ({
+vi.mock("@/app/GameCanvas", () => ({
   GameCanvas: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("./BenchmarkScene", () => ({ BenchmarkScene: () => null }));
 vi.mock("@/games/firingRange/RangeHUD", () => ({ RangeHUD: () => null }));
-vi.mock("@/components/HUD/Reticle/Reticle", () => ({ Reticle: () => null }));
+vi.mock("@/ui/hud/Reticle", () => ({ Reticle: () => null }));
 vi.mock("@react-three/fiber", () => ({
   useThree: () => () => ({
     camera: new PerspectiveCamera(),
@@ -142,9 +142,9 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     vi.spyOn(performance, "now").mockImplementation(() => time);
     await act(async () => benchmark.render(<Benchmark />));
     // Fake 16 ms display intervals through the warmup and all gameplay.
-    await act(async () => vi.advanceTimersByTimeAsync(rendered * 16));
+    await act(async () => void vi.advanceTimersByTime(rendered * 16));
     expect(readPixels).not.toHaveBeenCalled();
-    await act(async () => vi.advanceTimersByTimeAsync(16));
+    await act(async () => void vi.advanceTimersByTime(16));
     expect(page.textContent).toContain("Uncapped · warmup");
     expect(
       page.querySelector('[aria-label="Performance by scene"]'),
@@ -234,7 +234,7 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     getParameter.mockReturnValue(false);
     getQueryParameter.mockImplementation((_, key) => (key === 1 ? true : 3e6));
     await act(async () => benchmark.render(<Benchmark key="retry" />));
-    await act(async () => vi.advanceTimersByTimeAsync((rendered + 1) * 16));
+    await act(async () => void vi.advanceTimersByTime((rendered + 1) * 16));
     await runTasks(warmup + 3);
     expect(page.textContent).toContain("Uncapped · Atrium");
     await act(async () => {
@@ -256,7 +256,7 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     beginQuery.mockClear();
     endQuery.mockClear();
     await act(async () => benchmark.render(<Benchmark key="with-timer" />));
-    await act(async () => vi.advanceTimersByTimeAsync((rendered + 1) * 16));
+    await act(async () => void vi.advanceTimersByTime((rendered + 1) * 16));
     await runTasks();
     expect(beginQuery).toHaveBeenCalledTimes(queries);
     expect(endQuery).toHaveBeenCalledTimes(queries);
@@ -270,7 +270,7 @@ it("links to the display benchmark and updates Graphics only after a complete ru
       throw Error("Incomplete gameplay in benchmark. Check madeThree.");
     });
     await act(async () => benchmark.render(<Benchmark key="incomplete" />));
-    await act(async () => vi.advanceTimersByTimeAsync((rendered + 1) * 16));
+    await act(async () => void vi.advanceTimersByTime((rendered + 1) * 16));
     expect(page.querySelector('[role="alert"]')?.textContent).toContain(
       "Check madeThree",
     );

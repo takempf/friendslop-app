@@ -4,9 +4,9 @@ import {
   LinearMipmapLinearFilter,
   type WebGLProgramParametersWithUniforms,
 } from "three";
-import { grainField } from "@/level/concrete";
-import { randomStream } from "@/level/geometry";
-import { impactSeed } from "@/level/impactSurface";
+import { grainField } from "@/world/summit/materials/concrete";
+import { randomStream } from "@/world/summit/architecture/geometry";
+import { impactSeed } from "@/gameplay/impacts/impactSurface";
 
 // Zero is an ordinary vertex (intact veneer, hardware or a non-wood bore).
 export function woodPatch(id: string) {

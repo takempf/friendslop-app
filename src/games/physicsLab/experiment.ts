@@ -8,7 +8,8 @@ import {
   PEGS,
   POOL,
 } from "@/constants/lab";
-import { props, type PropWorld } from "@/gameplay/props/PropWorld";
+import { props } from "@/gameplay/props/propBodies";
+import { type PropWorld } from "@/gameplay/props/PropWorld";
 import { buildRagdoll } from "@/gameplay/props/ragdoll";
 import {
   buildWall,

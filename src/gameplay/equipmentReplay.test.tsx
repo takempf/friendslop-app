@@ -11,18 +11,18 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { BASKET_CUE } from "@/games/basketball/scoring";
-import { HANDLING_CUE } from "@/audio/handling";
+import { HANDLING_CUE } from "@/engine/audio/handling";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
-import { TouchSource } from "@/input/sources/TouchSource";
-import { GamepadSource } from "@/input/sources/GamepadSource";
+import { TouchSource } from "@/engine/input/sources/TouchSource";
+import { GamepadSource } from "@/engine/input/sources/GamepadSource";
 import { BALL_RADIUS, HOOPS } from "@/constants/basketball";
-import { InputManager } from "@/input/InputManager";
-import { KeyboardMouseSource } from "@/input/sources/KeyboardMouseSource";
-import { SharedWorld } from "@/sync/SharedWorld";
-import { EquipmentProvider, useEquipment } from "./EquipmentContext";
-import { EquipmentSync } from "./EquipmentSync";
-import { INPUT_PRIORITY } from "./frameOrder";
-import type { OwnedSnapshot } from "./replication";
+import { InputManager } from "@/engine/input/InputManager";
+import { KeyboardMouseSource } from "@/engine/input/sources/KeyboardMouseSource";
+import { SharedWorld } from "@/engine/networking/SharedWorld";
+import { EquipmentProvider, useEquipment } from "./equipment/EquipmentContext";
+import { EquipmentSync } from "./equipment/EquipmentSync";
+import { INPUT_PRIORITY } from "@/engine/physics/frameOrder";
+import type { OwnedSnapshot } from "./equipment/replication";
 import { createPhysicsScene } from "./test/createPhysicsScene";
 
 let input: InputManager;
@@ -41,14 +41,14 @@ const remote: OwnedSnapshot = {
   held: false,
 };
 
-vi.mock("@/input/useInput", () => ({ useInput: () => input }));
-vi.mock("@/audio/AudioManager", () => ({
+vi.mock("@/engine/input/useInput", () => ({ useInput: () => input }));
+vi.mock("@/engine/audio/AudioManager", () => ({
   audioManager: {
     updateListener: vi.fn(),
     setRoom: vi.fn(),
   },
 }));
-vi.mock("@/sync/GameSyncProvider", () => ({
+vi.mock("@/engine/networking/GameSyncProvider", () => ({
   useGameSync: () => ({
     myId: 1,
     myName: "Player",

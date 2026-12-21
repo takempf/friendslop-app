@@ -13,20 +13,20 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import { holePose, holeBatch } from "@/games/firingRange/bulletHoles";
-import { prewarmImpact } from "@/games/firingRange/prewarmImpact";
+import { holePose, holeBatch } from "@/gameplay/impacts/bulletHoles";
+import { prewarmImpact } from "@/gameplay/impacts/prewarmImpact";
 import {
   ImpactParticles,
   impactSpray,
-} from "@/games/firingRange/ImpactParticles";
-import { stoneBreakBatch, breakDepth } from "@/games/firingRange/stoneBreaks";
-import { StoneChunks } from "@/games/firingRange/StoneChunks";
-import { metalEnvironment } from "@/level/reflections";
+} from "@/gameplay/impacts/ImpactParticles";
+import { stoneBreakBatch, breakDepth } from "@/gameplay/impacts/stoneBreaks";
+import { StoneChunks } from "@/gameplay/impacts/StoneChunks";
+import { metalEnvironment } from "@/world/summit/materials/reflections";
 import { TARGET_RADIUS } from "@/constants/range";
 import { offscreen } from "./native";
 import { impactPipeline } from "./impactPipeline";
 import { gameConfig } from "@/config";
-import { registerImpactDust } from "@/graphics/impactDust";
+import { registerImpactDust } from "@/engine/rendering/impactDust";
 
 test.each(["fxaa", "hybrid", "off"] as const)(
   "reconstructs half-resolution dust behind a sharp foreground edge with %s",

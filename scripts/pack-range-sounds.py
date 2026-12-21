@@ -19,7 +19,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("sounds", type=Path)
 source = parser.parse_args().sounds
 root = Path(__file__).resolve().parents[1]
-bank = root / "src/audio/range.wav"
+bank = root / "src/assets/audio/range.wav"
 sheet = bank.with_suffix(".json")
 rate = 44100
 gap = np.zeros(rate // 100)

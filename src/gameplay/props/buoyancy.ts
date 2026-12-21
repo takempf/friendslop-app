@@ -2,7 +2,7 @@ import type Rapier from "@dimforge/rapier3d-compat";
 import { type Quaternion, Vector3 } from "three";
 import { POOL } from "@/constants/lab";
 import { GRAVITY } from "@/constants/physics";
-import type { Point } from "@/level/layout";
+import type { Point } from "@/world/summit/layout";
 
 const velocity = new Vector3(),
   impulse = new Vector3(),

@@ -4,7 +4,7 @@ import {
   normalizeGraphics,
   loadGraphics,
   type GraphicsSettings,
-} from "./graphics/settings";
+} from "./engine/rendering/settings";
 // Mutable singleton read by game components every frame / throw.
 // Writes go through updateConfig; no React state needed on the read side.
 

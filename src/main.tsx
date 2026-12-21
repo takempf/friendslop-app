@@ -7,7 +7,7 @@ import "@fontsource-variable/archivo/wdth.css";
 import "tk-design-system/core.css";
 import "tk-design-system/themes/bureau.css";
 import "./index.css";
-import App from "./App.tsx";
+import App from "./app/App.tsx";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

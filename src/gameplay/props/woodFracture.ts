@@ -1,5 +1,5 @@
 import { Vector2, Vector3 } from "three";
-import { randomStream } from "@/level/geometry";
+import { randomStream } from "@/world/summit/architecture/geometry";
 import type { Sheet } from "./crate";
 import { grainOffset, impactPlane, planPlywood } from "./plywood";
 

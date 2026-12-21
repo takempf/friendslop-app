@@ -1,20 +1,27 @@
 import { useRapier } from "@react-three/rapier";
-import { brassGeometry, casingCapacity, Casings } from "./casings";
-import { audioManager } from "@/audio/AudioManager";
-import { isImpactSurface, isStone } from "@/level/impactSurface";
-import { bumpSound } from "@/audio/CollisionSounds";
+import { brassGeometry, casingCapacity, Casings } from "./weapons/casings";
+import { audioManager } from "@/engine/audio/AudioManager";
+import { isImpactSurface, isStone } from "@/gameplay/impacts/impactSurface";
+import { bumpSound } from "@/engine/audio/CollisionSounds";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { registerImpactDust } from "@/graphics/impactDust";
+import { registerImpactDust } from "@/engine/rendering/impactDust";
 import { InstancedMesh, Object3D, Vector3, type Texture } from "three";
-import { useGameSync } from "@/sync/GameSyncProvider";
-import { usePhysicsAnimation } from "@/gameplay/usePhysicsAnimation";
-import { IMPACT_SCOPE, RELOAD_SCOPE, SHOT_SCOPE } from "./RangeSession";
-import { flightPosition, MAX_DISTANCE } from "./ballistics";
-import { WEAPONS, type WeaponId } from "./weapons";
+import { useGameSync } from "@/engine/networking/GameSyncProvider";
+import { usePhysicsAnimation } from "@/engine/physics/usePhysicsAnimation";
+import {
+  IMPACT_SCOPE,
+  RELOAD_SCOPE,
+  SHOT_SCOPE,
+} from "@/gameplay/impacts/events";
+import { flightPosition, MAX_DISTANCE } from "./ballistics/ballistics";
+import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
 import { useRangeSession } from "./FiringRangeProvider";
-import { ImpactParticles, impactSpray } from "./ImpactParticles";
-import { StoneChunks } from "./StoneChunks";
+import {
+  ImpactParticles,
+  impactSpray,
+} from "@/gameplay/impacts/ImpactParticles";
+import { StoneChunks } from "@/gameplay/impacts/StoneChunks";
 
 // Retain overlapping volleys for the longer stone dust fade.
 const capacity = 144;

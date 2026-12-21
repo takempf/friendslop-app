@@ -10,7 +10,7 @@ import {
   Scene,
   WebGLRenderer,
 } from "three";
-import { cacheDaylightShadows } from "@/level/shadowCache";
+import { cacheDaylightShadows } from "@/world/summit/lighting/shadowCache";
 import { offscreen } from "./native";
 
 test("cached walls and live casters produce the same shadow as a single depth pass", async () => {

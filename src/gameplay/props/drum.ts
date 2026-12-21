@@ -12,7 +12,7 @@ import {
   Vector2,
   type BufferGeometry,
 } from "three";
-import { randomStream } from "@/level/geometry";
+import { randomStream } from "@/world/summit/architecture/geometry";
 
 // The ribs are pressed out of the skin. Roll both ends back in over
 // recessed heads, keeping the chimes inside the 610 x 910 mm collider.

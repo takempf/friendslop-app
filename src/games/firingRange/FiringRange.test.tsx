@@ -22,18 +22,21 @@ import {
   RANGE_DESK,
   trialButton,
 } from "@/constants/range";
-import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
-import { INPUT_PRIORITY } from "@/gameplay/frameOrder";
+import {
+  EquipmentProvider,
+  useEquipment,
+} from "@/gameplay/equipment/EquipmentContext";
+import { INPUT_PRIORITY } from "@/engine/physics/frameOrder";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
-import { createEmptyFrame } from "@/input/actions";
-import { InputManager } from "@/input/InputManager";
-import { PLATE_SCOPE } from "@/level/plates";
-import { SharedWorld } from "@/sync/SharedWorld";
-import { aimState } from "@/targeting/aimState";
-import { TargetingManager } from "@/targeting/TargetingManager";
-import { FirstPersonPlayer } from "../FirstPersonPlayer";
+import { createEmptyFrame } from "@/engine/input/actions";
+import { InputManager } from "@/engine/input/InputManager";
+import { PLATE_SCOPE } from "@/world/summit/plates";
+import { SharedWorld } from "@/engine/networking/SharedWorld";
+import { aimState } from "@/engine/targeting/aimState";
+import { TargetingManager } from "@/engine/targeting/TargetingManager";
+import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { FiringRange } from "./FiringRange";
-import { DistanceMarkers } from "./DistanceMarkers";
+import { DistanceMarkers } from "./targets/DistanceMarkers";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import { RangeHUD } from "./RangeHUD";
 import type { RangeSession } from "./RangeSession";
@@ -47,8 +50,8 @@ extend({
 });
 const sync = { world: new SharedWorld(new Doc()) };
 let input: InputManager;
-vi.mock("@/input/useInput", () => ({ useInput: () => input }));
-vi.mock("@/sync/GameSyncProvider", () => ({
+vi.mock("@/engine/input/useInput", () => ({ useInput: () => input }));
+vi.mock("@/engine/networking/GameSyncProvider", () => ({
   useGameSync: () => ({
     myId: 1,
     sync,
@@ -56,9 +59,9 @@ vi.mock("@/sync/GameSyncProvider", () => ({
     getPlayers: () => new Map(),
   }),
 }));
-vi.mock("@/gameplay/WorldSign", () => ({ WorldSign: () => null }));
+vi.mock("@/gameplay/interactions/WorldSign", () => ({ WorldSign: () => null }));
 vi.mock("./RangeEffects", () => ({ RangeEffects: () => null }));
-vi.mock("./Targets", () => ({ Targets: () => null }));
+vi.mock("./targets/Targets", () => ({ Targets: () => null }));
 
 it("labels both side walls near the ceiling at the measured distances from the firing line", async () => {
   const fillText = vi.fn();

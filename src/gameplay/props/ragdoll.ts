@@ -3,7 +3,8 @@ import { MathUtils, Quaternion, Vector3 } from "three";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import type { RagdollAnchor } from "@/constants/lab";
 import { FallPose } from "./fallPose";
-import type { Model, PropWorld } from "./PropWorld";
+import type { Model } from "./propBodies";
+import type { PropWorld } from "./PropWorld";
 
 type Part = PropWorld["parts"][number];
 type Travel = [

@@ -8,10 +8,10 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
-import { gunModel } from "@/games/firingRange/gunModels";
-import { hammerPivot } from "@/games/firingRange/falcon";
+import { gunModel } from "@/games/firingRange/weapons/gunModels";
+import { hammerPivot } from "@/games/firingRange/weapons/falcon";
 import { propGeometry } from "@/gameplay/props/models";
-import { createSilhouetteOutline } from "@/graphics/silhouetteOutline";
+import { createSilhouetteOutline } from "@/engine/rendering/silhouetteOutline";
 import { offscreen } from "./native";
 
 test("the pickup border surrounds sharp edges without painting parts or foreground objects", async () => {

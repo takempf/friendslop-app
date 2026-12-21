@@ -8,7 +8,7 @@ import {
   Raycaster,
   Vector3,
 } from "three";
-import { facilityView } from "@/level/visibility";
+import { facilityView } from "@/world/summit/architecture/visibility";
 import {
   beforeAll,
   beforeEach,
@@ -30,19 +30,20 @@ import {
 import { DEBRIS_COLLISION_GROUPS } from "@/constants/physics";
 import { RANGE } from "@/constants/range";
 import { COURT, RACK_CENTERS, RACK_LINTEL } from "@/constants/basketball";
-import { rooms } from "@/level/layout";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { rooms } from "@/world/summit/layout";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import * as Y from "yjs";
-import { SharedWorld } from "@/sync/SharedWorld";
-import { Simulation } from "@/engine/Simulation";
-import { LAB_GUNS, GUNS } from "@/gameplay/equipment";
-import { gunRules } from "@/games/firingRange/projectiles";
-import { IMPACT_SCOPE, RangeSession } from "@/games/firingRange/RangeSession";
+import { SharedWorld } from "@/engine/networking/SharedWorld";
+import { Simulation } from "@/engine/simulation/Simulation";
+import { LAB_GUNS, GUNS } from "@/gameplay/equipment/equipment";
+import { gunRules } from "@/games/firingRange/ballistics/projectiles";
+import { IMPACT_SCOPE } from "@/gameplay/impacts/events";
+import { RangeSession } from "@/games/firingRange/RangeSession";
 import { rangeCast } from "@/games/firingRange/useRangeRules";
-import { holeSpan } from "@/games/firingRange/bulletHoles";
-import { breakSpan } from "@/games/firingRange/stoneBreaks";
-import type { Contact } from "@/games/firingRange/ballistics";
-import { impactRef } from "@/level/impactSurface";
+import { holeSpan } from "@/gameplay/impacts/bulletHoles";
+import { breakSpan } from "@/gameplay/impacts/stoneBreaks";
+import type { Contact } from "@/games/firingRange/ballistics/ballistics";
+import { impactRef } from "@/gameplay/impacts/impactSurface";
 import {
   crateFaces,
   crateHalf,
@@ -51,11 +52,11 @@ import {
 } from "@/gameplay/props/crate";
 import { createDisplay } from "@/gameplay/props/display";
 import { propGeometry } from "@/gameplay/props/models";
-import type { RoomProbe } from "@/level/reflections";
+import type { RoomProbe } from "@/world/summit/materials/reflections";
 import { PropSession } from "@/gameplay/props/PropSession";
-import { SummitProps } from "@/level/props";
-import type { HeldProp } from "@/gameplay/EquipmentBehavior";
-import type { Model } from "@/gameplay/props/PropWorld";
+import { SummitProps } from "@/world/summit/props";
+import type { HeldProp } from "@/gameplay/equipment/EquipmentBehavior";
+import type { Model } from "@/gameplay/props/propBodies";
 
 let world: RAPIER.World;
 let lab: SummitProps;

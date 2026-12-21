@@ -15,7 +15,7 @@ import {
   mergeGeometries,
   mergeVertices,
 } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { projectUVs } from "@/level/geometry";
+import { projectUVs } from "@/world/summit/architecture/geometry";
 import {
   crateFaces,
   crateHalf,
@@ -24,7 +24,7 @@ import {
   type Sheet,
 } from "./crate";
 import { plywood, puncture } from "./plywood";
-import { props, type Model } from "./PropWorld";
+import { props, type Model } from "./propBodies";
 import { isLumber, wallSheets } from "./walls";
 import { limbs } from "./ragdoll";
 import { drumGeometry } from "./drum";

@@ -9,10 +9,10 @@ import {
 } from "three";
 import { COURT } from "@/constants/basketball";
 import { RANGE } from "@/constants/range";
-import { rangeBase, rangePanel } from "@/level/fixtures";
-import { batchRoom } from "@/level/geometry";
-import { rooms } from "@/level/layout";
-import { makePalette } from "@/level/materials";
+import { rangeBase, rangePanel } from "@/world/summit/fixtures/fixtures";
+import { batchRoom } from "@/world/summit/architecture/geometry";
+import { rooms } from "@/world/summit/layout";
+import { makePalette } from "@/world/summit/materials/materials";
 import { offscreen } from "./native";
 
 test("each form tie has a dark socket and a view-dependent metal highlight", async () => {

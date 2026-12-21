@@ -9,7 +9,7 @@ import {
   THREE_POINT_CORNER,
   type Hoop,
 } from "@/constants/basketball";
-import type { Module, Entity } from "@/engine/Simulation";
+import type { Module, Entity } from "@/engine/simulation/Simulation";
 
 export const BASKET_CUE = "basket";
 export const BACKBOARD_CUE = "backboard-hit";

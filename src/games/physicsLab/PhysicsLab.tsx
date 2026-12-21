@@ -1,11 +1,11 @@
-import { ControlScreen } from "@/components/3d/ControlScreen/ControlScreen";
+import { ControlScreen } from "@/gameplay/interactions/ControlScreen";
 import { BLAST_BAY, DROP_RESET, LAB, PEGS, POOL } from "@/constants/lab";
 import { PegShadows } from "./PegShadows";
-import { useEquipment } from "@/gameplay/EquipmentContext";
-import { WorldSign } from "@/gameplay/WorldSign";
-import { LAB_GUNS } from "@/gameplay/equipment";
+import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
+import { WorldSign } from "@/gameplay/interactions/WorldSign";
+import { LAB_GUNS } from "@/gameplay/equipment/equipment";
 import { LAB_STANDS } from "@/constants/weaponStands";
-import { WeaponLabels } from "@/games/firingRange/WeaponLabels";
+import { WeaponLabels } from "@/games/firingRange/weapons/WeaponLabels";
 import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
 
 const accent = "#66f5c7";

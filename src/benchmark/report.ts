@@ -1,4 +1,4 @@
-import { graphicsSnapshot } from "@/graphics/settings";
+import { graphicsSnapshot } from "@/engine/rendering/settings";
 import { distribution } from "@/utils/frameTiming";
 import { gameConfig } from "@/config";
 import { budgetMs, longFrameMs, scenes, type Segment } from "./route";

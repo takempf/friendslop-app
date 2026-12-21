@@ -20,18 +20,18 @@ Vite serves the game over HTTPS and proxies signaling requests to the local Clou
 
 ## Checks
 
-| Command                 | Purpose                                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------------------------- |
-| `npm run validate`      | Type-check the app, build config and signaling service, lint, check formatting, run Knip and run Vitest |
-| `npm test -- src/input` | Run just the input tests                                                                                |
-| `npm run build`         | Produce a production build in `dist/`                                                                   |
-| `npm run prettify`      | Format the repository                                                                                   |
+| Command                        | Purpose                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `npm run validate`             | Type-check the app, build config and signaling service, lint, check formatting, run Knip and run Vitest |
+| `npm test -- src/engine/input` | Run just the input tests                                                                                |
+| `npm run build`                | Produce a production build in `dist/`                                                                   |
+| `npm run prettify`             | Format the repository                                                                                   |
 
 Pull requests run validation and the Pages build. Pushes to main validate before deployment. Follow [AGENTS.md](AGENTS.md) and use CLI tests only. Separate claims about simulated inputs or peers from observations on real hardware.
 
 ## Local assets
 
-The game loads the packed `src/audio/range.wav` and its cue sheet. To rebuild them, place the approved court pack under `art/audio/basketball-audio/sounds/` and follow [the packing script](scripts/pack-range-sounds.py). The impact generator writes to `art/audio/impact-audio/`. These local authoring inputs live separately from disposable benchmark results. Keep recordings and comparison exports under the ignored `media/` folder.
+The game loads the packed `src/assets/audio/range.wav` and its cue sheet. To rebuild them, place the approved court pack under `art/audio/basketball-audio/sounds/` and follow [the packing script](scripts/pack-range-sounds.py). The impact generator writes to `art/audio/impact-audio/`. These local authoring inputs live separately from disposable benchmark results. Keep recordings and comparison exports under the ignored `media/` folder.
 
 ## Voice checks
 
@@ -118,18 +118,21 @@ Use uncapped FPS to compare rendering capacity and delivery p95 and p99 to check
 
 ## Code map
 
-| Directory         | Responsibility                                                                                        |
-| ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `src/input/`      | Keyboard, mouse, touch, gamepad and DualSense adapters, bindings, motion and aim                      |
-| `src/targeting/`  | Reticle projection, candidate ranking, occlusion and assistance                                       |
-| `src/engine/`     | Headless Miniplex worlds, fixed-step systems and the Rapier bridge                                    |
-| `src/gameplay/`   | Shared equipment lifecycle, held pose and ownership                                                   |
-| `src/games/`      | Basketball, firing range and physics lab                                                              |
-| `src/level/`      | Summit floor plan, colliders, batched architecture, materials, mountain landscape and day/night cycle |
-| `src/components/` | React UI, React Three Fiber scenes and Rapier integration                                             |
-| `src/sync/`       | P2P presence, Yjs room records, checkpoints and WebRTC integration                                    |
-| `src/audio/`      | Spatial audio and voice                                                                               |
-| `signaling/`      | Cloudflare Worker and Durable Object that relay WebRTC signaling                                      |
+| Directory        | Responsibility                                                              |
+| ---------------- | --------------------------------------------------------------------------- |
+| `src/app/`       | Lobby, session, canvas, frame pacing and scene composition                  |
+| `src/engine/`    | Simulation, physics, rendering, input, targeting, audio and networking      |
+| `src/gameplay/`  | Shared player, equipment, interaction, prop and impact systems              |
+| `src/games/`     | Basketball, firing range and physics lab rules, models and displays         |
+| `src/world/`     | Summit architecture, fixtures, materials and lighting, plus sky and terrain |
+| `src/ui/`        | Menu, HUD, touch controls and chat                                          |
+| `src/assets/`    | Runtime models and the packed audio bank                                    |
+| `src/benchmark/` | In-game replay, timing data and reports                                     |
+| `art/`           | Editable sources, previews and local audio inputs                           |
+| `bench/`         | CLI benchmarks, rendering checks and optional voice integrations            |
+| `signaling/`     | Cloudflare Worker and Durable Object for WebRTC signaling                   |
+
+Keep tests next to the module they exercise. Add a sport's rules and displays to its game directory. When two rooms share an effect, keep its implementation in gameplay and pass the room-specific data into it. Wire the activities together in [GameScene](src/app/GameScene.tsx).
 
 ## Interface
 

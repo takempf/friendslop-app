@@ -2,7 +2,7 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import { Group, InstancedMesh, Matrix4, Vector3 } from "three";
 import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { gameConfig } from "@/config";
-import { PHYSICS_STEP } from "../frameOrder";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { crateFaces } from "./crate";
 import { FractureMesh } from "./FractureMesh";
 import { WoodDebris } from "./WoodDebris";

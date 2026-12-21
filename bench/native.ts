@@ -87,7 +87,7 @@ export async function offscreen(width: number, height: number) {
     canvas.getContext("2d").drawImage(image, 0, 0);
     return canvas;
   }
-  const moon = await surface("src/level/sky/moon.webp");
+  const moon = await surface("src/world/environment/sky/moon.webp");
   const logo = await surface("public/friend-slop-3d.avif");
   vi.spyOn(TextureLoader.prototype, "load").mockImplementation((url, done) => {
     const image = url.includes("moon")

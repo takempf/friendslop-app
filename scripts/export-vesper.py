@@ -130,4 +130,4 @@ for obj in pieces:
         if mod.type in ("BEVEL", "WEIGHTED_NORMAL"):
             mod.show_viewport = False
 data.extend(batch("distant", distant=True))
-(ROOT / "src/games/firingRange/vesper.bin").write_bytes(data)
+(ROOT / "src/assets/models/weapons/vesper.bin").write_bytes(data)

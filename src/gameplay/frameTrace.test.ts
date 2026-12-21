@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { PerspectiveCamera } from "three";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { createEmptyFrame } from "@/input/actions";
-import { KeyboardMouseSource } from "@/input/sources/KeyboardMouseSource";
+import { createEmptyFrame } from "@/engine/input/actions";
+import { KeyboardMouseSource } from "@/engine/input/sources/KeyboardMouseSource";
 import { FrameTrace, summarizeTiming, traceCapacity } from "./frameTrace";
-import { InputTimeline } from "./InputTimeline";
-import { PHYSICS_STEP } from "./frameOrder";
+import { InputTimeline } from "./player/InputTimeline";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 
 it("counts frozen travel only while the last physics step implies horizontal motion", () => {
   const trace = new FrameTrace();

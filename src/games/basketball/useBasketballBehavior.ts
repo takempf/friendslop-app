@@ -1,13 +1,13 @@
 import { useRef } from "react";
 import * as THREE from "three";
-import { useGameSync } from "@/sync/GameSyncProvider";
+import { useGameSync } from "@/engine/networking/GameSyncProvider";
 import { shotCredit } from "./scoring";
-import { useEquipment } from "@/gameplay/EquipmentContext";
-import type { EquipmentBehavior } from "@/gameplay/EquipmentBehavior";
-import { audioManager } from "@/audio/AudioManager";
+import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
+import type { EquipmentBehavior } from "@/gameplay/equipment/EquipmentBehavior";
+import { audioManager } from "@/engine/audio/AudioManager";
 import { BALL_RADIUS, BALL_GATHER_ROTATION } from "@/constants/basketball";
 import { gameConfig } from "@/config";
-import { TARGET_KINDS } from "@/targeting/types";
+import { TARGET_KINDS } from "@/engine/targeting/types";
 const GATHER_DURATION = 0.1;
 const _viewForward = new THREE.Vector3(),
   _right = new THREE.Vector3(),

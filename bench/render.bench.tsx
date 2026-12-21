@@ -5,10 +5,10 @@ import * as THREE from "three";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { offscreen } from "./native";
 import { chartReport } from "./charts";
-import { gameCamera } from "@/components/Game/camera";
+import { gameCamera } from "@/app/camera";
 import { gameConfig } from "@/config";
 import { impactPanels } from "@/constants/range";
-import { QUALITY_PRESETS } from "@/graphics/settings";
+import { QUALITY_PRESETS } from "@/engine/rendering/settings";
 import {
   benchmarkHeight,
   budgetMs,
@@ -37,9 +37,12 @@ test("Summit gameplay frame budget", async () => {
   const width = Math.round((height * 16) / 9);
   const started = performance.now();
   const { gl, canvas } = await offscreen(width, height);
-  const palette = vi.spyOn(await import("@/level/materials"), "makePalette");
+  const palette = vi.spyOn(
+    await import("@/world/summit/materials/materials"),
+    "makePalette",
+  );
   const building = vi.spyOn(
-    await import("@/level/architecture"),
+    await import("@/world/summit/architecture/architecture"),
     "createArchitecture",
   );
   const { BenchmarkScene } = await import("@/benchmark/BenchmarkScene");

@@ -9,10 +9,10 @@ import {
 } from "three";
 import { extend, useFrame } from "@react-three/fiber";
 import { createRef, useEffect } from "react";
-import { Basketballs } from "@/components/3d/Basketballs/Basketballs";
-import { Guns } from "@/games/firingRange/Guns";
-import { EQUIPMENT, GUNS, LAB_GUNS } from "./equipment";
-import { HANDLING_CUE } from "@/audio/handling";
+import { Basketballs } from "@/games/basketball/ball/Basketballs";
+import { Guns } from "@/games/firingRange/weapons/Guns";
+import { EQUIPMENT, GUNS, LAB_GUNS } from "./equipment/equipment";
+import { HANDLING_CUE } from "@/engine/audio/handling";
 import {
   useBeforePhysicsStep,
   RigidBody,
@@ -32,25 +32,25 @@ import {
   INPUT_PRIORITY,
   PHYSICS_STEP,
   PLAYER_PRESENTATION_PRIORITY,
-} from "./frameOrder";
-import { reticleCircleElement } from "@/components/HUD/Reticle/reticleCircleElement";
-import { usePhysicsAnimation } from "./usePhysicsAnimation";
-import { EquipmentProvider, useEquipment } from "./EquipmentContext";
-import { EquipmentSync } from "./EquipmentSync";
+} from "@/engine/physics/frameOrder";
+import { reticleCircleElement } from "@/ui/hud/reticleCircleElement";
+import { usePhysicsAnimation } from "@/engine/physics/usePhysicsAnimation";
+import { EquipmentProvider, useEquipment } from "./equipment/EquipmentContext";
+import { EquipmentSync } from "./equipment/EquipmentSync";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import {
   FiringRangeProvider,
   useRangeSession,
 } from "@/games/firingRange/FiringRangeProvider";
-import { boreY } from "@/games/firingRange/gunModels";
-import { WEAPONS } from "@/games/firingRange/weapons";
-import { BASE_FOV } from "@/components/3d/PlayerController/fieldOfView";
-import { InputManager } from "@/input/InputManager";
-import type { OwnedSnapshot } from "./replication";
+import { boreY } from "@/games/firingRange/weapons/gunModels";
+import { WEAPONS } from "@/gameplay/equipment/weapons";
+import { BASE_FOV } from "@/gameplay/player/fieldOfView";
+import { InputManager } from "@/engine/input/InputManager";
+import type { OwnedSnapshot } from "./equipment/replication";
 import { BALL_RADIUS, RACK_HEIGHT } from "@/constants/basketball";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
-import { TargetingManager } from "@/targeting/TargetingManager";
-import { aimState } from "@/targeting/aimState";
+import { TargetingManager } from "@/engine/targeting/TargetingManager";
+import { aimState } from "@/engine/targeting/aimState";
 
 let input = new InputManager();
 extend({ Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
@@ -58,15 +58,15 @@ const snapshots = new Map<number, OwnedSnapshot>();
 const bounce = vi.hoisted(() => vi.fn());
 const checkpoint = vi.hoisted(() => vi.fn());
 const emit = vi.hoisted(() => vi.fn());
-vi.mock("@/input/useInput", () => ({ useInput: () => input }));
-vi.mock("@/audio/AudioManager", () => ({
+vi.mock("@/engine/input/useInput", () => ({ useInput: () => input }));
+vi.mock("@/engine/audio/AudioManager", () => ({
   audioManager: {
     updateListener: vi.fn(),
     setRoom: vi.fn(),
     playBounceSound: bounce,
   },
 }));
-vi.mock("@/sync/GameSyncProvider", () => ({
+vi.mock("@/engine/networking/GameSyncProvider", () => ({
   useGameSync: () => ({
     myId: 1,
     broadcastSoundEvent: vi.fn(),

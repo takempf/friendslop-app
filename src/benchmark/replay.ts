@@ -2,15 +2,15 @@ import { Vector3, type Camera, type Scene, type Vector3Like } from "three";
 import { BARREL_RAMP, DROP_SLOTS, LAB, pegCenters } from "@/constants/lab";
 import { impactPanels, TARGETS } from "@/constants/range";
 import { HOOPS } from "@/constants/basketball";
-import { EQUIPMENT, GUNS, LAB_GUNS } from "@/gameplay/equipment";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
-import type { InputCommand } from "@/gameplay/InputTimeline";
-import type { EquipmentIntent } from "@/gameplay/EquipmentController";
-import { createEmptyFrame, type ButtonAction } from "@/input/actions";
+import { EQUIPMENT, GUNS, LAB_GUNS } from "@/gameplay/equipment/equipment";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
+import type { InputCommand } from "@/gameplay/player/InputTimeline";
+import type { EquipmentIntent } from "@/gameplay/equipment/useEquipmentInput";
+import { createEmptyFrame, type ButtonAction } from "@/engine/input/actions";
 import { sheetHealth } from "@/gameplay/props/crate";
-import type { SummitProps } from "@/level/props";
-import { PLATE_SCOPE } from "@/level/plates";
-import type { ISharedWorld } from "@/sync/ISharedWorld";
+import type { SummitProps } from "@/world/summit/props";
+import { PLATE_SCOPE } from "@/world/summit/plates";
+import type { ISharedWorld } from "@/engine/networking/ISharedWorld";
 import {
   chargeStartTick,
   courtShots,
@@ -18,9 +18,10 @@ import {
   type RouteFrame,
   type Segment,
 } from "./route";
-import { SHOT_SCOPE, type PracticeHit } from "@/games/firingRange/RangeSession";
-import { BULLSEYE_DAMAGE, TARGET_HP } from "@/games/firingRange/trials";
-import { WEAPONS } from "@/games/firingRange/weapons";
+import { SHOT_SCOPE } from "@/gameplay/impacts/events";
+import { type PracticeHit } from "@/games/firingRange/RangeTrials";
+import { BULLSEYE_DAMAGE, TARGET_HP } from "@/games/firingRange/trials/trials";
+import { WEAPONS } from "@/gameplay/equipment/weapons";
 import {
   burstTime,
   checkPanel,

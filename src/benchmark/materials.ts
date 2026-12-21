@@ -1,13 +1,13 @@
 import { MathUtils, Vector3, type InstancedMesh, type Scene } from "three";
 import { impactBay, impactPanels } from "@/constants/range";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
-import { WEAPONS } from "@/games/firingRange/weapons";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
+import { WEAPONS } from "@/gameplay/equipment/weapons";
 import {
   sprayMaterial,
   type ImpactParticles,
-} from "@/games/firingRange/ImpactParticles";
-import type { SummitProps } from "@/level/props";
-import { isStone } from "@/level/impactSurface";
+} from "@/gameplay/impacts/ImpactParticles";
+import type { SummitProps } from "@/world/summit/props";
+import { isStone } from "@/gameplay/impacts/impactSurface";
 
 type Panel = (typeof impactPanels)[number];
 

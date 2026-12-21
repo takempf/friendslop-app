@@ -14,21 +14,28 @@ import {
 } from "three";
 import { it, expect, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
-import { SharedWorld } from "@/sync/SharedWorld";
-import { EquipmentProvider, useEquipment } from "@/gameplay/EquipmentContext";
-import { GUNS } from "@/gameplay/equipment";
-import { PHYSICS_STEP } from "@/gameplay/frameOrder";
+import { SharedWorld } from "@/engine/networking/SharedWorld";
+import {
+  EquipmentProvider,
+  useEquipment,
+} from "@/gameplay/equipment/EquipmentContext";
+import { GUNS } from "@/gameplay/equipment/equipment";
+import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
-import { HeldAim } from "@/gameplay/HeldAim";
+import { HeldAim } from "@/gameplay/equipment/HeldAim";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
-import { useGunBehavior } from "./useGunBehavior";
+import { useGunBehavior } from "./weapons/useGunBehavior";
 import { RangeEffects } from "./RangeEffects";
-import { impactSpray, type ImpactParticles } from "./ImpactParticles";
-import { IMPACT_SCOPE, SHOT_SCOPE, RangeSession } from "./RangeSession";
-import { flightPosition, MAX_DISTANCE } from "./ballistics";
-import { boreY, ejectionTime } from "./gunModels";
-import { WEAPONS } from "./weapons";
-import { audioManager } from "@/audio/AudioManager";
+import {
+  impactSpray,
+  type ImpactParticles,
+} from "@/gameplay/impacts/ImpactParticles";
+import { IMPACT_SCOPE, SHOT_SCOPE } from "@/gameplay/impacts/events";
+import { RangeSession } from "./RangeSession";
+import { flightPosition, MAX_DISTANCE } from "./ballistics/ballistics";
+import { boreY, ejectionTime } from "./weapons/gunModels";
+import { WEAPONS } from "@/gameplay/equipment/weapons";
+import { audioManager } from "@/engine/audio/AudioManager";
 import { RANGE, TARGETS } from "@/constants/range";
 
 extend({
@@ -40,8 +47,10 @@ extend({
 });
 const doc = new Y.Doc();
 const sync = { world: new SharedWorld(doc) };
-vi.mock("@/sync/GameSyncProvider", () => ({ useGameSync: () => ({ sync }) }));
-vi.mock("@/audio/AudioManager", () => ({
+vi.mock("@/engine/networking/GameSyncProvider", () => ({
+  useGameSync: () => ({ sync }),
+}));
+vi.mock("@/engine/audio/AudioManager", () => ({
   audioManager: {
     playWeaponSound: vi.fn(),
     playTargetHit: vi.fn(),

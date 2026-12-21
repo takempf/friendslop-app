@@ -16,14 +16,14 @@ import {
   RACK_CENTERS,
   RACK_DEPTH,
 } from "@/constants/basketball";
-import { batchRoom } from "@/level/geometry";
-import { cacheDaylightShadows } from "@/level/shadowCache";
+import { batchRoom } from "@/world/summit/architecture/geometry";
+import { cacheDaylightShadows } from "@/world/summit/lighting/shadowCache";
 import {
   applyWindowLight,
   configureDaylightShadow,
   daylightDistance,
-} from "@/level/windowLight";
-import { rooms, type Point } from "@/level/layout";
+} from "@/world/summit/lighting/windowLight";
+import { rooms, type Point } from "@/world/summit/layout";
 import { offscreen } from "./native";
 
 test("the west gym wall stays evenly lit as the view moves", async () => {

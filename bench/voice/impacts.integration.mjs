@@ -1,16 +1,16 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { beforeEach, expect, it, vi } from "vitest";
-import { RangeSounds } from "@/audio/RangeSounds";
-import { RoomAcoustics } from "@/audio/RoomAcoustics";
-import { WEAPONS } from "@/games/firingRange/weapons";
+import { RangeSounds } from "@/engine/audio/RangeSounds";
+import { RoomAcoustics } from "@/engine/audio/RoomAcoustics";
+import { WEAPONS } from "@/gameplay/equipment/weapons";
 
 const native = createRequire(
   new URL("../../node_modules/.voice/index.js", import.meta.url),
 );
 const { OfflineAudioContext } = native("node-web-audio-api");
 const bank = readFileSync(
-  new URL("../../src/audio/range.wav", import.meta.url),
+  new URL("../../src/assets/audio/range.wav", import.meta.url),
 );
 const rate = 48000;
 

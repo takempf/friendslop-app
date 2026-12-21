@@ -1,5 +1,5 @@
-import { particleNoise } from "@/graphics/particleNoise";
-import { cosmeticCount } from "@/graphics/effects";
+import { particleNoise } from "@/engine/rendering/particleNoise";
+import { cosmeticCount } from "@/engine/rendering/effects";
 import {
   InstancedBufferAttribute,
   InstancedBufferGeometry,

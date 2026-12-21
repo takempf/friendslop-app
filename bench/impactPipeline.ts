@@ -2,7 +2,7 @@ import { createRoot, unmountComponentAtNode } from "@react-three/fiber";
 import { createElement, useEffect } from "react";
 import type { PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { expect, vi } from "vitest";
-import { CRTRenderer } from "@/components/3d/CRTRenderer/CRTRenderer";
+import { CRTRenderer } from "@/engine/rendering/postprocessing/CRTRenderer";
 
 // Use the real presentation path so timings include scene depth, the
 // reduced dust layer, upsampling and the selected display filters.

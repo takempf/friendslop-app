@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { Vector3 } from "three";
-import { SharedWorld } from "@/sync/SharedWorld";
+import { SharedWorld } from "@/engine/networking/SharedWorld";
 import { LANES, LANE_TARGETS, RANGE, TARGETS } from "@/constants/range";
-import { PLATE_SCOPE, REPAIR_SECONDS } from "@/level/plates";
-import { Simulation } from "@/engine/Simulation";
-import { GUNS, LAB_GUNS } from "@/gameplay/equipment";
-import { gunRules } from "./projectiles";
+import { PLATE_SCOPE, REPAIR_SECONDS } from "@/world/summit/plates";
+import { Simulation } from "@/engine/simulation/Simulation";
+import { GUNS, LAB_GUNS } from "@/gameplay/equipment/equipment";
+import { gunRules } from "./ballistics/projectiles";
 import { RangeSession } from "./RangeSession";
-import { RANGE_SCOPE, type Trial } from "./trials";
+import { RANGE_SCOPE, type Trial } from "./trials/trials";
 const bay = new Vector3(TARGETS[0].x, 1.8, RANGE.firingLine + 2),
   downrange = new Vector3(0, 0, -1);
 function setup(id = 1, doc = new Y.Doc()) {
