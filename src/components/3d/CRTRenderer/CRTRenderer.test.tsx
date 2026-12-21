@@ -8,7 +8,8 @@ import { CRTRenderer } from "./CRTRenderer";
 
 it("keeps the scene and post targets pixel-for-pixel with a high-density canvas", async () => {
   const mount = await createPhysicsScene();
-  const { crtEnabled, ambientOcclusion, ditherEnabled } = gameConfig;
+  const { crtEnabled, ambientOcclusion, ditherEnabled, sharpness } = gameConfig;
+  gameConfig.sharpness = 0;
   const render = async (
     sceneHeight: 640 | "native",
     crt: boolean,
@@ -24,11 +25,7 @@ it("keeps the scene and post targets pixel-for-pixel with a high-density canvas"
       2.5,
     );
     const { gl, advance } = await mount(
-      <CRTRenderer
-        key={String(ao)}
-        sceneHeight={resolution.sceneHeight}
-        scanlines={resolution.outputHeight / 6}
-      />,
+      <CRTRenderer key={String(ao)} sceneHeight={resolution.sceneHeight} />,
     );
     gl.domElement.width = Math.floor(1600 * resolution.dpr);
     gl.domElement.height = Math.floor(1000 * resolution.dpr);
@@ -67,6 +64,11 @@ it("keeps the scene and post targets pixel-for-pixel with a high-density canvas"
       [1024, 640],
     ]);
   } finally {
-    Object.assign(gameConfig, { crtEnabled, ambientOcclusion, ditherEnabled });
+    Object.assign(gameConfig, {
+      crtEnabled,
+      ambientOcclusion,
+      ditherEnabled,
+      sharpness,
+    });
   }
 });

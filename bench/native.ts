@@ -21,7 +21,41 @@ export async function offscreen(width: number, height: number) {
   const allocate = gl.createFramebuffer.bind(gl);
   const bind = gl.bindFramebuffer.bind(gl);
   const release = gl.deleteFramebuffer.bind(gl);
+  // ANGLE immediately reuses deleted texture numbers on resize. Three caches
+  // the bound WebGLTexture by identity, so give each allocation a new object.
+  const createTexture = gl.createTexture.bind(gl);
+  const bindTexture = gl.bindTexture.bind(gl);
+  const deleteTexture = gl.deleteTexture.bind(gl);
+  const attach = gl.framebufferTexture2D.bind(gl);
+  type TextureHandle = { handle: WebGLTexture };
   Object.defineProperties(gl, {
+    createTexture: { value: () => ({ handle: createTexture() }) },
+    bindTexture: {
+      value: (target: number, texture: TextureHandle | null) =>
+        bindTexture(target, texture?.handle ?? null),
+    },
+    deleteTexture: {
+      value: (texture?: TextureHandle) => {
+        if (texture) deleteTexture(texture.handle);
+      },
+    },
+    framebufferTexture2D: {
+      value: (
+        target: number,
+        attachment: number,
+        textureTarget: number,
+        texture: TextureHandle | null,
+        level: number,
+      ) =>
+        attach(
+          target,
+          attachment,
+          textureTarget,
+          texture?.handle ?? null,
+          level,
+        ),
+    },
+
     createFramebuffer: { value: () => ({ handle: allocate() }) },
     bindFramebuffer: {
       value: (target: number, fb: { handle: WebGLFramebuffer } | null) =>
@@ -47,12 +81,22 @@ export async function offscreen(width: number, height: number) {
       return Reflect.apply(upload, gl, args);
     },
   });
-  const moon = await loadImage("src/level/sky/moon.webp");
-  const surface = createCanvas(moon.width, moon.height);
-  surface.getContext("2d").drawImage(moon, 0, 0);
+  async function surface(path: string) {
+    const image = await loadImage(path);
+    const canvas = createCanvas(image.width, image.height);
+    canvas.getContext("2d").drawImage(image, 0, 0);
+    return canvas;
+  }
+  const moon = await surface("src/level/sky/moon.webp");
+  const logo = await surface("public/friend-slop-3d.avif");
   vi.spyOn(TextureLoader.prototype, "load").mockImplementation((url, done) => {
-    if (!url.includes("moon")) throw Error(url);
-    const texture = new Texture(surface);
+    const image = url.includes("moon")
+      ? moon
+      : url.endsWith("friend-slop-3d.avif")
+        ? logo
+        : null;
+    if (!image) throw Error(url);
+    const texture = new Texture(image);
     texture.needsUpdate = true;
     done?.(texture);
     return texture;

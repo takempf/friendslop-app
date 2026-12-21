@@ -11,6 +11,8 @@ export type Contact = {
   // Flight and ejection stay in world space when a struck prop rotates.
   incoming?: [number, number, number];
   worldNormal?: [number, number, number];
+  // A visible slat or rib can project in front of its backing collider.
+  trimPoint?: [number, number, number];
   // Fixed surfaces use the world hit point. A prop carries its own
   // local point and normal so delayed packets still mark the right spot.
   normal?: [number, number, number];

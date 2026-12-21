@@ -1,4 +1,11 @@
-import { LANES, RANGE, RANGE_DESK, TARGETS } from "@/constants/range";
+import {
+  impactBay,
+  impactPanels,
+  LANES,
+  RANGE,
+  RANGE_DESK,
+  TARGETS,
+} from "@/constants/range";
 import { RANGE_STANDS } from "@/constants/weaponStands";
 import { weaponStands } from "./weaponStands";
 import { controlDesk } from "./controlDesk";
@@ -191,8 +198,59 @@ function firingLineFixtures(room: Room) {
   }
 }
 
+// Reusable sample faces sit proud of the steel backstop so shots near
+// the perimeter can clip and fold around the exposed edges.
+export function materialSamples(room: Room) {
+  const { face, y, z, width, height, pitch } = impactBay;
+  const span = pitch * impactPanels.length;
+  room.solid("steel", [face + 0.28, 1.72, z], [0.18, 2.64, span]);
+  for (const side of [-1, 1])
+    room.solid(
+      "steel",
+      [face + 0.095, 1.5, z + side * (span / 2 - 0.025)],
+      [0.19, 2.21, 0.05],
+    );
+  room.solid("steel", [face + 0.095, 2.81, z], [0.19, 0.41, span]);
+  room.trim("orange", [face - 0.003, 2.62, z], [0.01, 0.025, span]);
+  for (const panel of impactPanels) {
+    const at = panel.z;
+    if (panel.surface === "glass") {
+      room.windows(
+        "x",
+        face,
+        at - width / 2,
+        at + width / 2,
+        height,
+        1,
+        y - height / 2,
+      );
+      // Visible rails behind the clear pane give it depth at an angle.
+      room.trim("enamel", [face + 0.18, y, at], [0.02, height, width]);
+      for (const side of [-1, 1]) {
+        const railY = y + side * 0.77;
+        room.trim("steel", [face + 0.1, railY, at], [0.14, 0.055, width]);
+        for (const end of [-1, 1]) {
+          const pinZ = at + end * (width / 2 - 0.105);
+          room.taper(
+            "aluminum",
+            [face - 0.015, railY, pinZ],
+            [face + 0.04, railY, pinZ],
+            0.035,
+            0.035,
+            12,
+          );
+        }
+      }
+    } else {
+      room.solid(panel.surface, [face + 0.095, y, at], [0.19, height, width]);
+    }
+    room.trim("aluminum", [face + 0.035, 0.59, at], [0.31, 0.08, width]);
+  }
+}
+
 export function fitRange(room: Room) {
   shell(room);
+  materialSamples(room);
   controlDesk(room, RANGE_DESK);
   firingLineFixtures(room);
   weaponStands(room, RANGE_STANDS);

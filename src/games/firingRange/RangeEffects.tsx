@@ -1,19 +1,23 @@
 import { useRapier } from "@react-three/rapier";
 import { brassGeometry, casingCapacity, Casings } from "./casings";
 import { audioManager } from "@/audio/AudioManager";
-import { isImpactSurface } from "@/level/impactSurface";
+import { isImpactSurface, isStone } from "@/level/impactSurface";
 import { bumpSound } from "@/audio/CollisionSounds";
-import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { registerImpactDust } from "@/graphics/impactDust";
 import { InstancedMesh, Object3D, Vector3, type Texture } from "three";
 import { useGameSync } from "@/sync/GameSyncProvider";
+import { usePhysicsAnimation } from "@/gameplay/usePhysicsAnimation";
 import { IMPACT_SCOPE, RELOAD_SCOPE, SHOT_SCOPE } from "./RangeSession";
 import { flightPosition, MAX_DISTANCE } from "./ballistics";
-import { WEAPONS } from "./weapons";
+import { WEAPONS, type WeaponId } from "./weapons";
 import { useRangeSession } from "./FiringRangeProvider";
-import { ImpactParticles, impactSpray, sprayLifetime } from "./ImpactParticles";
+import { ImpactParticles, impactSpray } from "./ImpactParticles";
+import { StoneChunks } from "./StoneChunks";
 
-const capacity = 48;
+// Retain overlapping volleys for the longer stone dust fade.
+const capacity = 144;
 const trailSeconds = 0.022;
 type Effect = {
   start?: number;
@@ -22,8 +26,12 @@ type Effect = {
   stop: number;
   impact?: Vector3;
   spray?: ReturnType<typeof impactSpray>;
+  pendingChunks?: boolean;
   explosion: boolean;
 };
+function isWeapon(value: unknown): value is WeaponId {
+  return value === "falcon9" || value === "cmp150" || value === "dragon";
+}
 function point(value: unknown): value is [number, number, number] {
   return (
     Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
@@ -50,7 +58,25 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
   useEffect(() => () => shell.dispose(), [shell]);
   const flashes = useRef<InstancedMesh>(null);
   const particles = useMemo(() => new ImpactParticles(capacity), []);
+  const scene = useThree((state) => state.scene);
+  useLayoutEffect(
+    () => registerImpactDust(scene, particles),
+    [scene, particles],
+  );
   useEffect(() => () => particles.dispose(), [particles]);
+  const chunks = useMemo(
+    () => new StoneChunks(rapier, physics, environment),
+    [rapier, physics, environment],
+  );
+  useLayoutEffect(() => {
+    chunks.prewarm();
+    particles.prewarm(chunks);
+    return () => chunks.dispose();
+  }, [chunks, particles]);
+  usePhysicsAnimation(
+    (dt) => chunks.step(dt),
+    (alpha) => chunks.draw(alpha),
+  );
   const cameraPosition = useRef(new Vector3());
   useEffect(() => {
     const world = sync?.world;
@@ -87,9 +113,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           typeof time !== "number" ||
           !Number.isFinite(time) ||
           !point(from) ||
-          (weapon !== "falcon9" &&
-            weapon !== "cmp150" &&
-            weapon !== "dragon") ||
+          !isWeapon(weapon) ||
           (!explosion && !point(velocity))
         )
           return;
@@ -141,7 +165,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         typeof time === "number" &&
         Math.abs(range.now() - time) <= 0.3 &&
         point(from) &&
-        (weapon === "falcon9" || weapon === "dragon" || weapon === "cmp150") &&
+        isWeapon(weapon) &&
         cameraPosition.current.distanceToSquared(head.fromArray(from)) < 400
       )
         audioManager.playReload(from, weapon === "falcon9");
@@ -154,6 +178,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         to,
         kind,
         surface,
+        weapon,
         incoming,
         worldNormal,
         normal,
@@ -170,10 +195,11 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         const item = effect(id);
         // Play once per confirmed impact, even when a frame spans several shots.
         if (item.impact) return;
+        const validSurface = surface === undefined || isImpactSurface(surface);
         if (kind === "target" || kind === "bullseye") {
           audioManager.playTargetHit(to, kind === "bullseye");
         } else if (
-          (surface === undefined || isImpactSurface(surface)) &&
+          validSurface &&
           cameraPosition.current.distanceToSquared(head.fromArray(to)) <=
             MAX_DISTANCE ** 2
         ) {
@@ -185,8 +211,11 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         item.stop = time;
         item.impact = new Vector3(...to);
         const outward = worldNormal ?? (localPoint ? undefined : normal);
-        if (!kind && point(incoming) && point(outward))
-          item.spray = impactSpray(id, incoming, outward, surface);
+        if (!kind && point(incoming) && point(outward) && validSurface) {
+          const gun = isWeapon(weapon) ? weapon : undefined;
+          item.spray = impactSpray(id, incoming, outward, surface, gun);
+          item.pendingChunks = !!gun && isStone(surface ?? "concrete");
+        }
       },
     );
     return () => {
@@ -213,12 +242,16 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
       brass.current ?? undefined,
     );
     for (const [id, fx] of effects.current) {
-      const duration = fx.spray ? sprayLifetime : fx.explosion ? 0.45 : 0.105;
+      const duration = fx.spray?.lifetime ?? (fx.explosion ? 0.45 : 0.105);
       if (now >= fx.stop + duration) {
         effects.current.delete(id);
         continue;
       }
       if (now >= fx.stop && fx.impact && fx.spray) {
+        if (fx.pendingChunks) {
+          chunks.strike(fx.impact, fx.spray);
+          effects.current.set(id, { ...fx, pendingChunks: false });
+        }
         particles.emit(fx.impact, now - fx.stop, fx.spray);
       } else if (now >= fx.stop && fx.impact) {
         transform.position.copy(fx.impact);
@@ -264,6 +297,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
   return (
     <>
       <primitive object={particles} />
+      <primitive object={chunks} />
       <instancedMesh
         name="range:brass"
         ref={brass}

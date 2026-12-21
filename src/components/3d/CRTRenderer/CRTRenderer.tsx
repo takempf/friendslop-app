@@ -1,452 +1,191 @@
-import { useThree, useFrame } from "@react-three/fiber";
-import { gameConfig, subscribeToConfig } from "@/config";
-import { useEffect, useRef } from "react";
+import { useThree, useFrame, type RootState } from "@react-three/fiber";
+import { useState, useEffect } from "react";
+import { gameConfig as config } from "@/config";
+import { createDustPass } from "@/graphics/impactDust";
 import {
   WebGLRenderTarget,
   HalfFloatType,
   UnsignedByteType,
-  NearestFilter,
-  LinearFilter,
   OrthographicCamera,
   Scene,
   Mesh,
   PlaneGeometry,
   ShaderMaterial,
+  Vector2,
+  type WebGLRenderer,
 } from "three";
-
-import { ditherVert, fragDither } from "@/components/3d/Dither/ditherShader";
+import { ditherVert, fragDither } from "../Dither/ditherShader";
 import { createOcclusion } from "./occlusion";
+import { presentation } from "./presentation";
 
-// Color, distortion, scanlines and phosphor masks at the output resolution.
-const fragCRT = /* glsl */ `
-  #ifdef GL_FRAGMENT_PRECISION_HIGH
-    precision highp float;
-  #else
-    precision mediump float;
-  #endif
-
-  uniform sampler2D tDiffuse;
-  uniform vec2 texelSize;
-  uniform float time;
-  uniform float scanlineIntensity;
-  uniform float cellHeight;
-  uniform float subpixelWidth;
-  uniform float brightness;
-  uniform float contrast;
-  uniform float saturation;
-  uniform float rgbShift;
-  uniform float flickerStrength;
-  uniform float bloomStrength;
-  uniform float maskType; // 0.0 = Aperture Grille, 1.0 = Slot Mask
-
-  varying vec2 vUv;
-
-  const float CRT_PI = 3.14159265359;
-  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
-
-  // Optical crosstalk / emissive floor between adjacent phosphors on glass
-  // Real phosphors radiate light in all directions, creating an emissive floor rather than black gaps
-  const float CROSSTALK = 0.28;
-  const vec3 PHOSPHOR_R = vec3(1.0, CROSSTALK, CROSSTALK);
-  const vec3 PHOSPHOR_G = vec3(CROSSTALK, 1.0, CROSSTALK);
-  const vec3 PHOSPHOR_B = vec3(CROSSTALK, CROSSTALK, 1.0);
-
-  void main() {
-    vec2 uv = vUv;
-    vec3 color;
-
-    // 1. RGB Shift / Beam Convergence
-    if (rgbShift > 0.005) {
-      float shift = rgbShift * 0.0025;
-      color.r = texture2D(tDiffuse, vec2(uv.x + shift, uv.y)).r;
-      color.g = texture2D(tDiffuse, uv).g;
-      color.b = texture2D(tDiffuse, vec2(uv.x - shift, uv.y)).b;
-    } else {
-      color = texture2D(tDiffuse, uv).rgb;
-    }
-
-    // 2. Emissive Phosphor Bloom & Color Leak
-    // Phosphors are emissive and radiate light across neighboring phosphors and scanlines
-    if (bloomStrength > 0.01) {
-      vec2 bOffset1 = texelSize * 1.5;
-      vec3 bloomOrth = (
-        texture2D(tDiffuse, uv + vec2(-bOffset1.x, 0.0)).rgb +
-        texture2D(tDiffuse, uv + vec2( bOffset1.x, 0.0)).rgb +
-        texture2D(tDiffuse, uv + vec2(0.0, -bOffset1.y)).rgb +
-        texture2D(tDiffuse, uv + vec2(0.0,  bOffset1.y)).rgb
-      ) * 0.25;
-
-      vec2 bOffset2 = texelSize * 1.05;
-      vec3 bloomDiag = (
-        texture2D(tDiffuse, uv + vec2(-bOffset2.x, -bOffset2.y)).rgb +
-        texture2D(tDiffuse, uv + vec2( bOffset2.x, -bOffset2.y)).rgb +
-        texture2D(tDiffuse, uv + vec2(-bOffset2.x,  bOffset2.y)).rgb +
-        texture2D(tDiffuse, uv + vec2( bOffset2.x,  bOffset2.y)).rgb
-      ) * 0.25;
-
-      vec3 bloomColor = mix(bloomOrth, bloomDiag, 0.5);
-      float bloomLuma = dot(bloomColor, LUMA);
-
-      // Emissive bleed: softens harsh edges and adds luminous highlight glow
-      vec3 emissive = bloomColor * (bloomStrength * (0.65 + smoothstep(0.35, 1.0, bloomLuma) * 0.75));
-      color += emissive;
-    }
-
-    // 3. Color grading (contrast, saturation, base brightness)
-    color = (color - 0.5) * contrast + 0.5;
-    float luma = dot(color, LUMA);
-    color = mix(vec3(luma), color, saturation);
-    color = max(color * brightness, vec3(0.0));
-
-    // Perceptual luminance for dynamic beam interactions
-    float beamLuma = clamp(dot(color, LUMA), 0.0, 1.0);
-
-    // 4. Dynamic Beam Dynamics (Scanlines with Bloom)
-    // High-current highlights physically widen the electron beam, washing out scanline gaps
-    float lightingMask = 1.0;
-    if (scanlineIntensity > 0.001) {
-      float scanlineY = gl_FragCoord.y / cellHeight;
-      // Smooth cosine beam profile: bright across scanline, narrow dip at boundary
-      float scanlinePattern = 0.5 - 0.5 * cos(scanlineY * 2.0 * CRT_PI);
-      scanlinePattern = pow(scanlinePattern, 1.5);
-
-      // Highlights bloom out the scanlines up to 85%
-      float bloomFactor = 1.0 - pow(beamLuma, 0.8) * 0.85;
-      lightingMask *= 1.0 - scanlinePattern * (scanlineIntensity * bloomFactor);
-    }
-
-    // 5. Phosphor Mask (Aperture Grille vs Slot Mask)
-    float maskPixelX = gl_FragCoord.x;
-    if (maskType > 0.5) {
-      // Slot Mask: stagger alternating scanline rows by half a triad (1.5 subpixels)
-      float maskRow = floor((gl_FragCoord.y + cellHeight * 0.25) / cellHeight);
-      if (mod(maskRow, 2.0) == 0.0) {
-        maskPixelX += subpixelWidth * 1.5;
-      }
-    }
-    // maskType == 0: Aperture Grille / Trinitron continuous vertical phosphor stripes
-
-    // Triad subpixel selection: 0 = Red, 1 = Green, 2 = Blue
-    float triadX = maskPixelX / subpixelWidth;
-    int subpixel = int(mod(floor(triadX), 3.0));
-
-    // Smooth rounded intra-subpixel profile avoids harsh digital steps
-    float subpixelFract = fract(triadX);
-    float intraProfile = 0.92 + 0.08 * sin(subpixelFract * CRT_PI);
-
-    vec3 phosphorMask = PHOSPHOR_B;
-    if (subpixel == 0) {
-      phosphorMask = PHOSPHOR_R;
-    } else if (subpixel == 1) {
-      phosphorMask = PHOSPHOR_G;
-    }
-
-    // Radiometric compensation for triad absorption
-    vec3 activePhosphor = phosphorMask * (intraProfile * 1.85);
-
-    // Subtle faceplate halation / glass glow on extreme highlights
-    vec3 halation = vec3(smoothstep(0.7, 1.0, beamLuma) * 0.12);
-
-    // Apply true phosphor primary excitation with emissive bleed
-    color = color * activePhosphor + halation;
-
-    // 6. CRT Faceplate Vignette (subtle peripheral falloff)
-    vec2 vignetteCoord = (uv - 0.5) * 2.0;
-    float vignette = clamp(1.0 - dot(vignetteCoord, vignetteCoord) * 0.06, 0.0, 1.0);
-    lightingMask *= vignette;
-
-    // 7. 60Hz/110Hz Subtle Beam Flicker
-    if (flickerStrength > 0.001) {
-      lightingMask *= 1.0 + sin(time * 110.0) * flickerStrength;
-    }
-
-    color *= lightingMask;
-
-    // 8. Gamma Correction to sRGB Display
-    gl_FragColor = vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+function makePipeline(gl: WebGLRenderer) {
+  const ao = config.ambientOcclusion ? createOcclusion(1, 1) : null;
+  const dust = createDustPass();
+  const aa = config.antiAliasing;
+  const requested =
+    aa === "msaa4" ? 4 : aa === "msaa2" || aa === "hybrid" ? 2 : 0;
+  const type = gl.extensions?.has("EXT_color_buffer_float")
+    ? HalfFloatType
+    : UnsignedByteType;
+  let samples = 0;
+  if (requested && gl.capabilities?.maxSamples) {
+    const ctx = gl.getContext() as WebGL2RenderingContext;
+    const depth = ctx.getInternalformatParameter(
+      ctx.RENDERBUFFER,
+      ctx.DEPTH_COMPONENT24,
+      ctx.SAMPLES,
+    ) as Int32Array | null;
+    const supported = ctx.getInternalformatParameter(
+      ctx.RENDERBUFFER,
+      type === HalfFloatType ? ctx.RGBA16F : ctx.RGBA8,
+      ctx.SAMPLES,
+    ) as Int32Array | null;
+    // Some GPUs expose only 4x. Use their nearest supported sample count.
+    samples =
+      Array.from(supported ?? [])
+        .filter((n) => n > 1 && n <= 4 && depth?.includes(n))
+        .sort((a, b) => Math.abs(a - requested) - Math.abs(b - requested))[0] ??
+      0;
   }
-`;
-
-function sceneWidth(canvas: HTMLCanvasElement, height: number) {
-  return Math.max(
-    1,
-    Math.round((height * canvas.width) / Math.max(1, canvas.height)),
-  );
+  const fxaa = aa === "fxaa" || aa === "hybrid" || (requested > 0 && !samples);
+  const sceneTarget = new WebGLRenderTarget(1, 1, {
+    type,
+    samples,
+    depthTexture: ao?.uniforms.sceneDepth.value ?? null,
+    resolveDepthBuffer: !!ao,
+  });
+  const resolved = new WebGLRenderTarget(1, 1, { type, depthBuffer: false });
+  let resolveReady = false;
+  const size = new Vector2();
+  const texel = new Vector2();
+  const common = {
+    vertexShader: ditherVert,
+    depthTest: false,
+    depthWrite: false,
+  };
+  const resolve = new ShaderMaterial({
+    ...common,
+    defines: ao ? { USE_OCCLUSION: 1 } : {},
+    fragmentShader: fragDither,
+    uniforms: {
+      sceneDepth: { value: null },
+      ...ao?.uniforms,
+      ...dust.uniforms,
+      tDiffuse: { value: sceneTarget.texture },
+      texelSize: { value: texel },
+      resolution: { value: size },
+      ditherEnabled: { value: 0 },
+      fxaa: { value: fxaa },
+      intermediate: { value: false },
+    },
+  });
+  const view = new ShaderMaterial({
+    ...common,
+    fragmentShader: presentation,
+    uniforms: {
+      image: { value: sceneTarget.texture },
+      size: { value: size },
+      filterMode: { value: 1 },
+      sharpness: { value: 0 },
+      brightness: { value: 1 },
+      inverseGamma: { value: 1 },
+      crt: { value: false },
+      slots: { value: false },
+      maskStrength: { value: 0 },
+      scanlines: { value: 0 },
+      pitch: { value: 3 },
+      glow: { value: 0 },
+      shift: { value: 0 },
+      vignette: { value: 0 },
+      pulse: { value: 1 },
+    },
+  });
+  const screen = new Scene();
+  const lens = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quad = new Mesh(new PlaneGeometry(2, 2), resolve);
+  quad.frustumCulled = false;
+  screen.add(quad);
+  function draw(material: ShaderMaterial, target: WebGLRenderTarget | null) {
+    quad.material = material;
+    gl.setRenderTarget(target);
+    gl.render(screen, lens);
+  }
+  return {
+    render({ scene, camera, clock }: RootState, sceneHeight: number) {
+      const { width, height } = gl.domElement;
+      const w = Math.max(
+        1,
+        Math.round((width * sceneHeight) / Math.max(1, height)),
+      );
+      if (size.x !== w || size.y !== sceneHeight) {
+        size.set(w, sceneHeight);
+        texel.set(1 / w, 1 / sceneHeight);
+        sceneTarget.setSize(w, sceneHeight);
+        ao?.resize(w, sceneHeight);
+      }
+      sceneTarget.resolveDepthBuffer = !!ao;
+      const dusty = dust.render(gl, scene, camera, sceneTarget);
+      resolve.uniforms.sceneDepth.value = sceneTarget.depthTexture;
+      if (ao) {
+        ao.update(camera);
+        draw(ao.material, ao.target);
+        draw(ao.filter, ao.filtered);
+      }
+      const upscale = height !== sceneHeight;
+      const present =
+        upscale ||
+        config.crtEnabled ||
+        config.sharpness > 0 ||
+        config.brightness !== 1 ||
+        config.gamma !== 1;
+      const needsResolve = ao || fxaa || config.ditherEnabled || dusty;
+      if (needsResolve || !resolveReady) {
+        // On profiles without FXAA, AO or dithering, warm the compositor
+        // once before a burst needs it. Leave the spare target at 1×1
+        // until the result will actually be presented.
+        if (needsResolve && present) resolved.setSize(w, sceneHeight);
+        resolve.uniforms.ditherEnabled.value = Number(config.ditherEnabled);
+        resolve.uniforms.intermediate.value = present;
+        draw(resolve, present ? resolved : null);
+        resolveReady = true;
+        if (!present && needsResolve) return;
+      }
+      const u = view.uniforms;
+      u.image.value = needsResolve ? resolved.texture : sceneTarget.texture;
+      u.filterMode.value = !upscale || config.crtSmoothing ? 1 : 0;
+      u.sharpness.value = config.sharpness;
+      u.brightness.value = config.brightness;
+      u.inverseGamma.value = 1 / config.gamma;
+      u.crt.value = config.crtEnabled;
+      u.slots.value = config.crtMaskStyle === "slot";
+      u.maskStrength.value = config.crtMaskStrength;
+      u.scanlines.value = config.crtScanlines;
+      u.pitch.value = config.crtPitch;
+      u.glow.value = config.crtBloom;
+      u.shift.value = config.crtRgbShift;
+      u.vignette.value = config.crtVignette;
+      u.pulse.value = config.crtFlicker
+        ? 1 + 0.015 * Math.sin(2 * Math.PI * 60 * clock.elapsedTime)
+        : 1;
+      draw(view, null);
+    },
+    dispose() {
+      sceneTarget.dispose();
+      resolved.dispose();
+      ao?.dispose();
+      dust.dispose();
+      quad.geometry.dispose();
+      resolve.dispose();
+      view.dispose();
+    },
+  };
 }
 
-export function CRTRenderer({
-  scanlines,
-  sceneHeight,
-}: {
-  scanlines: number;
-  sceneHeight: number;
-}) {
-  const gl = useThree((state) => state.gl);
-  const scene = useThree((state) => state.scene);
-  const camera = useThree((state) => state.camera);
-  const timeRef = useRef(0);
-  const crtRef = useRef<{
-    gameTarget: WebGLRenderTarget;
-    postTarget: WebGLRenderTarget;
-    matDither: ShaderMaterial;
-    matCRT: ShaderMaterial;
-    ao: ReturnType<typeof createOcclusion> | null;
-    crtScene: Scene;
-    crtCamera: OrthographicCamera;
-    quad: Mesh;
-  } | null>(null);
-
-  if (crtRef.current == null) {
-    const w0 = sceneWidth(gl.domElement, sceneHeight);
-    const ao = gameConfig.ambientOcclusion
-      ? createOcclusion(w0, sceneHeight)
-      : null;
-
-    const matDither = new ShaderMaterial({
-      defines: ao ? { USE_OCCLUSION: 1 } : {},
-      vertexShader: ditherVert,
-      fragmentShader: fragDither,
-      uniforms: {
-        ...ao?.uniforms,
-        tDiffuse: { value: null },
-        texelSize: { value: [1 / w0, 1 / sceneHeight] },
-        resolution: { value: [w0, sceneHeight] },
-        ditherEnabled: { value: gameConfig.ditherEnabled ? 1.0 : 0.0 },
-        toLinear: { value: gameConfig.crtEnabled ? 1.0 : 0.0 },
-      },
-      depthTest: false,
-      depthWrite: false,
-    });
-
-    const matCRT = new ShaderMaterial({
-      vertexShader: ditherVert,
-      fragmentShader: fragCRT,
-      uniforms: {
-        maskType: { value: gameConfig.crtMaskStyle === "slot" ? 1.0 : 0.0 },
-        tDiffuse: { value: null },
-        texelSize: { value: [1 / w0, 1 / sceneHeight] },
-        resolution: { value: [w0, sceneHeight] },
-        cellHeight: { value: 6.0 },
-        subpixelWidth: { value: 2.0 },
-        scanlineIntensity: { value: gameConfig.crtScanlines },
-        scanlineCount: { value: scanlines * 1.0 },
-        time: { value: 0.0 },
-        brightness: { value: 1.3 },
-        contrast: { value: 1.0 },
-        saturation: { value: 1.1 },
-        rgbShift: { value: gameConfig.crtRgbShift * 0.4 },
-        flickerStrength: { value: gameConfig.crtFlicker ? 0.015 : 0.0 },
-        bloomStrength: { value: gameConfig.crtBloom },
-      },
-      depthTest: false,
-      depthWrite: false,
-    });
-
-    // Preserve highlights until the canvas tone curve when there is no
-    // 15-bit or CRT output stage. Keep the retro path at 8 bits per channel.
-    const hdr =
-      !gameConfig.crtEnabled &&
-      !gameConfig.ditherEnabled &&
-      gl.extensions.has("EXT_color_buffer_float");
-    const gameTarget = new WebGLRenderTarget(w0, sceneHeight, {
-      type: hdr ? HalfFloatType : UnsignedByteType,
-      minFilter: LinearFilter,
-      magFilter: LinearFilter,
-      generateMipmaps: false,
-      depthBuffer: true,
-      depthTexture: ao?.uniforms.sceneDepth.value ?? null,
-    });
-
-    const postTarget = new WebGLRenderTarget(w0, sceneHeight, {
-      minFilter: LinearFilter,
-      magFilter: LinearFilter,
-      generateMipmaps: false,
-      depthBuffer: false,
-    });
-
-    matDither.uniforms.tDiffuse.value = gameTarget.texture;
-    matCRT.uniforms.tDiffuse.value = postTarget.texture;
-
-    const crtScene = new Scene();
-    crtScene.matrixAutoUpdate = false;
-
-    const quad = new Mesh(new PlaneGeometry(2, 2), matDither);
-    quad.frustumCulled = false;
-    quad.matrixAutoUpdate = false;
-    crtScene.add(quad);
-
-    crtRef.current = {
-      ao,
-      gameTarget,
-      postTarget,
-      matDither,
-      matCRT,
-      crtScene,
-      crtCamera: new OrthographicCamera(-1, 1, 1, -1, 0, 1),
-      quad,
-    };
-  }
-
-  useEffect(() => {
-    const unsub = subscribeToConfig(() => {
-      if (crtRef.current) {
-        const { matDither, matCRT } = crtRef.current;
-        matDither.uniforms.ditherEnabled.value = gameConfig.ditherEnabled
-          ? 1.0
-          : 0.0;
-        matDither.uniforms.toLinear.value = gameConfig.crtEnabled ? 1.0 : 0.0;
-        matDither.uniformsNeedUpdate = true;
-        matCRT.uniforms.maskType.value =
-          gameConfig.crtMaskStyle === "slot" ? 1.0 : 0.0;
-        matCRT.uniforms.scanlineIntensity.value = gameConfig.crtScanlines;
-        matCRT.uniforms.bloomStrength.value = gameConfig.crtBloom;
-        matCRT.uniforms.rgbShift.value = gameConfig.crtRgbShift * 0.4;
-        matCRT.uniforms.flickerStrength.value = gameConfig.crtFlicker
-          ? 0.015
-          : 0.0;
-        matCRT.uniformsNeedUpdate = true;
-      }
-    });
-
-    return () => {
-      unsub();
-      const { gameTarget, postTarget, matDither, matCRT, quad } =
-        crtRef.current!;
-      gameTarget.dispose();
-      crtRef.current!.ao?.dispose();
-      postTarget.dispose();
-      quad.geometry.dispose();
-      matDither.dispose();
-      matCRT.dispose();
-    };
-  }, []);
-
-  useFrame((_, delta) => {
-    timeRef.current += delta;
-
-    const {
-      matDither,
-      matCRT,
-      crtScene,
-      crtCamera,
-      quad,
-      ao,
-      gameTarget,
-      postTarget,
-    } = crtRef.current!;
-    if (matCRT.uniforms.scanlineCount.value !== scanlines) {
-      matCRT.uniforms.scanlineCount.value = scanlines * 1.0;
-      matCRT.uniformsNeedUpdate = true;
-    }
-
-    const rawPeriod = scanlines > 0 ? gl.domElement.height / scanlines : 6.0;
-    const subpixelW = Math.max(1, Math.round(rawPeriod / 3));
-    const cellH = subpixelW * 3;
-
-    const targetMaskType = gameConfig.crtMaskStyle === "slot" ? 1.0 : 0.0;
-    if (matCRT.uniforms.maskType.value !== targetMaskType) {
-      matCRT.uniforms.maskType.value = targetMaskType;
-      matCRT.uniformsNeedUpdate = true;
-    }
-
-    if (matCRT.uniforms.scanlineIntensity.value !== gameConfig.crtScanlines) {
-      matCRT.uniforms.scanlineIntensity.value = gameConfig.crtScanlines;
-      matCRT.uniformsNeedUpdate = true;
-    }
-
-    if (matCRT.uniforms.bloomStrength.value !== gameConfig.crtBloom) {
-      matCRT.uniforms.bloomStrength.value = gameConfig.crtBloom;
-      matCRT.uniformsNeedUpdate = true;
-    }
-
-    const targetRgbShift = gameConfig.crtRgbShift * 0.4;
-    if (matCRT.uniforms.rgbShift.value !== targetRgbShift) {
-      matCRT.uniforms.rgbShift.value = targetRgbShift;
-      matCRT.uniformsNeedUpdate = true;
-    }
-
-    const targetFlicker = gameConfig.crtFlicker ? 0.015 : 0.0;
-    if (matCRT.uniforms.flickerStrength.value !== targetFlicker) {
-      matCRT.uniforms.flickerStrength.value = targetFlicker;
-      matCRT.uniformsNeedUpdate = true;
-    }
-
-    if (matCRT.uniforms.cellHeight.value !== cellH) {
-      matCRT.uniforms.cellHeight.value = cellH;
-      matCRT.uniforms.subpixelWidth.value = subpixelW;
-      matCRT.uniformsNeedUpdate = true;
-    }
-
-    const targetDither = gameConfig.ditherEnabled ? 1.0 : 0.0;
-    if (matDither.uniforms.ditherEnabled.value !== targetDither) {
-      matDither.uniforms.ditherEnabled.value = targetDither;
-      matDither.uniformsNeedUpdate = true;
-    }
-
-    const targetToLinear = gameConfig.crtEnabled ? 1.0 : 0.0;
-    if (matDither.uniforms.toLinear.value !== targetToLinear) {
-      matDither.uniforms.toLinear.value = targetToLinear;
-      matDither.uniformsNeedUpdate = true;
-    }
-
-    // Keep texture bindings stable across resizes and smoothing changes.
-    const w = sceneWidth(gl.domElement, sceneHeight);
-    const filter = gameConfig.crtSmoothing ? LinearFilter : NearestFilter;
-
-    if (
-      gameTarget.width !== w ||
-      gameTarget.height !== sceneHeight ||
-      gameTarget.texture.magFilter !== filter
-    ) {
-      for (const target of [gameTarget, postTarget]) {
-        if (target.texture.magFilter !== filter) {
-          target.texture.magFilter = target.texture.minFilter = filter;
-          target.dispose();
-        }
-        target.setSize(w, sceneHeight);
-      }
-      ao?.resize(w, sceneHeight);
-
-      matDither.uniforms.texelSize.value = [1 / w, 1 / sceneHeight];
-      matDither.uniforms.resolution.value = [w, sceneHeight];
-
-      matCRT.uniforms.texelSize.value = [1 / w, 1 / sceneHeight];
-      matCRT.uniforms.resolution.value = [w, sceneHeight];
-    }
-
-    // PASS 1 — render at the selected scene resolution
-    gl.setRenderTarget(gameTarget);
-    gl.render(scene, camera);
-
-    if (ao) {
-      ao.update(camera);
-      quad.material = ao.material;
-      gl.setRenderTarget(ao.target);
-      gl.render(crtScene, crtCamera);
-      quad.material = ao.filter;
-      gl.setRenderTarget(ao.filtered);
-      gl.render(crtScene, crtCamera);
-    }
-
-    if (gameConfig.crtEnabled) {
-      // PASS 2 — Dither/AA into postTarget (linear light output)
-      quad.material = matDither;
-      gl.setRenderTarget(postTarget);
-      gl.render(crtScene, crtCamera);
-
-      // PASS 3 — CRT effects at the output resolution (sRGB)
-      quad.material = matCRT;
-      matCRT.uniforms.time.value = timeRef.current;
-
-      gl.setRenderTarget(null);
-      gl.render(crtScene, crtCamera);
-    } else {
-      // Resolve directly to the canvas when CRT is disabled.
-      quad.material = matDither;
-      gl.setRenderTarget(null);
-      gl.render(crtScene, crtCamera);
-    }
-  }, 1);
+export function CRTRenderer({ sceneHeight }: { sceneHeight: number }) {
+  const renderer = useThree((state) => state.gl);
+  const [pipeline] = useState(() => makePipeline(renderer));
+  useEffect(() => () => pipeline.dispose(), [pipeline]);
+  useFrame((state) => pipeline.render(state, sceneHeight), 1);
 
   return null;
 }

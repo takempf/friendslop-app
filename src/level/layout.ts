@@ -11,6 +11,7 @@ import { windowBench } from "./seating";
 
 export type Point = [number, number, number];
 export type Finish =
+  | "plywood"
   | "glass"
   | "steel"
   | "weave"
@@ -35,7 +36,11 @@ export const GLASS_DEPTH = 0.0254; // One inch, measured outwards from the playi
 export interface Box {
   center: Point;
   size: Point;
-  lowerEdge?: { radius: number; bothFaces?: boolean };
+  roundedEdge?: {
+    side: "top" | "bottom";
+    faces: "front" | "both" | "all";
+    radius: number;
+  };
   flushZ?: -1 | 1;
 }
 export type Piece = { finish: Finish } & (

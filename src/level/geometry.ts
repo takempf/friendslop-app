@@ -5,7 +5,6 @@ import {
   CylinderGeometry,
   ExtrudeGeometry,
   Matrix3,
-  type Material,
   Mesh,
   PlaneGeometry,
   Quaternion,
@@ -18,6 +17,7 @@ import {
   mergeVertices,
 } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Box, Finish, Piece, Room } from "./layout";
+import { impactSurface, type ImpactSurface } from "./impactSurface";
 import { bakeSpill, shadeConcrete } from "./lighting";
 import { panelPitch, panelSeam } from "./fixtures";
 
@@ -63,13 +63,14 @@ function easedBox(
   return box.setAttribute("normal", smooth);
 }
 
-// Roll the long faces into the underside. Keep the ends square against the jambs.
-function roundedLowerEdge(
+// Roll the front or both long faces. Only exposed ends need the same curve.
+function roundedEdge(
   { center, size }: Box,
-  { radius, bothFaces }: NonNullable<Box["lowerEdge"]>,
+  { radius, faces, side }: NonNullable<Box["roundedEdge"]>,
 ) {
-  // Build in local coordinates with the span along X, including for the
-  // perpendicular physics entrance. Rotate the grain with the slab.
+  // Build the curve at the bottom with the span along X. Rotate the
+  // finished slab and its grain together for other orientations.
+  const bothFaces = faces !== "front";
   const alongZ = size[2] > size[0];
   const [width, height, depth] = alongZ ? [size[2], size[1], size[0]] : size;
   const [cx, cy, cz] = alongZ ? [-center[2], center[1], center[0]] : center;
@@ -91,19 +92,26 @@ function roundedLowerEdge(
   for (let i = 0; i < position.count; i++) {
     const row = position.getY(i) + rows / 2;
     const back = bothFaces && normal.getZ(i) < 0;
+    const end = normal.getX(i);
+    let x = position.getX(i);
     let y = tangentY + ((row - arcRows) / flatRows) * (height - radius);
     let z = position.getZ(i);
     let v = y;
     if (row < arcRows) {
       const angle = (row / arcRows) * (Math.PI / 2);
       const ny = -Math.cos(angle);
-      const side = Math.sign(z);
-      const nz = side * Math.sin(angle);
+      const sin = Math.sin(angle);
+      const nz = Math.sign(z) * sin;
       y = tangentY + radius * ny;
       v = y;
-      if (side > 0 || bothFaces) z = side * tangentZ + radius * nz;
+      if (z > 0 || bothFaces) z = Math.sign(z) * tangentZ + radius * nz;
+      if (faces === "all") {
+        // Inset the entire row so the end and side arcs meet at the corner.
+        x *= 1 - (2 * radius * (1 - sin)) / width;
+        if (end) normal.setXYZ(i, end * sin, ny, 0);
+      }
       // Unwrap the grain by arc length, continuing it along the underside.
-      if (normal.getY(i) < 0) {
+      if (!end && normal.getY(i) < 0) {
         v = tangentY - (radius * Math.PI) / 2 + z - tangentZ;
       } else if (normal.getZ(i) > 0 || back) {
         normal.setXYZ(i, 0, ny, nz);
@@ -113,12 +121,12 @@ function roundedLowerEdge(
     if (back) {
       v = 2 * tangentY - Math.PI * radius - 2 * tangentZ - v;
     }
-    const x = position.getX(i);
     position.setXYZ(i, x, y, z);
-    const u = normal.getX(i) ? z + cz : x + cx;
+    const u = end ? z + cz : x + cx;
     const worldV = normal.getY(i) > 0 ? -z - cz : v + cy;
     uv.setXY(i, u / 2, worldV / 2);
   }
+  if (side === "top") box.rotateZ(Math.PI);
   box.translate(cx, cy, cz);
   return alongZ ? box.rotateY(Math.PI / 2) : box;
 }
@@ -149,7 +157,8 @@ function baseboard({ center, size }: Box, side: number) {
   return mergeVertices(strip.translate(...center));
 }
 
-function shape(piece: Piece) {
+function shape(piece: Piece, detail: "near" | "far" | "probe") {
+  const distant = detail === "far";
   if ("geometry" in piece)
     return piece.finish === "concrete"
       ? projectUVs(piece.geometry)
@@ -161,7 +170,7 @@ function shape(piece: Piece) {
       return new PlaneGeometry(x, z)
         .rotateX(Math.PI / 2)
         .translate(...piece.center);
-    if (piece.lowerEdge) return roundedLowerEdge(piece, piece.lowerEdge);
+    if (piece.roundedEdge) return roundedEdge(piece, piece.roundedEdge);
     if (piece.finish === "cool") {
       const light = new BoxGeometry(x, y, z);
       const { uv, normal } = light.attributes;
@@ -191,6 +200,8 @@ function shape(piece: Piece) {
       return window.translate(...piece.center);
     }
     if ("clip" in piece) {
+      if (distant)
+        return projectUVs(new BoxGeometry(x, y, z).translate(...piece.center));
       // Chamfer the two outer perimeters. With hundreds of jaws, subdivide
       // only through the thickness (28 triangles per jaw).
       const depth = Math.min(x, z);
@@ -218,7 +229,10 @@ function shape(piece: Piece) {
       );
     }
     // Long, thin rails also need intermediate samples for ceiling reflections.
-    const detailed = !["warm", "glass"].includes(piece.finish);
+    // Decal probes need the actual bevels and boundaries, but subdividing
+    // the interior for baked lighting adds thousands of coplanar triangles.
+    const detailed =
+      detail !== "probe" && !["warm", "glass"].includes(piece.finish);
     const thickness = Math.min(x, y, z);
     if (
       thickness >= 0.05 &&
@@ -228,6 +242,8 @@ function shape(piece: Piece) {
         piece.finish === "obsidian" ? 0.026 : 0.018,
         thickness * 0.18,
       );
+      if (distant && Math.max(x, y, z) < 2)
+        return projectUVs(new BoxGeometry(x, y, z).translate(...piece.center));
       return easedBox(piece, radius, detailed);
     }
     const cuts = (length: number) => (detailed ? Math.ceil(length / 0.9) : 1);
@@ -243,7 +259,12 @@ function shape(piece: Piece) {
   const center = start.addScaledVector(axis, 0.5);
   const geometry =
     "sides" in piece
-      ? new CylinderGeometry(piece.tip, piece.base, length, piece.sides)
+      ? new CylinderGeometry(
+          piece.tip,
+          piece.base,
+          length,
+          distant ? Math.min(6, piece.sides) : piece.sides,
+        )
       : new BoxGeometry(
           piece.width,
           length,
@@ -260,16 +281,19 @@ function shape(piece: Piece) {
 
 // Slats, fluting and other trim share a collider with their backing.
 // Only reconstruct the few pieces touched by a short surface probe.
-export function trimQuery(rooms: Room[], material: Material) {
-  const trim: { box: Box3; piece: Piece; mesh?: Mesh }[] = [];
+export function surfaceQuery(rooms: Room[], scope: "trim" | "all") {
+  const parts: { box: Box3; piece: Piece; mesh?: Mesh }[] = [];
   for (const room of rooms) {
     // Room.solid and Room.windows share the centre tuple with their collider.
     const solid = new Set(room.colliders.map(({ center }) => center));
     for (const piece of room.pieces) {
-      if ("geometry" in piece) continue;
       const box = new Box3();
-      if ("center" in piece) {
-        if (solid.has(piece.center)) continue;
+      if ("geometry" in piece) {
+        if (scope === "trim") continue;
+        if (!piece.geometry.boundingBox) piece.geometry.computeBoundingBox();
+        box.copy(piece.geometry.boundingBox!);
+      } else if ("center" in piece) {
+        if (scope === "trim" && solid.has(piece.center)) continue;
         box.setFromCenterAndSize(
           new Vector3(...piece.center),
           new Vector3(...piece.size),
@@ -285,20 +309,43 @@ export function trimQuery(rooms: Room[], material: Material) {
             : Math.max(piece.width, piece.depth) / 2,
         );
       }
-      trim.push({ box, piece });
+      parts.push({ box, piece });
     }
   }
-  return (ray: Raycaster) => {
+  return (ray: Raycaster, surface?: ImpactSurface) => {
     const area = new Box3().setFromPoints([
       ray.ray.origin,
       ray.ray.at(ray.far, new Vector3()),
     ]);
-    const nearby = [];
-    for (const part of trim) {
+    let nearest:
+      | {
+          distance: number;
+          point: Vector3;
+          normal: Vector3;
+          finish: Finish;
+          mesh: Mesh;
+        }
+      | undefined;
+    for (const part of parts) {
       if (!part.box.intersectsBox(area)) continue;
-      nearby.push((part.mesh ??= new Mesh(shape(part.piece), material)));
+      if (surface && impactSurface(part.piece.finish) !== surface) continue;
+      const mesh = (part.mesh ??= new Mesh(
+        "geometry" in part.piece
+          ? part.piece.geometry
+          : shape(part.piece, "probe"),
+      ));
+      const hit = ray.intersectObject(mesh, false)[0];
+      if (hit?.face && (!nearest || hit.distance < nearest.distance)) {
+        nearest = {
+          distance: hit.distance,
+          point: hit.point,
+          normal: hit.face.normal,
+          finish: part.piece.finish,
+          mesh,
+        };
+      }
     }
-    return ray.intersectObjects(nearby, false)[0];
+    return nearest;
   };
 }
 
@@ -319,17 +366,21 @@ export function projectUVs(geometry: BufferGeometry) {
 
 /** Keep room-level frustum culling with a single draw per finish in each room. */
 export function batchRoom(room: Room) {
+  return batchPieces(room, room.pieces);
+}
+
+function batchPieces(room: Room, pieces: Piece[], distant = false) {
   const batches = new Map<Finish, BufferGeometry[]>();
   const stoneBias = new Matrix3().makeRotation(0.29);
-  for (const piece of room.pieces) {
+  for (const piece of pieces) {
     let batch = batches.get(piece.finish);
     if (!batch) batches.set(piece.finish, (batch = []));
-    const geometry = shape(piece);
+    const geometry = shape(piece, distant ? "far" : "near");
     if (piece.finish === "concrete") shadeConcrete(geometry, piece, room);
     // Angle the grain to avoid stacked veins on tall panels and headers.
     if (
       piece.finish === "obsidian" &&
-      (room.zone === "court" || "lowerEdge" in piece)
+      (room.zone === "court" || "roundedEdge" in piece)
     ) {
       const uv = geometry.getAttribute("uv");
       if ("applyMatrix3" in uv) uv.applyMatrix3(stoneBias);

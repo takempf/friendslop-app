@@ -9,8 +9,8 @@ import {
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
-  Raycaster,
   ShaderMaterial,
+  type Texture,
   Vector2,
   Vector3,
   Vector4,
@@ -18,15 +18,16 @@ import {
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { LAB, POOL } from "@/constants/lab";
 import { roomProjection, type RoomProbe } from "@/level/reflections";
-import { rooms } from "@/level/layout";
-import { trimQuery } from "@/level/geometry";
 import { props, type PropWorld, type Model } from "./PropWorld";
 import { crateFaces, crateHalf, thickness, type PanelState } from "./crate";
 import { boltBatch, propGeometry } from "./models";
 import { drumMaterials } from "./drum";
 import { BlastEffects } from "./BlastEffects";
 import { grainOffset } from "./plywood";
-import { holeBatch, holePose } from "@/games/firingRange/bulletHoles";
+import { holeBatch } from "@/games/firingRange/bulletHoles";
+import { prewarmImpact } from "@/games/firingRange/prewarmImpact";
+import { fitMark, WrappedMarks } from "@/games/firingRange/wrappedMarks";
+import { breakDepth, stoneBreakBatch } from "@/games/firingRange/stoneBreaks";
 
 function waterSurface(probe: RoomProbe) {
   const waves = Array.from({ length: 6 }, () => new Vector4(0, 0, -10, 0));
@@ -95,7 +96,11 @@ function waterSurface(probe: RoomProbe) {
 
 // Each model is uploaded once. A reset replaces the Rapier bodies while
 // preserving all GPU resources, including the room's reflection atlas.
-export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
+export function createDisplay(
+  propsWorld: PropWorld,
+  probe: RoomProbe,
+  environment?: Texture,
+) {
   const group = new Group();
   propsWorld.wood.prewarm(group);
   const water = waterSurface(probe);
@@ -162,6 +167,8 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
     { mesh: Batch; revision: number; panels: PanelState[] }
   >();
   function refresh(mesh: Batch) {
+    mesh.visible = mesh.count > 0;
+    if (!mesh.visible) return;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
@@ -237,52 +244,93 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
   );
   shadows.frustumCulled = false;
   const holes = holeBatch(propsWorld.markLimit);
+  const neutral = new Color(0xffffff);
+  const obsidianRim = new Color(0x647999);
   holes.name = "props:bullet-holes";
-  const localMarks = new WeakMap<Vector3, Matrix4>();
-  const trim = trimQuery(rooms, holes.material);
+  const breaks = stoneBreakBatch(propsWorld.markLimit, environment);
+  const wrapped = new WrappedMarks(holes.material, breaks.material);
+  holes.setColorAt(0, neutral);
+  for (const mesh of [holes, breaks, wrapped.holes, wrapped.breaks])
+    prewarmImpact(group, mesh);
+  const recess = holes.geometry.getAttribute("recess");
+  const patch = breaks.geometry.getAttribute("stonePatch");
   const fixed: (Matrix4 | undefined)[] = [];
-  const indices = new Uint32Array(slots.length);
+  const fixedBreaks: (Matrix4 | undefined)[] = [];
+  const localMarks = new WeakMap<Vector3, ReturnType<typeof fitMark>>();
+  // GPU slots change when the camera moves. Decals use the full world
+  // transform of their owner even while the owner is outside the view.
+  const poses = slots.map(() => new Matrix4());
   const matrix = new Matrix4();
+  const fracturePose = new Matrix4(),
+    scale = new Vector3();
   function drawMarks(state: PropWorld) {
     let dirty = false;
-    holes.count = 0;
-    for (const { point, normal, prop } of state.marks.values()) {
+    let breaksDirty = false;
+    holes.count = breaks.count = 0;
+    for (const [
+      id,
+      { point, normal, prop, surface, fracture },
+    ] of state.marks) {
       let local = localMarks.get(point);
-      if (!local) {
-        // Snap once to room trim or to details omitted by the prop collider.
-        const reach = prop === undefined ? 0.4 : 0.08;
-        const ray = new Raycaster(
-          point.clone().addScaledVector(normal, reach),
-          normal.clone().negate(),
-          0,
-          prop === undefined ? reach : 2 * reach,
-        );
-        const surface =
+      if (local === undefined) {
+        local = fitMark(
+          id,
+          point,
+          normal,
+          surface,
+          fracture,
           prop === undefined
-            ? trim(ray)
-            : ray.intersectObject(
-                new Mesh(slots[prop].geometry, slots[prop].material),
-              )[0];
-        local = surface?.face
-          ? holePose(surface.point, surface.face.normal)
-          : holePose(point, normal);
+            ? undefined
+            : new Mesh(slots[prop].geometry, slots[prop].material),
+        );
         localMarks.set(point, local);
       }
-      const index = holes.count++;
-      if (prop === undefined) {
-        if (fixed[index] === local) continue;
-        fixed[index] = local;
-        holes.setMatrixAt(index, local);
-      } else {
-        fixed[index] = undefined;
-        slots[prop].getMatrixAt(indices[prop], matrix);
-        holes.setMatrixAt(index, matrix.multiply(local));
+      if (!local) continue;
+      const transform = prop === undefined ? undefined : poses[prop];
+      const { variant, obsidian } = local;
+      const stone = variant >= 0;
+      const tint = obsidian ? obsidianRim : neutral;
+      if (local.wrap) {
+        wrapped.add(local.wrap, transform, variant, tint, obsidian);
+        continue;
       }
+      const pose = transform
+        ? matrix.multiplyMatrices(transform, local.pose)
+        : local.pose;
+      const stationary = transform ? undefined : local.pose;
+      // Keep the breaks in a separate overlay. Overlapping losses of stone
+      // can cover each other without erasing any of the individual bores.
+      if (stone) {
+        const index = breaks.count++;
+        if (!stationary || fixedBreaks[index] !== stationary) {
+          fixedBreaks[index] = stationary;
+          breaks.setMatrixAt(
+            index,
+            fracturePose.copy(pose).scale(scale.setScalar(fracture)),
+          );
+          patch.setXY(index, variant, obsidian ? 1 : 0);
+          breaksDirty = true;
+        }
+      }
+      const index = holes.count++;
+      if (stationary && fixed[index] === stationary) continue;
+      fixed[index] = stationary;
+      holes.setMatrixAt(index, pose);
+      holes.setColorAt(index, tint);
+      recess.setX(index, stone ? breakDepth * fracture : 0);
       dirty = true;
     }
+    wrapped.finish();
     fixed.length = holes.count;
-    if (dirty) holes.instanceMatrix.needsUpdate = true;
+    fixedBreaks.length = breaks.count;
+    if (dirty) {
+      holes.instanceMatrix.needsUpdate = recess.needsUpdate = true;
+      holes.instanceColor!.needsUpdate = true;
+    }
+    if (breaksDirty)
+      breaks.instanceMatrix.needsUpdate = patch.needsUpdate = true;
     holes.visible = holes.count > 0;
+    breaks.visible = breaks.count > 0;
   }
   const bolts = boltBatch(
     propsWorld.parts.reduce(
@@ -293,7 +341,17 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
   const boltPose = new Matrix4();
   const stain = new Color();
   const offset = new Vector2();
-  group.add(cable, shadows, holes, bolts, water.mesh, propsWorld.wood.group);
+  group.add(
+    cable,
+    shadows,
+    holes,
+    breaks,
+    wrapped.holes,
+    wrapped.breaks,
+    bolts,
+    water.mesh,
+    propsWorld.wood.group,
+  );
   function draw(state: PropWorld, alpha: number, held: number) {
     state.wood.draw(alpha, PHYSICS_STEP);
     shadows.count = 0;
@@ -314,7 +372,7 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
         : slots[i];
       if (mesh !== slots[i]) mesh.count = 0;
       const index = mesh.count++;
-      if (!p.data.panels) indices[i] = index;
+      if (!p.data.panels) poses[i].copy(pose.matrix);
       mesh.setMatrixAt(index, pose.matrix);
       if (p.data.panels) {
         const grain = mesh.geometry.getAttribute("grainOffset");
@@ -399,6 +457,7 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
       water.mesh.material.uniforms.clockTime.value += dt;
     },
     dispose() {
+      wrapped.dispose();
       for (const id of damaged.keys()) clearDamage(id);
       drums.drum.map?.dispose();
       drums.explosive.map?.dispose();
@@ -410,13 +469,17 @@ export function createDisplay(propsWorld: PropWorld, probe: RoomProbe) {
         shadows,
         bolts,
         holes,
+        breaks,
         ...batches.values(),
       ]) {
         mesh.geometry.dispose();
         mesh.material.dispose();
       }
       for (const mesh of batches.values()) mesh.dispose();
+      holes.material.map?.dispose();
+      breaks.material.normalMap?.dispose();
       holes.dispose();
+      breaks.dispose();
       bolts.dispose();
       shadows.dispose();
     },

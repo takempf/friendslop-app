@@ -69,6 +69,7 @@ export function GameScene({
             <WorldProps
               active={active}
               probe={palette.probes.lab}
+              environment={palette.environment}
               propsRef={benchmark?.props}
             />
             {benchmark?.player ?? <FirstPersonPlayer active={active} />}
@@ -78,13 +79,17 @@ export function GameScene({
           </Physics>
         </FiringRangeProvider>
       </EquipmentProvider>
-      {(gameConfig.crtEnabled ||
+      {(sceneHeight !== outputHeight ||
+        gameConfig.antiAliasing !== "off" ||
+        gameConfig.sharpness > 0 ||
+        gameConfig.brightness !== 1 ||
+        gameConfig.gamma !== 1 ||
+        gameConfig.crtEnabled ||
         gameConfig.ditherEnabled ||
         gameConfig.ambientOcclusion) && (
         <CRTRenderer
-          key={`post-${generation}-${gameConfig.ambientOcclusion}-${gameConfig.crtEnabled || gameConfig.ditherEnabled}`}
+          key={`post-${generation}-${gameConfig.ambientOcclusion}-${gameConfig.antiAliasing}`}
           sceneHeight={sceneHeight}
-          scanlines={outputHeight / 6}
         />
       )}
     </>

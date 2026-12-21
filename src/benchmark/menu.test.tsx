@@ -127,6 +127,7 @@ it("links to the display benchmark and updates Graphics only after a complete ru
       dummies: 5,
       barrels: 9,
       detonations: 3,
+      materials: {},
     });
     history.replaceState(null, "", link.href);
     vi.spyOn(performance, "now").mockImplementation(() => time);
@@ -153,6 +154,11 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     expect(page.textContent?.match(/135 moving fragments/g)).toHaveLength(2);
     expect(page.textContent).toContain("5 dummies, 9 barrels");
     expect(page.textContent).toContain("3 barrel detonations");
+    expect(page.textContent).toContain(
+      "7 shots each on concrete, glass, obsidian and wood",
+    );
+    for (const material of ["Concrete", "Glass", "Obsidian", "Wood"])
+      expect(page.textContent).toContain(material + " impacts");
     // Count 2 ms per submission, intervening 1 ms tasks, and a GPU drain per scene.
     const elapsed = frames * 3 - 1 + 12 * scenes.length;
     const fps = ((frames * 1000) / elapsed).toFixed(1);

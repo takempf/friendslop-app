@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   LANE_TARGETS,
+  impactBay,
+  impactPanels,
   inRange,
   LANES,
   RANGE,
@@ -180,6 +182,21 @@ export function FiringRange({
     <group>
       <RangeConsole active={active} />
       <WeaponLabels stands={RANGE_STANDS} />
+      {impactPanels.map((panel, i) => (
+        <group
+          key={panel.id}
+          position={[impactBay.face - 0.006, 2.82, panel.z]}
+          rotation={[0, -Math.PI / 2, 0]}
+        >
+          <WorldSign
+            lines={[`0${i + 1}   /   ${panel.label}`]}
+            width={impactBay.width}
+            height={0.28}
+            lettering
+            accent="#fff6e6"
+          />
+        </group>
+      ))}
       <Targets />
       {LANES.map((x, i) => (
         <group key={i}>

@@ -1,4 +1,4 @@
-import type { ImpactSurface } from "@/level/impactSurface";
+import { isStone, type ImpactSurface } from "@/level/impactSurface";
 import type { Bump } from "./CollisionSounds";
 import { RangeSounds } from "./RangeSounds";
 import {
@@ -805,7 +805,8 @@ class AudioManager {
   }
 
   public playImpact(position: Position, surface: ImpactSurface) {
-    if (this.rangeSounds?.play(surface, position)) return;
+    const clip = isStone(surface) ? "concrete" : surface;
+    if (this.rangeSounds?.play(clip, position)) return;
     this.contactFallback(position, 1, 3400);
   }
 

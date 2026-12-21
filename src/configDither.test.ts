@@ -37,10 +37,10 @@ describe("dither configuration & shader", () => {
   it("exports valid dither GLSL vertex and fragment shaders", () => {
     expect(typeof ditherVert).toBe("string");
     expect(typeof fragDither).toBe("string");
-    expect(fragDither).toContain("applyDither");
+    expect(fragDither).toContain("rgb555");
     expect(fragDither).toContain("ps1Offset");
     expect(fragDither).toContain("ditherEnabled");
-    expect(fragDither).toContain("toLinear");
+    expect(fragDither).toContain("sRGBTransferEOTF");
     expect(fragDither).toContain("applyFXAA");
   });
 });

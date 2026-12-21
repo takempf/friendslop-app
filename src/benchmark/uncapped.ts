@@ -37,10 +37,12 @@ export async function runUncapped(
   prepare: (camera: RootState["camera"], frame: RouteFrame) => void,
   {
     frames,
+    views,
     signal,
     onView,
   }: {
     frames?: number;
+    views?: readonly Segment[];
     signal?: AbortSignal;
     onView?: (shot: Segment) => void;
   } = {},
@@ -61,7 +63,7 @@ export async function runUncapped(
   let start = 0;
   let split = 0;
   try {
-    for (const frame of route(frames)) {
+    for (const frame of route(frames, views)) {
       const { shot, progress, seconds, warmup, last } = frame;
       await nextTask();
       signal?.throwIfAborted();

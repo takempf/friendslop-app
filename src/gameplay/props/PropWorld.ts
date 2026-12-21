@@ -157,7 +157,13 @@ export class PropWorld {
   >();
   readonly marks = new Map<
     string,
-    { point: Vector3; normal: Vector3; prop?: number }
+    {
+      point: Vector3;
+      normal: Vector3;
+      surface: ImpactSurface;
+      prop?: number;
+      fracture: number;
+    }
   >();
   readonly markLimit = 128;
   onSplinter?: (hit: Vector3) => void;
@@ -195,11 +201,24 @@ export class PropWorld {
     }
   }
 
-  mark(id: string, point: Vector3, normal: Vector3, prop?: number) {
+  mark(
+    id: string,
+    point: Vector3,
+    normal: Vector3,
+    target: number | ImpactSurface = "concrete",
+    fracture = 1,
+  ) {
     if (this.marks.has(id) || normal.lengthSq() < 0.5) return;
     if (this.marks.size >= this.markLimit)
       this.marks.delete(this.marks.keys().next().value!);
-    this.marks.set(id, { point, normal: normal.normalize(), prop });
+    this.marks.set(id, {
+      point,
+      normal: normal.normalize(),
+      fracture,
+      prop: typeof target === "number" ? target : undefined,
+      surface:
+        typeof target === "number" ? this.parts[target].data.surface : target,
+    });
   }
 
   private makeBody(

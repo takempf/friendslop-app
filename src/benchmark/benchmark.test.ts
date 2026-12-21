@@ -182,7 +182,7 @@ it("delivers each action once on the 60 Hz game clock and never during warmup", 
         shots[frame.shot] = (shots[frame.shot] ?? 0) + 1;
     }
   }
-  expect(measured).toHaveLength(8040);
+  expect(measured).toHaveLength(9960);
   expect(pick).toHaveBeenCalledOnce();
   expect(throws).toEqual([50, 50, 67]);
   expect(shotValues).toEqual([2, 2, 3]);
@@ -195,6 +195,10 @@ it("delivers each action once on the 60 Hz game clock and never during warmup", 
     articulation: 1,
     pachinko: 7,
     blast: 2,
+    concrete: 1,
+    glass: 1,
+    obsidian: 1,
+    wood: 1,
   });
   // Inputs alone cannot certify a pass without simulation evidence.
   expect(() => replay.verify()).toThrow(

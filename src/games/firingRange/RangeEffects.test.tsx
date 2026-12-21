@@ -65,6 +65,9 @@ it("reflects the spray at the angle of incidence, even from inside a sheet", () 
   const floor = impactSpray("d", [0, -1, -1], [0, 2, 0], "concrete")!;
   expect(floor.reflected.y).toBeCloseTo(Math.SQRT1_2);
   expect(floor.reflected.z).toBeCloseTo(-Math.SQRT1_2);
+  const slope = impactSpray("slope", [0, 0, -4], [0, 1, 1], "concrete")!;
+  expect(slope.reflected.y).toBeCloseTo(1);
+  expect(slope.reflected.z).toBeCloseTo(0);
   expect(impactSpray("e", [0, 0, 0], normal, "steel")).toBeUndefined();
 });
 
@@ -317,14 +320,16 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     0.85,
     1,
   );
-  for (const surface of ["concrete", "plywood", "steel"]) {
+  for (const surface of ["concrete", "plywood", "steel", "obsidian"]) {
     const contact = {
       id: surface,
+      owner: 1,
+      weapon: "dragon",
       time: now,
       to,
       surface,
       incoming: [4, 0, -3],
-      ...(surface === "concrete"
+      ...(surface === "concrete" || surface === "obsidian"
         ? { normal: [0, 0, 1] }
         : { worldNormal: [0, 0, 1], normal: [1, 0, 0], localPoint: [0, 0, 0] }),
     };
@@ -346,15 +351,23 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     to,
     surface: "rifle",
   });
-  expect(audioManager.playImpact).toHaveBeenCalledTimes(6);
+  expect(audioManager.playImpact).toHaveBeenCalledTimes(7);
   advance(6 * PHYSICS_STEP + frame);
   const particles = scene.getObjectByName("range:particles") as ImpactParticles;
+  const count = (surface: string) =>
+    scene
+      .getObjectByName("range:chunks:" + surface)!
+      .children.reduce((sum, mesh) => sum + (mesh as InstancedMesh).count, 0);
+  expect(count("concrete")).toBe(6);
+  expect(count("obsidian")).toBe(6);
+  expect(scene.getObjectByName("range:chunks:plywood")).toBeUndefined();
+  expect(scene.getObjectByName("range:chunks:steel")).toBeUndefined();
   const reflection = particles.geometry.attributes.reflectionMaterial;
-  expect(particles.geometry.instanceCount).toBe(3 * 24);
-  for (let i = 0; i < 3; i++) {
+  expect(particles.geometry.instanceCount).toBe(4);
+  for (const [i, material] of [0, 1, 2, 4].entries()) {
     expect(reflection.getX(i)).toBeCloseTo(0.8);
     expect(reflection.getZ(i)).toBeCloseTo(0.6);
-    expect(reflection.getW(i)).toBe(i);
+    expect(reflection.getW(i)).toBe(material);
   }
   range.reloadAction("falcon9", camera.position);
   expect(audioManager.playReload).toHaveBeenCalledExactlyOnceWith(
@@ -368,6 +381,21 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   );
   now += 0.5;
   advance(6 * PHYSICS_STEP + 0.5);
+  // The sparks have gone, but the splinters are still falling.
+  expect(particles.geometry.instanceCount).toBe(3);
+  expect(reflection.getW(0)).toBe(0);
+  expect(reflection.getW(1)).toBe(1);
+  expect(reflection.getW(2)).toBe(4);
+  expect(particles.geometry.attributes.pointAge.getW(0)).toBeCloseTo(0.5);
+  now += 2.04;
+  advance(6 * PHYSICS_STEP + 2.54);
+  expect(particles.geometry.instanceCount).toBe(2);
+  expect(reflection.getW(0)).toBe(0);
+  expect(reflection.getW(1)).toBe(4);
+  now += 0.02;
+  advance(6 * PHYSICS_STEP + 2.56);
   expect(particles.geometry.instanceCount).toBe(0);
   expect(particles.visible).toBe(false);
+  expect(count("concrete")).toBe(6);
+  expect(count("obsidian")).toBe(6);
 });

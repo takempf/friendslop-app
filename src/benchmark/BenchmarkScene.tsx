@@ -71,12 +71,12 @@ function ReplayPlayer({
       item.setTranslation(item.nextTranslation(), true);
     }
   });
-  useFrame(() => {
+  useFrame(({ scene }) => {
     const p =
       run.frame.shot === "court"
         ? bodyRefs.current[0]?.translation()
         : undefined;
-    run.observe(sync!.world, myId, p);
+    run.observe(sync!.world, myId, p, scene);
   });
   return (
     <RigidBody ref={body} type="kinematicPosition" colliders={false}>
@@ -88,14 +88,22 @@ function ReplayPlayer({
   );
 }
 
-export function BenchmarkScene({ run }: { run: Replay }) {
+export function BenchmarkScene({
+  run,
+  sceneHeight = benchmarkHeight,
+  outputHeight = benchmarkHeight,
+}: {
+  run: Replay;
+  sceneHeight?: number;
+  outputHeight?: number;
+}) {
   return (
     <GameSyncProvider roomName={null}>
       <Context.Provider value={run}>
         <GameScene
           active
-          sceneHeight={benchmarkHeight}
-          outputHeight={benchmarkHeight}
+          sceneHeight={sceneHeight}
+          outputHeight={outputHeight}
           benchmark={{
             now: run.now,
             skyTime: run.skyTime,

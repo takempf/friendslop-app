@@ -64,13 +64,16 @@ it("sweeps through every tick, stops at thin cover and never credits the face be
   expect(range.mine?.hits).toBe(0);
 });
 
-it("does not let the barrel poke a shot through cover at the eye", () => {
+it("locates close cover with the barrel probe and uses the bore angle for the impact", () => {
   const { range, impacts } = setup();
   range.update(4, eye, "falcon9");
-  range.launch("falcon9", "shot", eye, muzzle, forward, () => 0.2);
+  const offset = muzzle.clone().add(new Vector3(0.12, -0.15, 0));
+  range.launch("falcon9", "shot", eye, offset, forward, () => 0.2);
   range.advanceBullets(5, clear);
   expect(impacts).toHaveBeenCalledTimes(1);
-  expect(impacts.mock.calls[0][0].to[2]).toBeCloseTo(eye.z - 0.2);
+  const impact = impacts.mock.calls[0][0];
+  expect(new Vector3(...impact.to).distanceTo(eye)).toBeCloseTo(0.2);
+  expect(impact.incoming).toEqual(forward.toArray());
   expect(range.target(0, 5).visible).toBe(true);
 });
 

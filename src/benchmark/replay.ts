@@ -1,6 +1,6 @@
-import { Vector3, type Camera, type Vector3Like } from "three";
+import { Vector3, type Camera, type Scene, type Vector3Like } from "three";
 import { BARREL_RAMP, DROP_SLOTS, LAB, pegCenters } from "@/constants/lab";
-import { TARGETS } from "@/constants/range";
+import { impactPanels, TARGETS } from "@/constants/range";
 import { HOOPS } from "@/constants/basketball";
 import { EQUIPMENT, GUNS, LAB_GUNS } from "@/gameplay/equipment";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
@@ -21,6 +21,13 @@ import {
 import { SHOT_SCOPE, type PracticeHit } from "@/games/firingRange/RangeSession";
 import { BULLSEYE_DAMAGE, TARGET_HP } from "@/games/firingRange/trials";
 import { WEAPONS } from "@/games/firingRange/weapons";
+import {
+  burstTime,
+  checkPanel,
+  materialBurst,
+  panelEffects,
+  type PanelResult,
+} from "./materials";
 import { timber } from "./timber";
 
 const pistol = GUNS.find((g) => g.variant === "falcon9")!.id;
@@ -66,6 +73,7 @@ export class Replay {
     dummies: 0,
     barrels: 0,
     detonations: 0,
+    materials: {} as Record<string, PanelResult>,
   };
   private readonly previous = new Vector3();
   private readonly direction = new Vector3();
@@ -74,11 +82,17 @@ export class Replay {
   private nearRim = false;
   private tick = 0;
   private station = 0;
+  private panel?: (typeof impactPanels)[number];
+  private burst?: PanelResult["burst"];
   frame!: RouteFrame;
   now = () => performance.timeOrigin / 1000 + this.frame.seconds;
   skyTime = () => this.frame.skyTime;
   prepare = (camera: Camera, frame: RouteFrame) => {
-    if (frame.progress === 0) this.station = 0;
+    if (frame.progress === 0) {
+      this.station = 0;
+      this.panel = impactPanels.find((panel) => panel.id === frame.shot);
+      this.burst = undefined;
+    }
     this.frame = frame;
     setShot(camera, frame);
   };
@@ -153,14 +167,20 @@ export class Replay {
       if ((shot === "load" || shot === "timber") && t === 1) interact(rifle);
       // Top off the same rifle after shooting the shelf, before dropping it.
       if (shot === "load" && t === 130) edge("reload");
-      if (shot === "timber") {
-        const start = t < timber.wall ? timber.boxes : timber.wall;
-        const age = t - start;
-        frame.buttons.fire = age >= 0 && age < timber.burstTicks;
+      if (shot === "blast" && t === 154) edge("reload");
+      // The standalone material run starts empty-handed.
+      if (this.panel && held < 0 && t === 1) interact(rifle);
+      if (shot === "timber" || this.panel) {
+        const timberStart = t < timber.wall ? timber.boxes : timber.wall;
+        const age = t - (this.panel ? materialBurst.start : timberStart);
+        const end = this.panel
+          ? materialBurst.rounds * materialBurst.spacing
+          : timber.burstTicks;
+        frame.buttons.fire = age >= 0 && age < end;
         if (age === 0) edge("fire");
-        if (age === timber.burstTicks) {
+        if (age === end) {
           edge("fire", undefined, false);
-          edge("reload");
+          if (shot === "timber") edge("reload");
         }
       }
       if (fireTicks[shot]?.includes(t))
@@ -191,10 +211,25 @@ export class Replay {
   }
 
   // Sample the actual outcomes, not a tally of the attempted inputs.
-  observe(world: ISharedWorld, player: number, firstBall?: Vector3Like) {
+  observe(
+    world: ISharedWorld,
+    player: number,
+    firstBall?: Vector3Like,
+    scene?: Scene,
+  ) {
     const { shot, warmup, time, last } = this.frame;
     if (warmup) return;
     const r = this.results;
+    if (this.panel && scene) {
+      const panel = this.panel;
+      if (!this.burst && time >= burstTime)
+        this.burst = panelEffects(scene, panel, this.props.current!.marks);
+      if (last && this.burst)
+        r.materials[panel.id] = {
+          burst: this.burst,
+          settled: panelEffects(scene, panel, this.props.current!.marks),
+        };
+    }
     if (shot === "court" && firstBall && time < courtShots[1].start) {
       if (HOOPS[1].rim.distanceTo(firstBall) < 0.85) this.nearRim = true;
       if (
@@ -287,6 +322,18 @@ export class Replay {
         break;
     }
   }
+  verifyMaterials() {
+    const { materials } = this.results;
+    for (const panel of impactPanels) {
+      const result = materials[panel.id];
+      if (!result || !checkPanel(panel, result))
+        throw Error(
+          `Incomplete ${panel.label} impacts. ${JSON.stringify(result) ?? "Missing panel."}`,
+        );
+    }
+    return { materials };
+  }
+
   // Reject incomplete passes before publishing performance numbers. A
   // failed release can otherwise make a regression look like a speedup.
   verify() {
@@ -313,6 +360,7 @@ export class Replay {
       throw Error(
         `Incomplete gameplay in benchmark. Check ${missing.join(", ")}.`,
       );
+    this.verifyMaterials();
     return { ...this.results };
   }
 }

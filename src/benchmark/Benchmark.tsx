@@ -5,6 +5,7 @@ import { useThree } from "@react-three/fiber";
 import { GameCanvas } from "@/components/Game/GameCanvas";
 import { BenchmarkScene } from "./BenchmarkScene";
 import { Replay } from "./replay";
+import { materialBurst } from "./materials";
 import { RangeHUD } from "@/games/firingRange/RangeHUD";
 import { Reticle } from "@/components/HUD/Reticle/Reticle";
 import { benchmarkHeight, labels, longFrameMs, type Segment } from "./route";
@@ -259,7 +260,10 @@ export default function Benchmark() {
                 {result.gameplay.targets} range targets, the load and pool
                 tests, the pendulum, a standing dummy, the pachinko drop (
                 {result.gameplay.dummies} dummies, {result.gameplay.barrels}{" "}
-                barrels) and {result.gameplay.detonations} barrel detonations.
+                barrels) and {result.gameplay.detonations} barrel detonations.{" "}
+                Each pass also checked particle sprays and persistent decals
+                from {materialBurst.rounds} shots each on concrete, glass,
+                obsidian and wood.
               </p>
               <UncappedTable result={result} />
               <h2>Frame delivery</h2>

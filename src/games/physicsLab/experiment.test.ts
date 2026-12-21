@@ -1,5 +1,12 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { InstancedMesh, Matrix4, Quaternion, Raycaster, Vector3 } from "three";
+import {
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  Quaternion,
+  Raycaster,
+  Vector3,
+} from "three";
 import {
   beforeAll,
   beforeEach,
@@ -19,6 +26,8 @@ import {
   POOL,
 } from "@/constants/lab";
 import { DEBRIS_COLLISION_GROUPS } from "@/constants/physics";
+import { RANGE } from "@/constants/range";
+import { COURT, RACK_CENTERS, RACK_LINTEL } from "@/constants/basketball";
 import { rooms } from "@/level/layout";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import * as Y from "yjs";
@@ -28,6 +37,8 @@ import { LAB_GUNS, GUNS } from "@/gameplay/equipment";
 import { gunRules } from "@/games/firingRange/projectiles";
 import { IMPACT_SCOPE, RangeSession } from "@/games/firingRange/RangeSession";
 import { rangeCast } from "@/games/firingRange/useRangeRules";
+import { holeSpan } from "@/games/firingRange/bulletHoles";
+import { breakSpan } from "@/games/firingRange/stoneBreaks";
 import type { Contact } from "@/games/firingRange/ballistics";
 import { impactRef } from "@/level/impactSurface";
 import {
@@ -529,7 +540,7 @@ it("keeps the first plywood puncture unchanged when a stronger shot hits the sam
   expect(first.length).toBeGreaterThan(0);
   expect(
     Math.max(...first.map((v) => v.x)) - Math.min(...first.map((v) => v.x)),
-  ).toBeGreaterThan(0.03);
+  ).toBeGreaterThan(0.045);
   shoot(0.18, 2);
   expect(panels[0].damage).toBe(3);
   expect(firstHole()).toEqual(first);
@@ -1223,7 +1234,90 @@ it("comes to rest with a drum and a crate afloat", () => {
       .map((p) => p.model),
   ).toEqual([]);
 });
-it("aligns bullet marks to the surface and carries them with moving props until reset", () => {
+it("wraps around the court lintel onto its underside without covering the light", () => {
+  const view = createDisplay(lab, {
+    uniforms: {},
+    floor: null,
+  } as unknown as RoomProbe);
+  onTestFinished(() => view.dispose());
+  const hit = new Vector3(RACK_CENTERS[0], RACK_LINTEL + 0.039, COURT.entryZ);
+  const fracture = 1.25;
+  lab.mark("corner", hit, new Vector3(0, 0, 1), "obsidian", fracture);
+  view.draw(lab, 1, -1);
+  const wrapped = view.group.getObjectByName("props:wrapped-breaks") as Mesh;
+  const bore = view.group.getObjectByName("props:wrapped-holes") as Mesh;
+  expect(wrapped.visible && bore.visible).toBe(true);
+  expect(wrapped.geometry).toBe(bore.geometry);
+  expect(view.group.getObjectByName("props:stone-breaks")!.visible).toBe(false);
+  expect(view.group.getObjectByName("props:bullet-holes")!.visible).toBe(false);
+  const { position, normal, uv, boreUv } = wrapped.geometry.attributes;
+  let front = false,
+    bend = false,
+    underside = false;
+  for (let i = 0; i < wrapped.geometry.drawRange.count; i++) {
+    const y = position.getY(i) - RACK_LINTEL,
+      z = COURT.entryZ - position.getZ(i);
+    expect(y).toBeGreaterThanOrEqual(-0.00001);
+    expect(z).toBeGreaterThanOrEqual(-0.00001);
+    expect(z).toBeLessThanOrEqual(0.11001);
+    if (normal.getZ(i) > 0.999) front = true;
+    if (normal.getZ(i) > 0.1 && normal.getY(i) < -0.1) bend = true;
+    if (normal.getY(i) < -0.999 && z > 0.021) {
+      underside = true;
+      const radius = Math.hypot(uv.getX(i) - 0.5, uv.getY(i) - 0.5);
+      expect(radius * fracture).toBeGreaterThan(0.12);
+      expect(
+        Math.hypot(boreUv.getX(i) - 0.5, boreUv.getY(i) - 0.5),
+      ).toBeCloseTo((radius * fracture * breakSpan) / holeSpan, 5);
+    }
+  }
+  expect({ front, bend, underside }).toEqual({
+    front: true,
+    bend: true,
+    underside: true,
+  });
+  const initial = position.array.slice();
+  view.draw(lab, 1, -1);
+  expect(position.array).toEqual(initial);
+  lab.marks.clear();
+  view.draw(lab, 1, -1);
+  expect(wrapped.visible || bore.visible).toBe(false);
+});
+
+it("carries a corner break with a moving block through translation and rotation", () => {
+  const view = createDisplay(lab, {
+    uniforms: {},
+    floor: null,
+  } as unknown as RoomProbe);
+  onTestFinished(() => view.dispose());
+  const id = get("brick"),
+    brick = lab.parts[id];
+  lab.mark("corner", new Vector3(0.215, 0.18, 0), new Vector3(1, 0, 0), id);
+  view.draw(lab, 1, -1);
+  const wrapped = view.group.getObjectByName("props:wrapped-breaks") as Mesh;
+  expect(wrapped.visible).toBe(true);
+  const { position } = wrapped.geometry.attributes;
+  const local = Array.from(
+    { length: wrapped.geometry.drawRange.count },
+    (_, i) =>
+      new Vector3()
+        .fromBufferAttribute(position, i)
+        .sub(brick.position)
+        .applyQuaternion(brick.rotation.clone().invert()),
+  );
+  expect(local.some((p) => p.y > 0.2124 && p.x < 0.19)).toBe(true);
+  brick.position.set(3, 1, -19);
+  brick.rotation.setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2);
+  view.draw(lab, 1, -1);
+  for (const [i, p] of local.entries()) {
+    const actual = new Vector3().fromBufferAttribute(position, i);
+    expect(
+      actual.distanceTo(p.applyQuaternion(brick.rotation).add(brick.position)),
+    ).toBeLessThan(0.00001);
+  }
+});
+
+it("keeps bullet holes and broken stone aligned on walls and moving blocks until reset", () => {
   const doc = new Y.Doc();
   const shared = new SharedWorld(doc);
   const range = new RangeSession();
@@ -1241,6 +1335,9 @@ it("aligns bullet marks to the surface and carries them with moving props until 
   const holes = view.group.getObjectByName(
     "props:bullet-holes",
   ) as InstancedMesh;
+  const breaks = view.group.getObjectByName(
+    "props:stone-breaks",
+  ) as InstancedMesh;
   const cast = rangeCast(world, RAPIER);
   const cue = vi.fn();
   shared.listen(IMPACT_SCOPE, cue);
@@ -1256,9 +1353,17 @@ it("aligns bullet marks to the surface and carries them with moving props until 
     );
     range.advanceBullets(time + 0.1, cast);
   }
-  function mark(index: number) {
+  function mark(index: number, fracture = 1.25) {
     const matrix = new Matrix4();
     holes.getMatrixAt(index, matrix);
+    const surface = new Matrix4();
+    breaks.getMatrixAt(index, surface);
+    // Only the fracture scales with the weapon. The bore stays centred.
+    const expected = matrix.clone().scale(new Vector3().setScalar(fracture));
+    surface.elements.forEach((value, i) =>
+      expect(value).toBeCloseTo(expected.elements[i], 5),
+    );
+    expect(holes.geometry.attributes.recess.getX(index)).toBeGreaterThan(0.01);
     return matrix;
   }
   const pos = (m: Matrix4) => new Vector3().setFromMatrixPosition(m);
@@ -1277,8 +1382,10 @@ it("aligns bullet marks to the surface and carries them with moving props until 
   expect(normal(mark(1)).y).toBeCloseTo(1);
   const floor = mark(1);
   const version = holes.instanceMatrix.version;
+  const stoneVersion = breaks.instanceMatrix.version;
   view.draw(lab, 1, -1);
   expect(holes.instanceMatrix.version).toBe(version);
+  expect(breaks.instanceMatrix.version).toBe(stoneVersion);
   const brick = lab.parts[get("brick")];
   fire(3, brick.position.clone().add(new Vector3(1, 0, 0)), west);
   view.draw(lab, 1, -1);
@@ -1304,13 +1411,26 @@ it("aligns bullet marks to the surface and carries them with moving props until 
   lab.resetLab();
   view.draw(lab, 1, -1);
   expect(holes.count).toBe(1);
+  expect(breaks.count).toBe(1);
   expect(mark(0)).toEqual(floor);
   // The sloped catch fins sit in front of the flat backstop collider.
-  fire(4, new Vector3(6, 1.8, -99), new Vector3(0, 0, -1));
+  fire(4, new Vector3(RANGE.x, 1.8, RANGE.back + 3), new Vector3(0, 0, -1));
   view.draw(lab, 1, -1);
   expect(holes.count).toBe(2);
-  expect(pos(mark(1)).z).toBeGreaterThan(-101.15);
+  expect(pos(mark(1)).z).toBeGreaterThan(RANGE.back + 0.85);
   expect(normal(mark(1)).y).toBeLessThan(-0.3);
+  const fin = cue.mock.calls.at(-1)![0];
+  expect(fin.surface).toBe("obsidian");
+  expect(breaks.count).toBe(2);
+  expect(breaks.geometry.attributes.stonePatch.getY(0)).toBe(0);
+  expect(breaks.geometry.attributes.stonePatch.getY(1)).toBe(1);
+  expect(holes.instanceColor!.getX(0)).toBe(1);
+  expect(holes.instanceColor!.getX(1)).toBeLessThan(0.25);
+  expect(new Vector3(...fin.to).distanceTo(pos(mark(1)))).toBeLessThan(0.001);
+  expect(new Vector3(...fin.normal).dot(normal(mark(1)))).toBeCloseTo(1);
+  shared.receive(IMPACT_SCOPE, { ...fin, id: "pistol-fin", weapon: "falcon9" });
+  view.draw(lab, 1, -1);
+  expect(pos(mark(2, 0.75))).toEqual(pos(mark(1)));
 });
 
 it("recycles the oldest surface mark without changing any surviving decal", () => {
@@ -1322,16 +1442,33 @@ it("recycles the oldest surface mark without changing any surviving decal", () =
   const holes = view.group.getObjectByName(
     "props:bullet-holes",
   ) as InstancedMesh;
+  const breaks = view.group.getObjectByName(
+    "props:stone-breaks",
+  ) as InstancedMesh;
   const mark = (i: number) =>
     lab.mark(String(i), new Vector3(6, 0, -45 - i * 0.1), new Vector3(0, 1, 0));
   for (let i = 0; i < lab.markLimit; i++) mark(i);
   view.draw(lab, 1, -1);
   const previous = holes.instanceMatrix.array.slice(16);
+  const scales = Array.from({ length: holes.count }, (_, i) => {
+    const m = new Matrix4();
+    holes.getMatrixAt(i, m);
+    return m.getMaxScaleOnAxis();
+  });
+  expect(Math.max(...scales) - Math.min(...scales)).toBeGreaterThan(0.25);
+  const patch = breaks.geometry.attributes.stonePatch;
+  const previousPatches = patch.array.slice(2);
+  const varieties = Array.from({ length: breaks.count }, (_, i) =>
+    patch.getX(i),
+  );
+  expect(new Set(varieties).size).toBe(4);
   mark(lab.markLimit);
   view.draw(lab, 1, -1);
   expect(lab.marks.has("0")).toBe(false);
   expect(holes.count).toBe(lab.markLimit);
   expect(holes.instanceMatrix.array.slice(0, -16)).toEqual(previous);
+  expect(patch.array.slice(0, -2)).toEqual(previousPatches);
+  expect(breaks.instanceMatrix.array).toEqual(holes.instanceMatrix.array);
 });
 
 it("uses the first actual projectile contact, shares the collapse and ignores delayed hits after a reset", () => {

@@ -7,22 +7,35 @@ import { offscreen } from "./native";
 import { chartReport } from "./charts";
 import { gameCamera } from "@/components/Game/camera";
 import { gameConfig } from "@/config";
+import { impactPanels } from "@/constants/range";
+import { QUALITY_PRESETS } from "@/graphics/settings";
 import {
   benchmarkHeight,
   budgetMs,
   defaultFrames,
   longFrameMs,
   route,
+  scenes,
 } from "@/benchmark/route";
 import { report, type Sample } from "@/benchmark/report";
 import { runUncapped } from "@/benchmark/uncapped";
 
-test("Summit 1440p frame budget", async () => {
+test("Summit gameplay frame budget", async () => {
   const checkWood = process.env.BENCH_CHECK === "wood";
+  const materialsOnly = process.env.BENCH_MATERIALS === "1";
+  const views = materialsOnly ? impactPanels.map((p) => p.id) : scenes;
+  if (materialsOnly && checkWood)
+    throw Error(
+      "BENCH_CHECK=wood requires the full route with crate destruction.",
+    );
   if (checkWood && process.env.BENCH_UNCAPPED === "0")
     throw Error("BENCH_CHECK=wood requires the uncapped pass.");
-  const width = 2560,
-    height = benchmarkHeight;
+  const performancePreset = process.env.BENCH_PRESET === "Performance";
+  const height = performancePreset
+    ? QUALITY_PRESETS.Performance.sceneHeight
+    : benchmarkHeight;
+  const width = Math.round((height * 16) / 9);
+  const started = performance.now();
   const { gl, canvas } = await offscreen(width, height);
   const { BenchmarkScene } = await import("@/benchmark/BenchmarkScene");
   const { Replay } = await import("@/benchmark/replay");
@@ -47,6 +60,8 @@ test("Summit 1440p frame budget", async () => {
     size: { width, height, top: 0, left: 0 },
   });
   try {
+    if (performancePreset)
+      Object.assign(gameConfig, QUALITY_PRESETS.Performance);
     let ready = false;
     function Ready() {
       useEffect(() => {
@@ -71,14 +86,21 @@ test("Summit 1440p frame budget", async () => {
     if (disabled.includes("shadows")) gameConfig.shadowSize = 0;
     if (disabled.includes("ao") || disabled.includes("post"))
       gameConfig.ambientOcclusion = false;
-    if (disabled.includes("post"))
+    if (disabled.includes("post")) {
       gameConfig.ditherEnabled = gameConfig.crtEnabled = false;
+      gameConfig.antiAliasing = "off";
+      gameConfig.sharpness = 0;
+    }
     async function mount(pass: string) {
       ready = false;
       const run = new Replay();
       const store = root.render(
         <Suspense fallback={null} key={pass}>
-          <BenchmarkScene run={run} />
+          <BenchmarkScene
+            run={run}
+            sceneHeight={height}
+            outputHeight={height}
+          />
           <Ready />
         </Suspense>,
       );
@@ -97,7 +119,29 @@ test("Summit 1440p frame budget", async () => {
         });
       return { state, run };
     }
+    const mountStart = performance.now();
     const { state, run } = await mount("latency");
+    const readyAt = performance.now();
+    const startup = {
+      setupMs: mountStart - started,
+      mountMs: readyAt - mountStart,
+      firstFrameMs: 0,
+      firstPlayableMs: 0,
+      firstPrograms: 0,
+    };
+    // Sample the actual first visible batches. Replay timing can shift by
+    // a tick, so don't hard-code the frame numbers of earlier captures.
+    const batches = [
+      "range:particles",
+      "props:bullet-holes",
+      "props:stone-breaks",
+    ];
+    if (!materialsOnly)
+      batches.push("range:bullet-holes", "props:wrapped-breaks");
+    const pending = new Map(
+      batches.map((name) => [name, state.scene.getObjectByName(name)!]),
+    );
+    const firstHits: Record<string, Sample> = {};
     const samples: Sample[] = [];
     let firstBreakSubmitMs: number | undefined;
     const count = Number(process.env.BENCH_FRAMES ?? defaultFrames);
@@ -105,7 +149,7 @@ test("Summit 1440p frame budget", async () => {
     console.log(device);
     const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
     const q = timer ? gl.createQuery() : null;
-    for (const frame of route(count)) {
+    for (const frame of route(count, views)) {
       const { shot, seconds, warmup } = frame;
       run.prepare(state.camera, frame);
       renderer.info.reset();
@@ -118,6 +162,11 @@ test("Summit 1440p frame budget", async () => {
       // measures serialized latency, including the CPU/GPU handoff.
       gl.finish();
       const frameMs = performance.now() - start;
+      if (!startup.firstFrameMs) {
+        startup.firstFrameMs = frameMs;
+        startup.firstPlayableMs = performance.now() - started;
+        startup.firstPrograms = renderer.info.programs!.length;
+      }
       const gpuMs =
         q &&
         gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE) &&
@@ -128,7 +177,13 @@ test("Summit 1440p frame budget", async () => {
       if (!warmup) {
         if (shot === "timber" && run.results.peakFragments > 0)
           firstBreakSubmitMs ??= submitMs;
-        samples.push({ shot, frameMs, submitMs, gpuMs, draws, triangles });
+        const sample = { shot, frameMs, submitMs, gpuMs, draws, triangles };
+        samples.push(sample);
+        for (const [name, mesh] of pending) {
+          if (!mesh.visible) continue;
+          firstHits[name] = sample;
+          pending.delete(name);
+        }
       }
     }
     if (q) gl.deleteQuery(q);
@@ -136,10 +191,27 @@ test("Summit 1440p frame budget", async () => {
     expect(samples.every((s) => s.draws > 10 && s.triangles > 10000)).toBe(
       true,
     );
-    const result = report(samples);
-    const gameplay = run.verify();
-    console.log("Gameplay", gameplay);
-    console.log("First wood break CPU submit (ms)", firstBreakSubmitMs);
+    const result = report(samples, views);
+    console.log("Startup", startup);
+    console.table(firstHits);
+    expect([...pending.keys()]).toEqual([]);
+    const verify = (replay: InstanceType<typeof Replay>) =>
+      materialsOnly ? replay.verifyMaterials() : replay.verify();
+    const gameplay = verify(run);
+    console.table(
+      Object.entries(gameplay.materials).map(([panel, { burst, settled }]) => ({
+        panel,
+        hits: burst.hits,
+        sprays: burst.sprays,
+        settledSprays: settled.sprays,
+        holes: settled.holes,
+        breaks: settled.breaks,
+      })),
+    );
+    if (!materialsOnly) {
+      console.log("Gameplay", gameplay);
+      console.log("First wood break CPU submit (ms)", firstBreakSubmitMs);
+    }
     const second =
       process.env.BENCH_UNCAPPED === "0"
         ? undefined
@@ -147,10 +219,12 @@ test("Summit 1440p frame budget", async () => {
     const uncapped = second && {
       ...(await runUncapped(second.state, second.run.prepare, {
         frames: count,
+        views,
       })),
-      gameplay: second.run.verify(),
+      gameplay: verify(second.run),
     };
-    if (second) console.log("Uncapped gameplay", second.run.results);
+    if (uncapped && !materialsOnly)
+      console.log("Uncapped gameplay", uncapped.gameplay);
     console.log("Serialized frame latency");
     console.table(
       [...result.segments, { shot: "total", ...result.total }].map((s) => ({
@@ -197,6 +271,8 @@ test("Summit 1440p frame budget", async () => {
       disabled,
       ...result,
       gameplay,
+      startup,
+      firstHits,
       firstBreakSubmitMs,
       uncapped,
     };
@@ -216,7 +292,7 @@ test("Summit 1440p frame budget", async () => {
     if (checkWood) {
       const wood = uncapped!.segments.find((s) => s.shot === "timber")!;
       expect(
-        uncapped!.gameplay.peakFragments,
+        second!.run.results.peakFragments,
         "moving wood fragments",
       ).toBeGreaterThanOrEqual(100);
       expect(

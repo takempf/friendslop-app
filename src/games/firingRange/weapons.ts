@@ -66,6 +66,30 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   },
 };
 
+/** Linear impulse delivered to a struck prop or target, in N·s. */
+export function shotImpulse(weapon: WeaponId) {
+  return 4 + WEAPONS[weapon].impulse;
+}
+
+// Use the game's delivered impulse and flight speed as an energy estimate.
+// Map the pistol-to-rifle range onto visible differences even at distance.
+function impactEnergy(weapon: WeaponId) {
+  return 0.5 * shotImpulse(weapon) * WEAPONS[weapon].speed;
+}
+
+export function stoneImpact(weapon: WeaponId) {
+  const low = impactEnergy("falcon9");
+  const high = impactEnergy("dragon");
+  const fraction = (impactEnergy(weapon) - low) / (high - low);
+  const strength = Math.sqrt(Math.max(0, Math.min(1, fraction)));
+  return {
+    chunks: 2 + Math.round(4 * strength),
+    diameter: 0.7 + strength,
+    kick: 0.75 + 0.6 * strength,
+    fracture: 0.75 + 0.5 * strength,
+  };
+}
+
 export interface WeaponState {
   ammo: number;
   reserve: number;

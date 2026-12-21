@@ -1,9 +1,11 @@
 import { useRapier } from "@react-three/rapier";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import type { Cast } from "./ballistics";
-import { Quaternion, Vector3, type Vector3Like } from "three";
+import { Quaternion, Raycaster, Vector3, type Vector3Like } from "three";
 import { propData } from "@/gameplay/props/PropWorld";
-import { fixedSurfaces } from "@/level/impactSurface";
+import { fixedSurfaces, impactSurface } from "@/level/impactSurface";
+import { surfaceQuery } from "@/level/geometry";
+import { rooms } from "@/level/layout";
 import { useEquipment } from "@/gameplay/EquipmentContext";
 import { EQUIPMENT, GUNS } from "@/gameplay/equipment";
 import { useRangeSession } from "./FiringRangeProvider";
@@ -15,6 +17,8 @@ export function useRangeCast(): Cast {
 }
 
 type Physics = ReturnType<typeof useRapier>;
+const trim = surfaceQuery(rooms, "trim");
+
 export function rangeCast(
   world: Physics["world"],
   rapier: Physics["rapier"],
@@ -60,7 +64,21 @@ export function rangeCast(
           .applyQuaternion(inverse)
           .toArray();
       } else if (!body || body.isFixed()) {
-        contact.normal = [hit.normal.x, hit.normal.y, hit.normal.z];
+        // Resolve the visible finish once for both the decal and reflected
+        // spray. Keep flight time and scoring on the original collision.
+        const normal = new Vector3().copy(hit.normal);
+        const reach = 0.4;
+        const start = new Vector3()
+          .copy(ray.pointAt(hit.timeOfImpact))
+          .addScaledVector(normal, reach);
+        const detail = trim(
+          new Raycaster(start, normal.clone().negate(), 0, reach),
+        );
+        contact.normal = (detail?.normal ?? normal).toArray();
+        if (detail) {
+          contact.trimPoint = detail.point.toArray();
+          contact.surface = impactSurface(detail.finish);
+        }
       }
     }
     return hit?.timeOfImpact;

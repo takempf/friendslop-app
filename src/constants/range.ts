@@ -4,6 +4,7 @@ export const RANGE = {
   entrance: -30,
   back: -102,
   halfWidth: 14,
+  wallInset: 0.2,
   ceiling: 12,
   firingLine: -42,
   laneWidth: 7,
@@ -17,6 +18,27 @@ export const RANGE_DESK: [number, number, number] = [
   1.64,
   (RANGE.entrance + RANGE.firingLine) / 2,
 ];
+
+// Looking east from the racks, +Z runs left to right across the four samples.
+export const impactBay = {
+  face: RANGE.x + RANGE.halfWidth - RANGE.wallInset - 0.38,
+  y: 1.6,
+  z: RANGE_DESK[2],
+  height: 1.9,
+  width: 1.56,
+  pitch: 1.78,
+} as const;
+export const impactPanels = (
+  [
+    { id: "concrete", surface: "concrete", label: "Concrete" },
+    { id: "glass", surface: "glass", label: "Glass" },
+    { id: "obsidian", surface: "obsidian", label: "Obsidian" },
+    { id: "wood", surface: "plywood", label: "Wood" },
+  ] as const
+).map((panel, i, panels) => ({
+  ...panel,
+  z: impactBay.z + (i - (panels.length - 1) / 2) * impactBay.pitch,
+}));
 
 export function trialButton(lane: number): [number, number, number] {
   return [LANES[lane], 0.84, RANGE.firingLine + 0.5];

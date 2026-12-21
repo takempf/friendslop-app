@@ -61,7 +61,7 @@ export function entryHeader(room: Room, kind: keyof typeof gates) {
   const size: Point =
     kind === "lab" ? [depth, height, width] : [width, height, depth];
   const header = room.solid("obsidian", [x, clearance + height / 2, z], size);
-  header.lowerEdge = { radius: 0.02, bothFaces: true };
+  header.roundedEdge = { side: "bottom", faces: "both", radius: 0.02 };
 }
 
 // Two square courses between the skirting and the underside of the lights.
@@ -111,6 +111,7 @@ export const panelBanks = {
 } as const;
 export const panelPitch = 1.5;
 export const panelSeam = 0.045;
+
 export function ceilingPanels(room: Room) {
   if (room.zone === "range") return;
   const { centers, columns, rows, height } = panelBanks[room.zone];

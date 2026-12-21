@@ -14,6 +14,14 @@ const CRT_MASK_STYLES = ["aperture", "slot"] as const;
 type CrtMaskStyle = (typeof CRT_MASK_STYLES)[number];
 
 type GameConfig = {
+  effects: "off" | "low" | "medium" | "high";
+  antiAliasing: "off" | "fxaa" | "hybrid" | "msaa2" | "msaa4";
+  sharpness: number;
+  brightness: number;
+  gamma: number;
+  crtMaskStrength: number;
+  crtPitch: number;
+  crtVignette: number;
   crtEnabled: boolean;
   /** PS1-style 15-bit color dithering */
   ditherEnabled: boolean;
@@ -183,6 +191,14 @@ function loadSceneHeight(): SceneHeight {
 const defaultRenderHeight = 1280;
 
 export const gameConfig: GameConfig = {
+  effects: "medium",
+  antiAliasing: "fxaa",
+  sharpness: 0,
+  brightness: 1,
+  gamma: 1,
+  crtMaskStrength: 0.25,
+  crtPitch: 3,
+  crtVignette: 0.2,
   crtEnabled: lsBool(LS.crtEnabled, true),
   ditherEnabled: lsBool(LS.ditherEnabled, true),
   crtSmoothing: lsBool(LS.crtSmoothing, true),

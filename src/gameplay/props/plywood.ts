@@ -201,7 +201,7 @@ export function puncture(
   const random = randomStream(
     Math.round(at.x * 1000) ^ Math.round(at.y * 500000),
   );
-  const radius = 0.01 + damage * 0.002;
+  const radius = 0.017 + damage * 0.003;
   const xyz: number[] = [],
     rgb: number[] = [],
     indices: number[] = [];

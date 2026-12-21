@@ -11,7 +11,8 @@ import {
   PEGS,
   POOL,
 } from "@/constants/lab";
-import { LANES, RANGE, TARGETS } from "@/constants/range";
+import { impactPanels, LANES, RANGE, TARGETS } from "@/constants/range";
+import { materialBurst, materialView } from "./materials";
 import { timber, timberView } from "./timber";
 
 export { budgetMs, longFrameMs } from "@/utils/frameTiming";
@@ -43,6 +44,10 @@ const duration = {
   articulation: 3,
   pachinko: 12,
   blast: 4,
+  concrete: materialBurst.seconds,
+  glass: materialBurst.seconds,
+  obsidian: materialBurst.seconds,
+  wood: materialBurst.seconds,
 };
 export type Segment = keyof typeof duration;
 export const scenes = Object.keys(duration) as Segment[];
@@ -58,14 +63,21 @@ export const labels: Record<Segment, string> = {
   articulation: "Standing dummy",
   pachinko: "Pachinko",
   blast: "Explosive barrels",
+  concrete: "Concrete impacts",
+  glass: "Glass impacts",
+  obsidian: "Obsidian impacts",
+  wood: "Wood impacts",
 };
 
-export function* route(count = defaultFrames) {
+export function* route(
+  count = defaultFrames,
+  views: readonly Segment[] = scenes,
+) {
   if (!Number.isSafeInteger(count) || count <= 0)
     throw Error("Frames per shot must be a positive integer");
   let tick = 0;
   for (const warmup of [true, false]) {
-    for (const shot of scenes) {
+    for (const shot of views) {
       const frames = warmup
         ? warmupFrames
         : Math.max(count, duration[shot] * targetFps);
@@ -204,6 +216,17 @@ export function setShot(
       focus
         .set(...BLAST_BAY.single)
         .lerp(followPoint.set(...BLAST_BAY.pair), ease(1.15, 1.65));
+      break;
+    case "concrete":
+    case "glass":
+    case "obsidian":
+    case "wood":
+      materialView(
+        impactPanels.find((panel) => panel.id === shot)!,
+        t,
+        camera.position,
+        focus,
+      );
       break;
   }
   camera.lookAt(focus);

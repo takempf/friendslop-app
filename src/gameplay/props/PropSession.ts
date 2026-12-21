@@ -3,8 +3,9 @@ import { LAB_SCOPE, POOL } from "@/constants/lab";
 import type { ISharedWorld, SessionRecord } from "@/sync/ISharedWorld";
 import type { HeldProp } from "@/gameplay/EquipmentBehavior";
 import { IMPACT_SCOPE, SHOT_SCOPE } from "@/games/firingRange/RangeSession";
-import { WEAPONS } from "@/games/firingRange/weapons";
+import { shotImpulse, stoneImpact } from "@/games/firingRange/weapons";
 import type { SummitProps } from "@/level/props";
+import { isImpactSurface } from "@/level/impactSurface";
 import { crateFaces, sheetHealth } from "./crate";
 import { blastContacts, ignitionChain } from "./blast";
 
@@ -130,7 +131,7 @@ function impact(
           direction: direction.clone().applyQuaternion(inverse),
         });
       }
-    } else props.strike(prop, end, direction, 4 + WEAPONS[weapon].impulse);
+    } else props.strike(prop, end, direction, shotImpulse(weapon));
   }
   if (from[1] > POOL.water && end.y < POOL.water) {
     const p = end.lerp(
@@ -293,7 +294,14 @@ export class PropSession {
       )
         return;
       if (prop === undefined) {
-        this.props.mark(id, new Vector3(...to), new Vector3(...normal));
+        if (cue.surface !== undefined && !isImpactSurface(cue.surface)) return;
+        this.props.mark(
+          id,
+          new Vector3(...to),
+          new Vector3(...normal),
+          cue.surface,
+          stoneImpact(weapon).fracture,
+        );
       } else {
         if (
           typeof prop !== "number" ||
@@ -310,7 +318,13 @@ export class PropSession {
           local.lengthSq() > 5
         )
           return;
-        this.props.mark(id, local, new Vector3(...normal), prop);
+        this.props.mark(
+          id,
+          local,
+          new Vector3(...normal),
+          prop,
+          stoneImpact(weapon).fracture,
+        );
       }
       this.redraw = true;
     };
@@ -402,7 +416,7 @@ export class PropSession {
           local,
           new Vector3(...direction),
           panelDamage[weapon],
-          weapon === "blast" ? 15 : 4 + WEAPONS[weapon].impulse,
+          weapon === "blast" ? 15 : shotImpulse(weapon),
           live && Math.abs(age) < 1,
           weapon === "blast" ? "blast" : "shot",
         );

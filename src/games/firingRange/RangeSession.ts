@@ -30,7 +30,7 @@ import {
   validHoles,
 } from "./trials";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
-import { WEAPONS, type WeaponId } from "./weapons";
+import { shotImpulse, WEAPONS, type WeaponId } from "./weapons";
 import {
   flightPosition,
   MAX_DISTANCE,
@@ -465,7 +465,9 @@ export class RangeSession {
     const contact: Contact = {};
     const blocked = cast(eye, reach.normalize(), length, contact);
     if (blocked !== undefined) {
-      contact.incoming = reach.toArray();
+      // The eye-to-muzzle probe locates the obstruction. The bore still
+      // determines the angle at which the round strikes it.
+      contact.incoming = direction.toArray();
       this.effect(
         eye,
         reach.multiplyScalar(blocked).add(eye),
@@ -530,6 +532,7 @@ export class RangeSession {
         if (hit) {
           hit.bullet = true;
           hit.contact.incoming = incoming;
+          hit.contact.impulse = shotImpulse(weapon);
         } else contact.incoming = incoming;
         const kind = hit
           ? this.credit(hit, at, bullet.scoring && this.canScore(at))
@@ -612,16 +615,25 @@ export class RangeSession {
       surface,
       incoming,
       worldNormal,
+      trimPoint,
     }: Contact = {},
     kind?: "melee" | "target" | "bullseye",
   ) {
     if (kind !== "melee")
-      strikePlates(this.world, this.myId, to, now, explosion ? 4 : 0, incoming);
+      strikePlates(
+        this.world,
+        this.myId,
+        to,
+        now,
+        explosion ? 4 : 0,
+        incoming,
+        shotImpulse(weapon),
+      );
     this.world?.emit(explosion ? SHOT_SCOPE : IMPACT_SCOPE, {
       id,
       owner: this.myId,
       from: from.toArray(),
-      to: to.toArray(),
+      to: trimPoint ?? to.toArray(),
       weapon,
       time: now,
       explosion,

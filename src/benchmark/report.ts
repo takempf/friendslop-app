@@ -32,7 +32,7 @@ export function summarize(samples: Sample[]) {
     triangles: distribution(samples.map((s) => s.triangles))!,
   };
 }
-export function report(samples: Sample[]) {
+export function report(samples: Sample[], views: readonly Segment[] = scenes) {
   const {
     crtEnabled,
     crtSmoothing,
@@ -53,6 +53,7 @@ export function report(samples: Sample[]) {
   return {
     recordedAt: new Date().toISOString(),
     settings: {
+      effects: gameConfig.effects,
       crtEnabled,
       crtSmoothing,
       ditherEnabled,
@@ -71,7 +72,7 @@ export function report(samples: Sample[]) {
     },
     budgetMs,
     total: summarize(samples),
-    segments: scenes.map((shot) => ({
+    segments: views.map((shot) => ({
       shot,
       ...summarize(samples.filter((s) => s.shot === shot)),
     })),

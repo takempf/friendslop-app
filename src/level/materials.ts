@@ -8,6 +8,7 @@ import { signal } from "./markings";
 import { applySpill } from "./lighting";
 import { rooms, type Finish, type Room, type Zone } from "./layout";
 import { randomStream } from "./geometry";
+import { veneerTexture } from "@/gameplay/props/veneer";
 import { panelPitch, panelSeam } from "./fixtures";
 
 function diffuserMaterial() {
@@ -230,6 +231,7 @@ export function makePalette() {
     enamel = sheetMetal(false),
     aluminum = sheetMetal(true);
   const obsidian = obsidianTexture(),
+    veneer = veneerTexture(),
     concrete = concreteMaps(),
     rubber = rubberTexture();
   const pbr = (
@@ -274,6 +276,7 @@ export function makePalette() {
     enamel: pbr("#ffffff", 0.26, 0.12, enamel),
     concrete: castConcrete(concrete),
     stone: pbr("#c7d0d0", 0.68, 0, concrete.map),
+    plywood: pbr("#d4a26e", 0.83, 0, veneer),
     rubber: pbr("#ffffff", 0.86, 0, rubber),
     weave: new THREE.MeshStandardMaterial({
       color: "#34567a",
@@ -316,6 +319,7 @@ export function makePalette() {
       for (const material of Object.values(materials)) material.dispose();
       for (const texture of [
         wood,
+        veneer,
         weave,
         rubber,
         enamel,

@@ -76,7 +76,11 @@ export function entryWall(room: Room, opening: number) {
         ],
         [niche, courtHeight - lintel, border],
       );
-      stone.lowerEdge = { radius: side > 0 ? stoneRadius : inset };
+      stone.roundedEdge = {
+        side: "bottom",
+        faces: "front",
+        radius: side > 0 ? stoneRadius : inset,
+      };
     }
     const lamp = lintel + inset;
     const topOfLamp = lamp + 0.01;

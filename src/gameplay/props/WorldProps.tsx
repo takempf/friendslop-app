@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useBeforePhysicsStep, useRapier } from "@react-three/rapier";
-import { Group, Vector3 } from "three";
+import { Group, Vector3, type Texture } from "three";
 import { audioManager } from "@/audio/AudioManager";
 import { PhysicsLab } from "@/games/physicsLab/PhysicsLab";
 import { useEquipment } from "@/gameplay/EquipmentContext";
@@ -24,10 +24,12 @@ const heading = new Vector3(),
 export function WorldProps({
   active,
   probe,
+  environment,
   propsRef,
 }: {
   active: boolean;
   probe: RoomProbe;
+  environment?: Texture;
   propsRef?: React.RefObject<SummitProps | null>;
 }) {
   const { rapier, world } = useRapier();
@@ -45,7 +47,7 @@ export function WorldProps({
     const props = new SummitProps(rapier, world);
     clearance.current = new HeldClearance(rapier, world);
     if (propsRef) propsRef.current = props;
-    const view = createDisplay(props, probe);
+    const view = createDisplay(props, probe, environment);
     props.onSplash = (point, speed) => {
       view.splash(point, speed);
       audioManager.playBump(
@@ -79,7 +81,7 @@ export function WorldProps({
       session.current = null;
       display.current = null;
     };
-  }, [rapier, world, probe, sync, myId, heldPropRef, propsRef]);
+  }, [rapier, world, probe, environment, sync, myId, heldPropRef, propsRef]);
 
   // Resolve the nearest unobstructed prop with the same ray in every room.
   useLayoutEffect(() => {

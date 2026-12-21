@@ -22,6 +22,7 @@ function layer(
   gain: number,
   rand: () => number,
 ) {
+  const size = Math.sqrt(field.length);
   const cells = Float32Array.from(
     { length: w * h },
     () => (rand() - 0.5) * gain,
@@ -46,6 +47,17 @@ function layer(
   }
 }
 
+export function grainField(
+  size: number,
+  octaves: [number, number][],
+  random: () => number,
+) {
+  const field = new Float32Array(size * size);
+  for (const [frequency, gain] of octaves)
+    layer(field, frequency, frequency, gain, random);
+  return field;
+}
+
 function texture(data: Uint8Array, width = size, height = size) {
   const map = new DataTexture(data, width, height);
   map.wrapS = map.wrapT = RepeatWrapping;
@@ -55,6 +67,28 @@ function texture(data: Uint8Array, width = size, height = size) {
   map.anisotropy = height === 1 ? 1 : 4;
   map.needsUpdate = true;
   return map;
+}
+
+// Fresh aggregate on small detached pieces, without the smooth cast skin.
+export function aggregateMap() {
+  const width = 32;
+  const random = randomStream(354);
+  const field = grainField(
+    width,
+    [
+      [8, 0.35],
+      [19, 0.48],
+      [32, 0.62],
+    ],
+    random,
+  );
+  const data = new Uint8ClampedArray(width * width * 4);
+  for (const [i, grain] of field.entries()) {
+    const value = 209 + 255 * grain - (random() < 0.05 ? 110 : 0);
+    data.fill(value, i * 4, i * 4 + 3);
+    data[i * 4 + 3] = 255;
+  }
+  return texture(new Uint8Array(data.buffer), width, width);
 }
 
 // One vertical rib. Its tangent-space normal and cavity shading share the

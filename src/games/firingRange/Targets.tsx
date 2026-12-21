@@ -9,6 +9,7 @@ import { useRangeSession } from "./FiringRangeProvider";
 import { clamp, suspension, trolley } from "./models";
 import { TARGET_HP, type RangeTarget } from "./trials";
 import { holeBatch, holePose } from "./bulletHoles";
+import { prewarmImpact } from "./prewarmImpact";
 import { useRangeCast } from "./useRangeRules";
 
 // Project the same poses we draw, after the player's final camera update.
@@ -75,7 +76,7 @@ function geometry() {
 export function Targets() {
   const [parts] = useState(geometry);
   const [holeMesh] = useState(() =>
-    holeBatch(TARGETS.length * (TARGET_HP - 1)),
+    holeBatch(TARGETS.length * (TARGET_HP - 1), TARGET_RADIUS),
   );
   const [marks] = useState(() => new WeakMap<object, Matrix4>());
   const [matrix] = useState(() => new Matrix4());
@@ -89,6 +90,10 @@ export function Targets() {
   const previous = useRef<RangeTarget[]>([]);
   const transform = useRef<Object3D>(null);
   useTargetHealth(previous);
+  useLayoutEffect(
+    () => prewarmImpact(ceramic.group, holeMesh),
+    [ceramic.group, holeMesh],
+  );
 
   useFrame(() => {
     const targets = previous.current;
@@ -127,6 +132,7 @@ export function Targets() {
       holes = holeRef.current!;
     faces.count = 0;
     holes.count = 0;
+    const centers = holes.geometry.attributes.targetCenter;
     const top = RANGE.railHeight - 0.16;
     for (const target of targets) {
       const { index, point, angle, visible } = target;
@@ -157,6 +163,7 @@ export function Targets() {
             );
             marks.set(hit, local);
           }
+          centers.setXYZ(holes.count, point.x, point.y, point.z);
           holes.setMatrixAt(
             holes.count++,
             matrix.multiplyMatrices(pose.matrix, local),
@@ -165,7 +172,8 @@ export function Targets() {
       }
     }
     holes.visible = holes.count > 0;
-    if (holes.visible) holes.instanceMatrix.needsUpdate = true;
+    if (holes.visible)
+      holes.instanceMatrix.needsUpdate = centers.needsUpdate = true;
     for (const batch of [carriers, rods, heads, faces]) {
       batch.instanceMatrix.needsUpdate = true;
       batch.computeBoundingSphere();
@@ -175,6 +183,7 @@ export function Targets() {
     () => () => {
       for (const shape of Object.values(parts)) shape.dispose();
       holeMesh.geometry.dispose();
+      holeMesh.material.map?.dispose();
       holeMesh.material.dispose();
       holeMesh.dispose();
     },

@@ -10,7 +10,9 @@ export const REPAIR_SECONDS = 12;
 export type Contact = {
   x: number;
   y: number;
+  /** World-space flight direction and impulse of the round at contact. */
   incoming?: [number, number, number];
+  impulse?: number;
 };
 export type Fracture = { owner: number; time: number; contact?: Contact };
 export type Plate = { id: number; face: Point };
@@ -113,6 +115,7 @@ export function strikePlates(
   now: number,
   radius = 0,
   incoming?: Contact["incoming"],
+  impulse?: number,
 ) {
   if (!world || !Number.isFinite(now)) return;
   for (const {
@@ -136,7 +139,7 @@ export function strikePlates(
         : {
             x: point.x - x,
             y: point.y - y,
-            ...(incoming && { incoming }),
+            ...(incoming && { incoming, impulse }),
           },
     );
   }
