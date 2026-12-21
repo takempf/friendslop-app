@@ -5,7 +5,13 @@ const key = "friendslop.benchmark.v2";
 
 // Only the summary crosses tabs. Keep the individual frames in the JSON export.
 export function saveLastRun(
-  { recordedAt, total }: ReturnType<typeof report>,
+  {
+    recordedAt,
+    total,
+    sceneHeight,
+    height,
+    settings,
+  }: ReturnType<typeof report> & { sceneHeight?: number; height?: number },
   uncappedFps: number,
 ) {
   const { fps, frameMs, frames, longFrames } = total;
@@ -15,6 +21,9 @@ export function saveLastRun(
       key,
       JSON.stringify({
         recordedAt,
+        sceneHeight,
+        height,
+        settings,
         fps,
         p95,
         p99,
@@ -39,6 +48,9 @@ export function useLastRun() {
   try {
     const run: {
       recordedAt: string;
+      sceneHeight?: number;
+      height?: number;
+      settings?: ReturnType<typeof report>["settings"];
       fps: number;
       p95: number;
       p99: number;
@@ -50,6 +62,13 @@ export function useLastRun() {
     if (
       uncappedFps !== undefined &&
       (!Number.isFinite(uncappedFps) || uncappedFps <= 0)
+    )
+      return null;
+    if (
+      [run.sceneHeight, run.height].some(
+        (value) =>
+          value !== undefined && (!Number.isSafeInteger(value) || value <= 0),
+      )
     )
       return null;
     return [Date.parse(recordedAt), fps, p95, p99, frames, longFrames].every(

@@ -1,12 +1,15 @@
 import { Euler, MathUtils, Quaternion, Vector3, type Camera } from "three";
 import { BASE_FOV } from "@/components/3d/PlayerController/fieldOfView";
+import { SPRINT_SPEED } from "@/components/3d/PlayerController/playerMovement";
 import { GRAVITY } from "@/constants/physics";
+import type { UseContext } from "@/gameplay/EquipmentBehavior";
 import { MAX_DISTANCE, type Cast } from "./ballistics";
 import { boreY } from "./gunModels";
 import type { RangeSession } from "./RangeSession";
 import type { WeaponDefinition, WeaponState } from "./weapons";
 
 const baseScale = Math.tan((BASE_FOV * Math.PI) / 360);
+const STRIDE_RATE = 11;
 
 export interface EquippedGun {
   id: number;
@@ -16,6 +19,8 @@ export interface EquippedGun {
   lock: number;
   autoAim: boolean;
   whipUntil: number;
+  bob: number;
+  movementLag: Vector3;
   sprint: number;
   sprinting: boolean;
   time: number;
@@ -68,12 +73,59 @@ export class GunPose {
   private readonly euler = new Euler(0, 0, 0, "YXZ");
   private readonly aim = new Vector3();
 
+  /** Deflect the requested ray before the handling spring, so movement,
+   * tracking and recoil all settle on the same clock. */
+  applyMovement(
+    gun: EquippedGun,
+    { camera, handling, delta }: UseContext,
+    velocity: Vector3,
+    goal: Vector3,
+    armStrength = 1,
+  ) {
+    if (delta <= 0) return;
+    const { x, z } = velocity;
+    const speed = Math.hypot(x, z);
+    const delay = handling.trackingDelay;
+    // Ease the grip bob too, including the last step when stopping.
+    gun.bob = MathUtils.damp(gun.bob, speed * 0.0012, 2 / delay, delta);
+    const lag = gun.movementLag;
+    if (!speed && lag.lengthSq() < 1e-10) {
+      lag.setScalar(0);
+      return;
+    }
+
+    // Resolve movement on the ground plane. Ignore cosmetic camera lean
+    // and keep the same response when looking up or down.
+    const view = this.euler.setFromQuaternion(camera.quaternion);
+    view.z = 0;
+    const sin = Math.sin(view.y);
+    const cos = Math.cos(view.y);
+    const strafe = x * cos - z * sin;
+    const back = x * sin + z * cos;
+    const stride = gun.time * STRIDE_RATE;
+    // The muzzle trails a strafe and dips into forward movement. Add a
+    // smaller sway and two footfalls in phase with the carried weapon.
+    const offset = this.aim.set(
+      -strafe + 0.16 * speed * Math.sin(stride),
+      0.6 * back - 0.12 * speed * Math.cos(2 * stride),
+      0,
+    );
+    // Keep the first step responsive. Sustained movement adds a second
+    // offset, up to double the deflection at a sprint. Only this part
+    // lingers when slowing down, leaving turns and recoil unchanged.
+    const decay = Math.exp(-delta / (0.04 + 0.4 * delay));
+    const pace = Math.min(1, speed / SPRINT_SPEED);
+    lag.multiplyScalar(decay).addScaledVector(offset, (1 - decay) * pace);
+    offset.add(lag).applyEuler(view);
+    const scale = (0.08 * delay) / Math.sqrt(Math.max(0.25, armStrength));
+    goal.addScaledVector(offset, scale).normalize();
+  }
+
   solve(
     def: WeaponDefinition,
     gun: EquippedGun | null,
     view: Camera,
     ray: Vector3,
-    moving: boolean,
     range: RangeSession,
     cast: Cast,
     secondsAhead = 0,
@@ -82,9 +134,9 @@ export class GunPose {
     const state = gun?.state;
     const now = (gun?.time ?? 0) + secondsAhead;
     const swing = gun ? Math.max(0, gun.whipUntil - now) / 0.35 : 0;
-    const stride = now * 11;
+    const stride = now * STRIDE_RATE;
     const sway = Math.sin(stride);
-    const bob = moving ? sway * 0.006 : 0;
+    const bob = sway * (gun?.bob ?? 0);
     const matrix = view.projectionMatrix.elements;
     const width = Math.min(1, 0.78 / (matrix[0] * baseScale));
     const height = 1 / (matrix[5] * baseScale);

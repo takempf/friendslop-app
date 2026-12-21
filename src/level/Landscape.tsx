@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import type { Group } from "three";
-import { exteriorVisible } from "./visibility";
+import { facilityView } from "./visibility";
 import { useFrame } from "@react-three/fiber";
 import { landscapeHaze, terrainFinish } from "./terrainFinish";
 import { createLandscape, WATER_Y } from "./terrain";
@@ -10,7 +10,9 @@ export function Landscape({ children }: { children: ReactNode }) {
   const breeze = useRef(landscape.breeze);
   const outside = useRef<Group>(null);
   useFrame(({ clock, camera }) => {
-    if (outside.current) outside.current.visible = exteriorVisible(camera);
+    const view = facilityView(camera);
+    if (outside.current) outside.current.visible = view.exterior;
+    if (view.exterior) landscape.update(camera, view);
     breeze.current.value = clock.elapsedTime;
   });
   useEffect(() => () => landscape.dispose(), [landscape]);

@@ -6,12 +6,12 @@ import {
   Vector3,
   type Object3D,
 } from "three";
-import { BALL_COUNT, BALL_RADIUS, COURT } from "@/constants/basketball";
+import { BALL_IDS, BALL_RADIUS, COURT } from "@/constants/basketball";
 
 // The ceiling panels are area lights without shadow maps. Draw all their
 // soft contact shadows in one pass, including on low graphics settings.
 export function createBallShadows() {
-  const centers = Array.from({ length: BALL_COUNT }, () => new Vector3());
+  const centers = BALL_IDS.map(() => new Vector3());
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute(
     "position",
@@ -31,7 +31,7 @@ export function createBallShadows() {
     polygonOffsetUnits: -1,
     uniforms: { centers: { value: centers } },
     vertexShader: /* glsl */ `
-      uniform vec3 centers[${BALL_COUNT}];
+      uniform vec3 centers[${BALL_IDS.length}];
       varying vec2 offset;
       varying float height;
       void main() {
@@ -64,7 +64,7 @@ export function createBallShadows() {
   // held pose can change after Rapier has already stepped for this frame.
   function update(visuals: (Object3D | null)[]) {
     let count = 0;
-    for (let i = 0; i < BALL_COUNT; i++) {
+    for (const i of BALL_IDS) {
       const mesh = visuals[i];
       if (!mesh || !mesh.visible) continue;
       const p = centers[count].setFromMatrixPosition(mesh.matrixWorld);

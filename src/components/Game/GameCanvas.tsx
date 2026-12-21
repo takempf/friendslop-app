@@ -35,7 +35,13 @@ export function GameCanvas({
   ...props
 }: GameCanvasProps) {
   return (
-    <Canvas shadows camera={gameCamera} id="game-container" {...props}>
+    <Canvas
+      shadows
+      gl={{ antialias: false }}
+      camera={gameCamera}
+      id="game-container"
+      {...props}
+    >
       {/* Keep Rapier and model loading inside the renderer. Suspending Canvas
           itself can schedule R3F teardown on Strict Mode's effect replay. */}
       <Suspense fallback={null}>

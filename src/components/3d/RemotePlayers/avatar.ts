@@ -11,7 +11,11 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyPanelLighting } from "@/level/lighting";
-import { roomProjection, type RoomProbe } from "@/level/reflections";
+import {
+  reflectionQuality,
+  roomProjection,
+  type RoomProbe,
+} from "@/level/reflections";
 import type { Zone } from "@/level/layout";
 import { inLab } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
@@ -238,12 +242,13 @@ export function createAvatar(
   const uniforms = reflectionBinding(probe);
   paint.onBeforeCompile = bezel.onBeforeCompile = (shader) => {
     applyPanelLighting(shader);
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, { reflectionQuality });
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\n" + roomProjection)
       .replace(
         "#include <opaque_fragment>",
         /* glsl */ `
+        if(reflectionQuality>=2.){
         vec3 eye = normalize(vViewPosition);
         vec3 ray = inverseTransformDirection(reflect(-eye,normal),viewMatrix);
         vec3 origin = cameraPosition - vViewPosition * mat3(viewMatrix);
@@ -257,6 +262,7 @@ export function createAvatar(
         float grazing = pow(1.-clamp(dot(eye,normal),0.,1.),4.);
         vec3 reflectance = mix(vec3(.075),diffuseColor.rgb,metalness);
         outgoingLight += light*mix(reflectance,vec3(.42),grazing)*(1.-roughnessFactor);
+        }
         #include <opaque_fragment>
       `,
       );

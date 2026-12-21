@@ -17,6 +17,7 @@ export class Samples {
   }
 }
 export const metrics = {
+  frameTarget: 60,
   trace: null as FrameTrace | null,
   get enabled() {
     return this.trace !== null;

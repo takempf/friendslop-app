@@ -226,11 +226,6 @@ export function bakeSpill(
         1.65 * cove +
         wash * (0.25 + 0.58 * falloff(y - RANGE.ceiling, 7));
       warm += cove * 0.28;
-      const counter =
-        falloff(z - RANGE.firingLine - 0.27, 0.95) * falloff(y - 0.96, 1.16);
-      white += 0.7 * counter;
-      warm += 0.18 * counter;
-      warm += 0.12 * falloff(z - RANGE.firingLine, 1.6) * falloff(y, 1.4);
     }
     const gain =
       (0.8 + 0.2 * up) * (1 - 0.38 * falloff(y, 0.85) * (1 - Math.abs(up)));

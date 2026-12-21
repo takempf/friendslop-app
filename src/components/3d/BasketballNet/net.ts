@@ -3,7 +3,7 @@ import type { RapierRigidBody } from "@react-three/rapier";
 import {
   RIM_CENTERLINE,
   BALL_RADIUS,
-  BALL_COUNT,
+  BALL_IDS,
   NET_ANCHOR_DROP,
   NET_LOOPS as LOOPS,
 } from "@/constants/basketball";
@@ -93,7 +93,7 @@ export function createNet() {
     knots,
     cords,
     hoops,
-    contacts: Array.from({ length: BALL_COUNT }, contact),
+    contacts: BALL_IDS.map(contact),
     near: [] as Contact[],
     pose: new THREE.Object3D(),
     direction: new THREE.Vector3(),
@@ -241,8 +241,8 @@ export function stepNet(
   const { knots, near, contacts } = net;
   const steps = Math.ceil(dt * 180);
   near.length = 0;
-  for (let i = 0; i < BALL_COUNT; i++) {
-    const body = balls[i];
+  for (let i = 0; i < BALL_IDS.length; i++) {
+    const body = balls[BALL_IDS[i]];
     const sample = contacts[i];
     if (!body) {
       sample.body = null;

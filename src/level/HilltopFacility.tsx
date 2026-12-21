@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useState } from "react";
 import {
   CuboidCollider,
   RigidBody,
@@ -14,36 +14,21 @@ import { Scoreboard } from "@/components/3d/Scoreboard/Scoreboard";
 import { ScoreTicker } from "@/components/3d/ScoreTicker/ScoreTicker";
 import { PlateMount, PracticePlates } from "./PracticePlates";
 import { GateSigns } from "./GateSigns";
-import { batchRoom } from "./geometry";
+import { RoomContents } from "./RoomContents";
+import type { Architecture } from "./architecture";
 import { rooms } from "./layout";
 import { impactRef } from "./impactSurface";
 import type { makePalette } from "./materials";
 import type { Daylight } from "./Daylight";
 
 type Palette = ReturnType<typeof makePalette>;
-function Architecture({ palette }: { palette: Palette }) {
-  const [meshes] = useState(() => rooms.flatMap(batchRoom));
-  useEffect(
-    () => () => {
-      for (const { geometry } of meshes) geometry.dispose();
-    },
-    [meshes],
-  );
+function Structure({ architecture }: { architecture: Architecture }) {
+  useFrame(({ camera }) => architecture.update(camera));
 
   return (
     <>
-      {meshes.map(({ zone, finish, geometry }) => (
-        <mesh
-          key={geometry.uuid}
-          geometry={geometry}
-          material={
-            finish === "glass" ? palette.glass[zone] : palette.materials[finish]
-          }
-          castShadow={
-            finish !== "glass" && finish !== "warm" && finish !== "cool"
-          }
-          receiveShadow={finish !== "glass"}
-        />
+      {architecture.pieces.map(({ mesh }) => (
+        <primitive key={mesh.uuid} object={mesh} />
       ))}
       {rooms.map((room) => (
         <RigidBody key={room.zone} type="fixed" colliders={false}>
@@ -91,25 +76,31 @@ function CeilingLights() {
 
 export const HilltopFacility = memo(function HilltopFacility({
   liveScores = true,
+  architecture,
   palette,
   sky,
 }: {
   liveScores?: boolean;
+  architecture: Architecture;
   palette: Palette;
   sky: Daylight;
 }) {
   return (
     <group>
-      <Architecture palette={palette} />
-      <PracticePlates />
+      <Structure architecture={architecture} />
+      <RoomContents zone="range">
+        <PracticePlates />
+      </RoomContents>
       <GateSigns />
       <CeilingLights />
-      <ScoreTicker live={liveScores} />
+      <RoomContents zone="court">
+        <ScoreTicker live={liveScores} />
+        <Scoreboard />
+        <CourtScreens />
+      </RoomContents>
       {HOOPS.map((hoop) => (
         <BasketballHoop key={hoop.end} hoop={hoop} sky={sky} />
       ))}
-      <Scoreboard />
-      <CourtScreens />
       <Basketballs environment={palette.environment} />
     </group>
   );

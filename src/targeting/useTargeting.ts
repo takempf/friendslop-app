@@ -123,6 +123,7 @@ export function useTargeting(): void {
     manualAimY: 0,
   });
 
+  const targetAtCapture = useRef(new THREE.Vector3());
   useFrame((_, delta) => {
     camera.getWorldPosition(_cameraPos);
 
@@ -142,6 +143,8 @@ export function useTargeting(): void {
     screens.pick(camera, ctx.aspect, aimCursor, isOccluded);
     ctx.overScreen = !!screens.hovered;
     const state = targetingSystem.update(ctx, gameConfig, delta, isOccluded);
+    if (state.targetPoint)
+      targetAtCapture.current.copy(state.targetPoint).project(camera);
 
     // Publish the pick to the outline/interaction refs the basketball scene reads.
     grabCandidateRef.current =
@@ -201,16 +204,28 @@ export function useTargeting(): void {
     }
     const selected =
       pose && (rack || aimState.targetKind === TARGET_KINDS.worldAction);
+    let px = aimState.screenX * height;
+    let py = -aimState.screenY * height;
+    // One render can span several physics steps. Follow the displayed eye
+    // and pickup while preserving the assist animation and captured input.
+    if (aimState.targetPoint && (!pose || selected)) {
+      const visual =
+        aimState.targetKind === TARGET_KINDS.equipment
+          ? visualRefs.current[aimState.targetIndex]
+          : null;
+      if (visual) visual.getWorldPosition(_rayDir);
+      else _rayDir.copy(aimState.targetPoint);
+      _rayDir.project(camera).sub(targetAtCapture.current);
+      px += _rayDir.x * size.width * 0.5;
+      py -= _rayDir.y * height * 0.5;
+    }
     if (action) {
       if (action.hasAttribute("data-rack") !== rack)
         action.toggleAttribute("data-rack", rack);
       action.style.visibility = selected ? "visible" : "hidden";
-      if (selected)
-        action.style.transform = `translate3d(${aimState.screenX * height}px, ${-aimState.screenY * height}px, 0)`;
+      if (selected) action.style.transform = `translate3d(${px}px, ${py}px, 0)`;
     }
     if (circleEl) {
-      let px = aimState.screenX * height;
-      let py = -aimState.screenY * height;
       if (pose) {
         _rayDir.copy(camera.position).add(pose.direction).project(camera);
         px = _rayDir.x * size.width * 0.5;

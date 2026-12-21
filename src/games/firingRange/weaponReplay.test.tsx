@@ -69,6 +69,8 @@ async function replay(
   stalls: boolean,
   trial?: {
     startMs: number;
+    armStrength?: number;
+    yaw?: number;
     device?: string;
     lane?: number;
     minePosition?: Vector3;
@@ -224,7 +226,11 @@ async function replay(
     });
     return (
       <>
-        <FirstPersonPlayer spawn={{ position: [0, 3, 0], yaw: 0 }} active />
+        <FirstPersonPlayer
+          spawn={{ position: [0, 3, 0], yaw: trial?.yaw ?? 0 }}
+          armStrength={trial?.armStrength}
+          active
+        />
         <RigidBody
           type="kinematicPosition"
           colliders={false}
@@ -322,7 +328,7 @@ async function replay(
 }
 
 it.each(["falcon9", "cmp150", "dragon"] as const)(
-  "carries the %s low on a toggled sprint, fires on target, and animates its full reload",
+  "carries the %s low on a toggled sprint, raises it to fire, and animates its full reload",
   async (weapon) => {
     const heights: number[] = [];
     const axes: Vector3[] = [];
@@ -353,7 +359,15 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
     expect(axes[31].y).toBeLessThan(-0.1);
     expect(axes[32].x).toBeCloseTo(0, 1);
     expect(run.shots).toEqual([32]);
-    expect(run.result?.hits).toBe(1);
+    // Sprinting backwards lifts the pistol shot above the bull's centre
+    // and carries the two heavier weapons over the top of the target.
+    if (weapon === "falcon9") {
+      expect(run.result?.hits).toBe(1);
+      expect(run.result?.impacts?.[0]?.y).toBeGreaterThan(0.32);
+    } else {
+      expect(axes[32].y).toBeGreaterThan(0.05);
+      expect(run.result?.hits).toBe(0);
+    }
 
     const start = 73;
     const duration = Math.round(60 * WEAPONS[weapon].reloadSeconds);
@@ -394,6 +408,123 @@ it.each(
     expect(result.remote?.gameData).toMatchObject({ ammo: 32, reserve: 242 });
   },
 );
+
+async function recordAim(
+  weapon: WeaponId,
+  keys: Key[],
+  { fps = 144, stalls = false, armStrength = 1, yaw = 0 } = {},
+) {
+  const directions: Vector3[] = [];
+  await replay(weapon, keys, fps, stalls, {
+    startMs: 0,
+    armStrength,
+    yaw,
+    afterStep(tick, _range, _doc, pose) {
+      directions[tick] = pose.direction.clone();
+    },
+  });
+  return directions;
+}
+
+it("keeps diagonal movement relative to the shooter's heading", async () => {
+  const diagonal: Key[] = [
+    [40, "KeyD", true],
+    [40, "KeyW", true],
+    [540, "KeyD", false],
+    [540, "KeyW", false],
+  ];
+  const straight = await recordAim("dragon", diagonal);
+  const yaw = Math.PI / 2;
+  const turned = await recordAim("dragon", diagonal, { yaw });
+  const local = turned[30].applyAxisAngle(new Vector3(0, 1, 0), -yaw);
+  expect(local.x).toBeLessThan(-0.01);
+  expect(local.y).toBeLessThan(-0.005);
+  expect(local.distanceTo(straight[30])).toBeLessThan(1e-5);
+});
+
+it("increases both the deflection and the time to steady as speed rises", async () => {
+  async function strafe(...modifier: Key[]) {
+    const aim = await recordAim("dragon", [
+      [40, "KeyD", true],
+      ...modifier,
+      [540, "KeyD", false],
+    ]);
+    const offset = -aim[33].x;
+    // Count ticks after the last moving step until 95% of the offset is gone.
+    const recovery = aim
+      .slice(33)
+      .findIndex((ray) => Math.abs(ray.x) < offset * 0.05);
+    return { offset, recovery };
+  }
+  const crouch = await strafe([40, "KeyC", true]);
+  const walk = await strafe();
+  const sprint = await strafe(...tap(45, "ShiftLeft"));
+  // Higher speeds cost more even after accounting for distance travelled.
+  expect(walk.offset).toBeGreaterThan(crouch.offset * 2);
+  expect(sprint.offset).toBeGreaterThan(walk.offset * 1.6);
+  expect(crouch.recovery).toBeGreaterThan(0);
+  expect(walk.recovery).toBeGreaterThan(crouch.recovery);
+  expect(sprint.recovery).toBeGreaterThan(walk.recovery);
+});
+
+it("trails each direction of travel and settles more slowly with a heavier gun", async () => {
+  const route: Key[] = [
+    [40, "KeyD", true],
+    [540, "KeyD", false],
+    [1040, "KeyA", true],
+    [1540, "KeyA", false],
+    [1540, "KeyW", true],
+    [2040, "KeyW", false],
+    [2040, "KeyS", true],
+    [2540, "KeyS", false],
+    [2540, "KeyC", true],
+    [2540, "KeyD", true],
+    [3040, "KeyD", false],
+  ];
+  const rifle = await recordAim("dragon", route);
+  expect(await recordAim("dragon", route, { fps: 30, stalls: true })).toEqual(
+    rifle,
+  );
+  // The initial teleport to the lane must not disturb aim.
+  expect(rifle[2]).toEqual(new Vector3(0, 0, -1));
+  // At walking speed the rifle trails by about 5° sideways and 2.8° vertically.
+  expect(rifle[30].x).toBeCloseTo(-0.087, 2);
+  expect(rifle[90].x).toBeCloseTo(0.085, 2);
+  expect(rifle[120].y).toBeCloseTo(-0.048, 2);
+  expect(rifle[150].y).toBeCloseTo(0.05, 2);
+  // Crouch-walking right deflects less than walking right at full speed.
+  expect(rifle[180].x).toBeGreaterThan(rifle[30].x * 0.7);
+  expect(rifle[180].x).toBeLessThan(rifle[30].x * 0.3);
+  expect(rifle[240].distanceTo(rifle[2])).toBeLessThan(
+    Math.abs(rifle[180].x) * 1e-4,
+  );
+
+  const pistol = await recordAim("falcon9", route);
+  const smg = await recordAim("cmp150", route);
+  const strong = await recordAim("dragon", route, { armStrength: 1.5 });
+  expect(rifle[30].x).toBeLessThan(smg[30].x);
+  expect(smg[30].x).toBeLessThan(pistol[30].x);
+  expect(strong[30].x).toBeGreaterThan(rifle[30].x);
+  // Both still trail at 100 ms. The pistol steadies within 200 ms.
+  expect(rifle[39].x / rifle[33].x).toBeGreaterThan(0.58);
+  expect(pistol[39].x / pistol[33].x).toBeGreaterThan(0.12);
+  expect(pistol[45].x / pistol[33].x).toBeLessThan(0.05);
+});
+
+it("replays the same rifle climb through stalls and lets a stronger player hold a tighter burst", async () => {
+  const standard = await recordAim("dragon", burst);
+  expect(await recordAim("dragon", burst, { fps: 30, stalls: true })).toEqual(
+    standard,
+  );
+  const strong = await recordAim("dragon", burst, {
+    fps: 60,
+    armStrength: 1.5,
+  });
+  expect(standard[2]).toEqual(strong[2]);
+  expect(standard[56].y).toBeGreaterThan(2 * standard[14].y);
+  expect(strong[56].y).toBeLessThan(standard[56].y);
+  expect(standard[180].y).toBeCloseTo(0, 5);
+});
 
 it.each(["mouse", "touch", "gamepad"])(
   "passes a lane trial replicated to a peer using %s",

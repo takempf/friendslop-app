@@ -10,6 +10,8 @@ import {
   TARGETS,
 } from "@/constants/range";
 import { Targets } from "./Targets";
+import { DistanceMarkers } from "./DistanceMarkers";
+import { RoomContents } from "@/level/RoomContents";
 import { WorldSign } from "@/gameplay/WorldSign";
 import { RANGE_STANDS } from "@/constants/weaponStands";
 import { WeaponLabels } from "./WeaponLabels";
@@ -179,43 +181,46 @@ export function FiringRange({
     }
   });
   return (
-    <group>
-      <RangeConsole active={active} />
-      <WeaponLabels stands={RANGE_STANDS} />
-      {impactPanels.map((panel, i) => (
-        <group
-          key={panel.id}
-          position={[impactBay.face - 0.006, 2.82, panel.z]}
-          rotation={[0, -Math.PI / 2, 0]}
-        >
-          <WorldSign
-            lines={[`0${i + 1}   /   ${panel.label}`]}
-            width={impactBay.width}
-            height={0.28}
-            lettering
-            accent="#fff6e6"
-          />
-        </group>
-      ))}
-      <Targets />
-      {LANES.map((x, i) => (
-        <group key={i}>
-          <LaneButton lane={i} active={active} />
-          <group position={[x, 4.05, RANGE.firingLine + 0.106]}>
+    <>
+      <RoomContents zone="range">
+        <RangeConsole active={active} />
+        <WeaponLabels stands={RANGE_STANDS} />
+        <DistanceMarkers />
+        {impactPanels.map((panel, i) => (
+          <group
+            key={panel.id}
+            position={[impactBay.face - 0.006, 2.82, panel.z]}
+            rotation={[0, -Math.PI / 2, 0]}
+          >
             <WorldSign
-              lines={[
-                `0${i + 1}   /   ${TARGETS[i].distance} m + ${TARGETS[i + LANES.length].distance} m`,
-              ]}
-              width={3.06}
-              height={0.43}
+              lines={[`0${i + 1}   /   ${panel.label}`]}
+              width={impactBay.width}
+              height={0.28}
               lettering
-              accent="#ffffff"
+              accent="#fff6e6"
             />
           </group>
-        </group>
-      ))}
+        ))}
+        <Targets />
+        {LANES.map((x, i) => (
+          <group key={i}>
+            <LaneButton lane={i} active={active} />
+            <group position={[x, 4.05, RANGE.firingLine + 0.106]}>
+              <WorldSign
+                lines={[
+                  `0${i + 1}   /   ${TARGETS[i].distance} m + ${TARGETS[i + LANES.length].distance} m`,
+                ]}
+                width={3.06}
+                height={0.43}
+                lettering
+                accent="#ffffff"
+              />
+            </group>
+          </group>
+        ))}
+      </RoomContents>
       <Guns environment={environment} />
       <RangeEffects environment={environment} />
-    </group>
+    </>
   );
 }

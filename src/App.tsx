@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Button, Progress, Stack } from "tk-design-system";
 import { audioManager } from "./audio/AudioManager";
+import { savedDevice } from "./audio/devicePreferences";
 import { gameFont } from "./utils/gameFont";
 import css from "./App.module.css";
 
@@ -90,6 +91,12 @@ function App() {
       audioManager.setMasterMuted(true);
     if (localStorage.getItem("friendslop_micMuted") === "true")
       audioManager.setMicMuted(true);
+    // The microphone opens later with the session, on the device set here.
+    const mic = savedDevice("input");
+    const speaker = savedDevice("output");
+    if (mic !== "default") audioManager.setInputDevice(mic).catch(console.warn);
+    if (speaker !== "default")
+      audioManager.setOutputDevice(speaker).catch(console.warn);
 
     setState("loading");
   };

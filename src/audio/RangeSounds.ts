@@ -1,18 +1,30 @@
-import type { RoomAcoustics, Position } from "./RoomAcoustics";
+import type { AcousticEffect, RoomAcoustics, Position } from "./RoomAcoustics";
 import clips from "./range.json";
 import bankUrl from "./range.wav?url";
 
 type Clip = keyof typeof clips;
+interface Playback {
+  rate?: number;
+  intensity?: number;
+  delay?: number;
+  effect?: AcousticEffect;
+}
 
 // Leave headroom for overlapping hits, the room return and voice chat.
 // Reserve voices for shots even when brass and long steel tails pile up.
 const voices = {
   shots: 10,
+  // A sustained CMP burst into steel can occupy 18 ringing voices.
+  localHits: 18,
   hits: 18,
   brass: 16,
   actions: 4,
   bumps: 8,
   basketball: 12,
+  blasts: 6,
+  handling: 6,
+  scores: 4,
+  menu: 3,
 };
 // Full-strength targets for the loudest K-weighted 80 ms, in dBFS.
 // The SMG fires most often. Give each round a little less weight.
@@ -43,6 +55,10 @@ const mix: Record<Clip, Mix> = {
   floor: ["basketball", -21.5],
   rim: ["basketball", -20.5],
   backboard: ["basketball", -20.5],
+  explosion: ["blasts", -9],
+  throw: ["handling", -26],
+  basket: ["scores", -20],
+  menu: ["menu", -29],
 };
 
 /** One shared, decoded mono WAV. The cue sheet uses seconds so the browser
@@ -52,14 +68,7 @@ export class RangeSounds {
   private readonly room: RoomAcoustics;
   private buffer?: AudioBuffer;
   private readonly last: Partial<Record<Clip, number>> = {};
-  private readonly active = {
-    shots: 0,
-    hits: 0,
-    brass: 0,
-    actions: 0,
-    bumps: 0,
-    basketball: 0,
-  };
+  private readonly available = { ...voices };
 
   constructor(ctx: AudioContext, room: RoomAcoustics) {
     this.ctx = ctx;
@@ -82,10 +91,12 @@ export class RangeSounds {
   }
 
   /** False means the caller should use its synthesized fallback. */
-  play(clip: Clip, position: Position, rate = 1, intensity = 1) {
+  play(clip: Clip, destination: Position | AudioNode, options: Playback = {}) {
     if (!this.buffer) return false;
-    const [group, targetDb] = mix[clip];
-    if (this.active[group] >= voices[group]) return true;
+    const { rate = 1, intensity = 1, delay = 0 } = options;
+    const [category, targetDb] = mix[clip];
+    const group = options.effect === "hit" ? "localHits" : category;
+    if (!this.available[group]) return true;
     const variants = clips[clip];
     let index = 0;
     if (variants.length > 1) {
@@ -102,19 +113,22 @@ export class RangeSounds {
     source.buffer = this.buffer;
     source.playbackRate.value = rate;
     const gain = ctx.createGain();
-    const emitter = this.room.source(position);
+    // Menu sounds go straight to the dry bus, independent of the listener.
+    const emitter = Array.isArray(destination)
+      ? this.room.source(destination, options)
+      : { input: destination, release: undefined };
     // Normalize the take first so impact speed and distance still matter.
     gain.gain.value = 10 ** ((targetDb - recordedDb) / 20) * intensity;
     source.connect(gain);
     gain.connect(emitter.input);
-    this.active[group]++;
+    this.available[group]--;
     source.onended = () => {
-      this.active[group]--;
+      this.available[group]++;
       source.disconnect();
       gain.disconnect();
-      emitter.release();
+      emitter.release?.();
     };
-    const when = ctx.currentTime;
+    const when = ctx.currentTime + delay;
     source.start(when, offset);
     source.stop(when + duration / rate);
     return true;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 import { audioManager } from "@/audio/AudioManager";
+import { savedDevice, saveDevice } from "@/audio/devicePreferences";
 import {
   Button,
   Eyebrow,
@@ -33,7 +34,15 @@ function deviceOptions(
   return options;
 }
 
+// A saved device that is not plugged in plays through the default one.
+function shown(options: { value: string }[], deviceId: string) {
+  return options.some((option) => option.value === deviceId)
+    ? deviceId
+    : "default";
+}
+
 interface AudioTabProps {
+  voice: { running: boolean; toggle(): void };
   audioBlocked: boolean;
   masterVolume: number;
   masterMuted: boolean;
@@ -44,6 +53,7 @@ interface AudioTabProps {
 }
 
 export function AudioTab({
+  voice,
   audioBlocked,
   masterVolume,
   masterMuted,
@@ -53,8 +63,12 @@ export function AudioTab({
   onMicMuted,
 }: AudioTabProps): JSX.Element {
   const micMeterRef = useRef<AudioLevelHandle>(null);
-  const [selectedInput, setSelectedInput] = useState("default");
-  const [selectedOutput, setSelectedOutput] = useState("default");
+  const [selectedInput, setSelectedInput] = useState(() =>
+    savedDevice("input"),
+  );
+  const [selectedOutput, setSelectedOutput] = useState(() =>
+    savedDevice("output"),
+  );
 
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
 
@@ -151,10 +165,11 @@ export function AudioTab({
             <Field.Label>Microphone</Field.Label>
             <Select
               items={inputOptions}
-              value={selectedInput}
+              value={shown(inputOptions, selectedInput)}
               onValueChange={(v) => {
                 if (v === null) return;
                 setSelectedInput(v);
+                saveDevice("input", v);
                 audioManager.setInputDevice(v).catch(console.error);
               }}
             />
@@ -163,15 +178,37 @@ export function AudioTab({
             <Field.Label>Speaker</Field.Label>
             <Select
               items={outputOptions}
-              value={selectedOutput}
+              value={shown(outputOptions, selectedOutput)}
               onValueChange={(v) => {
                 if (v === null) return;
                 setSelectedOutput(v);
+                saveDevice("output", v);
                 audioManager.setOutputDevice(v).catch(console.error);
               }}
             />
           </Field.Root>
         </div>
+      </Stack>
+      <Separator />
+      <Stack gap={2}>
+        <div className={styles.deviceRow}>
+          <Eyebrow as="h3">Voice diagnostics</Eyebrow>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              voice.toggle();
+              audioManager.playMenu();
+            }}
+          >
+            {voice.running ? "Stop and save JSON" : "Start voice check"}
+          </Button>
+        </div>
+        <span className={styles.hint}>
+          {voice.running
+            ? "Checking voice while you play. Return here to save the last two minutes."
+            : "Check network quality and audio levels during play. The local report contains no recordings."}
+        </span>
       </Stack>
     </Stack>
   );

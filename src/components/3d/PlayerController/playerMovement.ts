@@ -2,7 +2,7 @@ import { computeMoveDirection } from "@/input/movementMath";
 import type { InputCommand } from "@/gameplay/InputTimeline";
 
 const SPEED = 5;
-const SPRINT_SPEED = 7.5;
+export const SPRINT_SPEED = 7.5;
 const CROUCH_SPEED = 2.5;
 const JUMP_VELOCITY = 4.4;
 const JUMP_CUT_MULT = 0.35;

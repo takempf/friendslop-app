@@ -165,6 +165,18 @@ it("refreshes immediately for moving, hidden, reappearing or removed casters", (
   expect(frame()).toBe(false);
 });
 
+it("ignores transform roundoff while accumulating slow movement from the last draw", () => {
+  const { frame, parent, cleanup } = setup();
+  expect(frame()).toBe(true);
+  parent.position.y = Number.EPSILON;
+  expect(frame()).toBe(false);
+  parent.position.y = 0.0000006;
+  expect(frame()).toBe(false);
+  parent.position.y = 0.0000012;
+  expect(frame()).toBe(true);
+  cleanup();
+});
+
 it("adds daylight once to late and shared materials, leaving outdoor shading alone", () => {
   const { frame, scene, cleanup } = setup();
   frame();

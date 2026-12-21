@@ -8,6 +8,10 @@ export interface ControlContent {
   confirmation: string;
   drawIcon: (ctx: CanvasRenderingContext2D) => void;
   footer: string | ((element: HTMLElement) => () => void);
+  extraAction?: {
+    label: () => string;
+    run: () => void;
+  };
 }
 
 function drawAction(canvas: HTMLCanvasElement, done: boolean) {
@@ -48,6 +52,22 @@ export function createControlDisplay(
   const label = button.querySelector("span")!;
   const icon = button.querySelector("canvas")!;
   label.textContent = content.action;
+  const extra = content.extraAction;
+  let second: HTMLButtonElement | undefined;
+  if (extra) {
+    const actions = document.createElement("div");
+    actions.className = css.actions;
+    const resetTarget = button.parentElement!;
+    resetTarget.replaceWith(actions);
+    const target = document.createElement("div");
+    target.className = css.target;
+    second = target.appendChild(document.createElement("button"));
+    second.type = "button";
+    second.tabIndex = -1;
+    second.textContent = extra.label();
+    second.onclick = extra.run;
+    actions.append(target, resetTarget);
+  }
   root.querySelector("header span")!.textContent = content.title;
   const emblem = root.querySelector("header canvas") as HTMLCanvasElement;
   const ctx = emblem.getContext("2d");
@@ -71,13 +91,17 @@ export function createControlDisplay(
     if (root.isConnected) root.dataset.fonts = "ready";
   });
   const bounds = root.getBoundingClientRect();
-  const rect = button.getBoundingClientRect();
+  const targets = Array.from(root.querySelectorAll("button"), (element) => ({
+    element,
+    rect: element.getBoundingClientRect(),
+  }));
   function buttonAt(pointer: Vector2) {
     const x = bounds.left + pointer.x * bounds.width;
     const y = bounds.top + pointer.y * bounds.height;
-    return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom
-      ? button
-      : null;
+    for (const { element, rect } of targets)
+      if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom)
+        return element;
+    return null;
   }
 
   let remaining = 0;
@@ -87,16 +111,21 @@ export function createControlDisplay(
     drawAction(icon, true);
     label.textContent = content.confirmation;
   };
-  let wasOver = false;
+  let wasOver: HTMLButtonElement | null = null;
   function update(dt: number, pointer: Vector2 | null) {
     if (remaining > 0 && (remaining -= dt) <= 0) {
       drawAction(icon, false);
       label.textContent = content.action;
     }
     updateFooter?.();
-    const over = !!pointer && !!buttonAt(pointer);
+    if (extra && second) {
+      const text = extra.label();
+      if (second.textContent !== text) second.textContent = text;
+    }
+    const over = pointer && buttonAt(pointer);
     if (wasOver !== over) {
-      button.parentElement!.toggleAttribute("data-hover", over);
+      wasOver?.parentElement!.removeAttribute("data-hover");
+      over?.parentElement!.setAttribute("data-hover", "");
       wasOver = over;
     }
   }
@@ -106,6 +135,7 @@ export function createControlDisplay(
     update,
     dispose() {
       button.onclick = null;
+      if (second) second.onclick = null;
       html.dispose();
       root.remove();
     },

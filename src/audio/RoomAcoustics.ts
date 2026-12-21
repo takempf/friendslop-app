@@ -1,11 +1,17 @@
+import { RANGE } from "@/constants/range";
 import type { Zone } from "@/level/layout";
 
 // Representative round trips in metres from the play area to hard surfaces.
-// At the range the firing line is 12 m from the entrance and 60 m from the stop.
 const rooms = {
   atrium: { decay: 1.45, ceiling: 17, side: 16, rear: 20, far: 33 },
   court: { decay: 2.55, ceiling: 21, side: 23, rear: 36, far: 55 },
-  range: { decay: 3.25, ceiling: 21, side: 28, rear: 24, far: 120 },
+  range: {
+    decay: 3.25,
+    ceiling: 21,
+    side: 2 * RANGE.halfWidth,
+    rear: 2 * (RANGE.entrance - RANGE.firingLine),
+    far: 2 * (RANGE.firingLine - RANGE.back),
+  },
   lab: { decay: 3.8, ceiling: 45, side: 36, rear: 28, far: 90 },
 };
 
@@ -94,14 +100,28 @@ function peakGuard(ctx: AudioContext, output: AudioNode) {
 export type Position = [number, number, number];
 export interface AcousticWorld {
   zoneAt(position: Position): Zone;
-  blocked(listener: Position, source: Position): boolean;
+  blocked(
+    listener: Position,
+    source: Position,
+    effect?: AcousticEffect,
+  ): boolean;
 }
 
 const speed = 343;
 const reference = 2;
 
-// All world sources use this path, including speech. The direct wave and
-// the floor image travel independently. Later reflections share the room IR.
+// The target is 8–50 m from the firing line. Keep the first arrival of a
+// confirmed hit above the muzzle echo. Breaks and loose objects recede faster.
+const impacts = {
+  explosion: { gain: 1, rolloff: 0.025 },
+  hit: { gain: 1.58, rolloff: 0.04 },
+  break: { gain: 1.35, rolloff: 0.08 },
+  collision: { gain: 1, rolloff: 0.16 },
+};
+export type AcousticEffect = keyof typeof impacts | "gunshot";
+
+// Speech and effects share positioning, occlusion and the room impulse.
+// Only effects simulate time of flight and a second path off the floor.
 export class RoomAcoustics {
   private readonly ctx: AudioContext;
   private readonly mix: AudioNode;
@@ -127,33 +147,47 @@ export class RoomAcoustics {
     for (const update of this.sources) update();
   }
 
-  source(position: Position, meter?: AnalyserNode) {
+  source(
+    position: Position,
+    options?: { meter?: AnalyserNode; effect?: AcousticEffect },
+  ) {
     const ctx = this.ctx;
+    const effect = options?.effect;
+    const impact = effect && effect !== "gunshot" ? impacts[effect] : undefined;
     const input = ctx.createBiquadFilter();
     input.type = "lowpass";
     input.channelCount = 1;
     input.channelCountMode = "explicit";
     input.Q.value = -3;
     const transmission = ctx.createGain();
-    const direct = ctx.createDelay(0.5);
-    const floor = ctx.createDelay(0.5);
-    const reflection = ctx.createGain();
     const send = ctx.createGain();
     const panner = ctx.createPanner();
     panner.panningModel = "HRTF";
     panner.distanceModel = "inverse";
     panner.refDistance = reference;
     input.connect(transmission);
-    transmission.connect(direct);
-    direct.connect(panner);
-    transmission.connect(floor);
-    floor.connect(reflection);
-    reflection.connect(panner);
-    if (meter) {
-      panner.connect(meter);
-      meter.connect(this.mix);
-    } else panner.connect(this.mix);
-    direct.connect(send);
+    let propagation:
+      { direct: DelayNode; floor: DelayNode; reflection: GainNode } | undefined;
+    if (options?.meter) {
+      // Changing delay on a live stream bends pitch as avatars move. Tap
+      // the room after the panner so it never overtakes distant speech.
+      transmission.connect(panner);
+      panner.connect(options.meter);
+      options.meter.connect(this.mix);
+      panner.connect(send);
+    } else {
+      const direct = ctx.createDelay(0.5);
+      const floor = ctx.createDelay(0.5);
+      const reflection = ctx.createGain();
+      transmission.connect(direct);
+      direct.connect(panner);
+      transmission.connect(floor);
+      floor.connect(reflection);
+      reflection.connect(panner);
+      panner.connect(this.mix);
+      direct.connect(send);
+      propagation = { direct, floor, reflection };
+    }
 
     let room: Zone | undefined;
     let blocked = false;
@@ -182,7 +216,8 @@ export class RoomAcoustics {
       const distance = Math.hypot(x - lx, y - ly, z - lz);
       if (ctx.currentTime >= nextCheck || zone !== room) {
         blocked =
-          distance > 0.4 && !!this.world?.blocked(this.listener, position);
+          distance > 0.4 &&
+          !!this.world?.blocked(this.listener, position, effect);
         nextCheck = ctx.currentTime + 0.18;
       }
       if (!moved && wasBlocked === blocked && zone === room) return;
@@ -195,27 +230,41 @@ export class RoomAcoustics {
         input.frequency,
         blocked ? 900 : Math.max(1800, 20000 * Math.exp(-distance * 0.018)),
       );
-      set(transmission.gain, blocked ? 0.25 : 1);
-      set(direct.delayTime, Math.min(0.5, distance / speed));
-      // Mirror the source across the floor. Fade out the image when the
-      // source touches the floor, or the direct path leaves its room.
-      const image = Math.hypot(x - lx, y + ly, z - lz);
       const sameRoom = zone === (this.world?.zoneAt(this.listener) ?? "atrium");
-      set(floor.delayTime, Math.min(0.5, image / speed));
-      set(
-        reflection.gain,
-        sameRoom && !blocked && y > 0 && ly > 0
-          ? (0.32 * Math.min(1, y * 4) * Math.max(reference, distance)) /
-              Math.max(reference, image)
-          : 0,
-      );
-      // Diffuse sound falls off more slowly than the direct wave. Keep
-      // the original room's decay when listening through an opening.
-      set(
-        send.gain,
-        (sameRoom ? 0.62 : 0.38) /
-          (1 + 0.2 * Math.max(0, distance - reference)),
-      );
+      const inBay = sameRoom && (zone === "range" || zone === "lab");
+      // A blast carries across the room even behind cover. The low-pass
+      // still muffles the crack, but the boom should get through.
+      const blast = sameRoom && effect === "explosion";
+      const focus = blast || (inBay && !blocked) ? impact : undefined;
+      const gain = focus?.gain ?? 1;
+      const throughCover = blast ? 0.55 : 0.25;
+      set(transmission.gain, blocked ? throughCover : gain);
+      if (propagation) {
+        const { direct, floor, reflection } = propagation;
+        // Keep walls, other rooms and voice chat on the normal distance
+        // curve. The room send branches before the directional panner.
+        if (impact) panner.rolloffFactor = focus?.rolloff ?? 1;
+        set(direct.delayTime, Math.min(0.5, distance / speed));
+        // Fade the floor image when the source touches it or leaves the room.
+        const image = Math.hypot(x - lx, y + ly, z - lz);
+        set(floor.delayTime, Math.min(0.5, image / speed));
+        set(
+          reflection.gain,
+          sameRoom && !blocked && y > 0 && ly > 0
+            ? (0.32 * Math.min(1, y * 4) * Math.max(reference, distance)) /
+                Math.max(reference, image)
+            : 0,
+        );
+        // Never amplify the room tail along with the strike. Leave more
+        // space between gunshots for the sound returning from the target.
+        const wet =
+          inBay && effect === "gunshot" ? 0.3 : sameRoom ? 0.62 : 0.38;
+        const wetRolloff = blast ? 0.1 : 0.2;
+        set(
+          send.gain,
+          wet / (gain * (1 + wetRolloff * Math.max(0, distance - reference))),
+        );
+      } else set(send.gain, sameRoom ? 0.1 : 0.06);
       if (zone !== room) {
         if (room) send.disconnect();
         send.connect(this.returns.get(zone)!);
@@ -226,6 +275,15 @@ export class RoomAcoustics {
     this.sources.add(update);
     return {
       input,
+      status: () => ({
+        room,
+        blocked,
+        distance: Math.hypot(
+          position[0] - this.listener[0],
+          position[1] - this.listener[1],
+          position[2] - this.listener[2],
+        ),
+      }),
       move(next: Position) {
         position = next;
       },

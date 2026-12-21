@@ -6,6 +6,7 @@ import {
   HemisphereLight,
   Object3D,
   TextureLoader,
+  type Scene,
 } from "three";
 import { configureDaylightShadow, daylightDistance } from "@/level/windowLight";
 import { cacheDaylightShadows } from "@/level/shadowCache";
@@ -19,9 +20,11 @@ import { gameConfig, subscribeToConfig } from "@/config";
 
 export function PartlyCloudySky({
   sky,
+  casters,
   time = Date.now,
 }: {
   sky: Daylight;
+  casters: Scene;
   time?: () => number;
 }): JSX.Element {
   const moonSurface = useLoader(TextureLoader, moonUrl);
@@ -49,13 +52,14 @@ export function PartlyCloudySky({
   }, -2);
 
   const scene = useThree((s) => s.scene);
+  const renderer = useThree((s) => s.gl);
   const size = gameConfig.shadowSize;
   useLayoutEffect(() => {
     const light = keyLight.current;
     if (!light) return;
     configureDaylightShadow(light);
-    return cacheDaylightShadows(scene, light);
-  }, [scene, size]);
+    return cacheDaylightShadows(scene, light, { renderer, casters });
+  }, [scene, size, renderer, casters]);
 
   const [, tick] = useState(0);
 
@@ -93,7 +97,7 @@ export function PartlyCloudySky({
         {gameConfig.showClouds && (
           <VolumetricClouds
             sky={sky}
-            resolutionScale={gameConfig.cloudResolution}
+            targetHeight={gameConfig.cloudHeight}
             marchSteps={gameConfig.cloudSteps}
             lightSteps={gameConfig.cloudLightSteps}
             detailOctaves={gameConfig.cloudDetail}

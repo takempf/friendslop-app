@@ -2,9 +2,11 @@
 export const RANGE = {
   x: 6,
   entrance: -30,
-  back: -102,
+  // Nine 12 m bays beyond the firing line leave 8 m behind the 100 m signs.
+  back: -150,
   halfWidth: 14,
   wallInset: 0.2,
+  pierInset: 1,
   ceiling: 12,
   firingLine: -42,
   laneWidth: 7,

@@ -168,6 +168,7 @@ export class PropWorld {
   readonly markLimit = 128;
   onSplinter?: (hit: Vector3) => void;
   onExplosion?: (blast: Blast) => void;
+  onLaunch?: (position: Vector3, speed: number) => void;
   readonly rapier: typeof Rapier;
   readonly world: Rapier.World;
   private readonly ray: Rapier.Ray;
@@ -653,6 +654,7 @@ export class PropWorld {
       (charge === null ? 9 : 6 + 10 * charge) *
       Math.sqrt(8 / Math.max(3, mass));
     velocity.copy(direction).normalize().multiplyScalar(speed);
+    this.onLaunch?.(p.position, speed);
     for (const part of parts) {
       part.data.thrower = thrower;
       part.body.setLinvel(velocity, true);

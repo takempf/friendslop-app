@@ -1,4 +1,5 @@
 import {
+  type BufferGeometry,
   Color,
   CylinderGeometry,
   Group,
@@ -10,6 +11,7 @@ import {
   Object3D,
   PlaneGeometry,
   ShaderMaterial,
+  Sphere,
   type Texture,
   Vector2,
   Vector3,
@@ -17,7 +19,12 @@ import {
 } from "three";
 import { PHYSICS_STEP } from "@/gameplay/frameOrder";
 import { LAB, POOL } from "@/constants/lab";
-import { roomProjection, type RoomProbe } from "@/level/reflections";
+import {
+  reflectionQuality,
+  roomProjection,
+  type RoomProbe,
+} from "@/level/reflections";
+import type { FacilityView } from "@/level/visibility";
 import { props, type PropWorld, type Model } from "./PropWorld";
 import { crateFaces, crateHalf, thickness, type PanelState } from "./crate";
 import { boltBatch, propGeometry } from "./models";
@@ -38,6 +45,7 @@ function waterSurface(probe: RoomProbe) {
     depthWrite: false,
     uniforms: {
       ...probe.uniforms,
+      reflectionQuality,
       clockTime: { value: 0 },
       waves: { value: waves },
     },
@@ -69,9 +77,13 @@ function waterSurface(probe: RoomProbe) {
         vec3 view=normalize(surface-cameraPosition);
         vec3 normal=normalize(vec3(slope.x,1.,slope.y));
         vec3 ray=reflect(view,normal);
-        vec2 uv=roomHit(surface,ray,.012).xy;
+
         float fresnel=.09+.72*pow(1.-clamp(dot(-view,normal),0.,1.),3.);
-        vec3 reflection=textureLod(roomAtlas,uv,1.55).rgb;
+        vec3 reflection=vec3(.075,.17,.22);
+        if (reflectionQuality>0.) {
+          vec2 uv=roomHit(surface,ray,.012).xy;
+          reflection=textureLod(roomAtlas,uv,reflectionQuality<3.?3.:1.55).rgb;
+        }
         vec3 tint=mix(vec3(.015,.18,.225),reflection*1.65,fresnel);
         gl_FragColor=vec4(tint+vec3(foam),.58+.38*fresnel);
         #include <tonemapping_fragment>
@@ -225,9 +237,13 @@ export function createDisplay(
   const pivot = new Vector3(...LAB.pivot);
   const up = new Vector3(0, 1, 0),
     axis = new Vector3();
-  const pose = new Object3D(),
-    white = new Color(0xffffff),
-    selected = new Color(0x83ffdc);
+  const pose = new Object3D();
+  // The selected instance may move within its batch as neighbours are culled.
+  const selected = {
+    id: -1,
+    geometry: null as BufferGeometry | null,
+    matrix: new Matrix4(),
+  };
   const shadows = new InstancedMesh(
     new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
     new ShaderMaterial({
@@ -368,8 +384,16 @@ export function createDisplay(
     water.mesh,
     propsWorld.wood.group,
   );
-  function draw(state: PropWorld, alpha: number, held: number) {
+  const bounds = new Sphere();
+  function draw(
+    state: PropWorld,
+    alpha: number,
+    candidate: number,
+    view?: FacilityView,
+  ) {
     state.wood.draw(alpha, PHYSICS_STEP);
+    selected.id = candidate;
+    selected.geometry = null;
     shadows.count = 0;
     bolts.count = 0;
     for (const mesh of batches.values()) mesh.count = 0;
@@ -387,31 +411,41 @@ export function createDisplay(
         ? woodMesh(i, p.model, p.data.panels, p.singleFace)
         : slots[i];
       if (mesh !== slots[i]) mesh.count = 0;
-      const index = mesh.count++;
       if (!p.data.panels) poses[i].copy(pose.matrix);
-      mesh.setMatrixAt(index, pose.matrix);
-      if (p.data.panels) {
-        const grain = mesh.geometry.getAttribute("grainOffset");
-        grainOffset(state.sourceId(i), offset);
-        if (grain.getX(index) !== offset.x) {
-          grain.setXY(index, offset.x, offset.y);
-          grain.needsUpdate = true;
-        }
-      }
-      if (p.board) {
-        stain.setScalar(0.79 + ((i * 17) % 11) * 0.034);
-        for (const pin of p.board.pins) {
-          if (pin.front !== p.board) continue;
-          boltPose.makeTranslation(pin.head).premultiply(pose.matrix);
-          bolts.setMatrixAt(bolts.count++, boltPose);
-        }
-      }
-      mesh.setColorAt(index, i === held ? selected : p.board ? stain : white);
       if (p.model === "pendulum") {
         axis.copy(pivot).sub(pos);
         cable.position.lerpVectors(pos, pivot, 0.5);
         cable.scale.y = axis.length();
         cable.quaternion.setFromUnitVectors(up, axis.normalize());
+      }
+      const { geometry } = mesh;
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+      bounds.copy(geometry.boundingSphere!).applyMatrix4(pose.matrix);
+      if (p.board) bounds.radius += 0.03;
+      if (!view || view.seesSphere(bounds)) {
+        const index = mesh.count++;
+        mesh.setMatrixAt(index, pose.matrix);
+        if (i === candidate) {
+          selected.geometry = geometry;
+          selected.matrix.copy(pose.matrix);
+        }
+        if (p.data.panels) {
+          const grain = mesh.geometry.getAttribute("grainOffset");
+          grainOffset(state.sourceId(i), offset);
+          if (grain.getX(index) !== offset.x) {
+            grain.setXY(index, offset.x, offset.y);
+            grain.needsUpdate = true;
+          }
+        }
+        if (p.board) {
+          stain.setScalar(0.79 + ((i * 17) % 11) * 0.034);
+          mesh.setColorAt(index, stain);
+          for (const pin of p.board.pins) {
+            if (pin.front !== p.board) continue;
+            boltPose.makeTranslation(pin.head).premultiply(pose.matrix);
+            bolts.setMatrixAt(bolts.count++, boltPose);
+          }
+        }
       }
       const [w, h, d] = props[p.model].size;
       if (p.singleFace !== undefined) {
@@ -451,6 +485,10 @@ export function createDisplay(
       pos.y = 0.004;
       pose.quaternion.setFromAxisAngle(up, yaw);
       pose.scale.set(shadowW * 1.96, 1, shadowD * 1.96);
+      // A contact shadow can reach into view beyond the solid object.
+      bounds.center.copy(pos);
+      bounds.radius = Math.hypot(shadowW, shadowD);
+      if (view && !view.seesSphere(bounds)) continue;
       pose.updateMatrix();
       shadows.setMatrixAt(shadows.count++, pose.matrix);
     }
@@ -461,11 +499,13 @@ export function createDisplay(
     for (const mesh of batches.values()) refresh(mesh);
     refresh(bolts);
     drawMarks(state);
-    shadows.instanceMatrix.needsUpdate = true;
+    shadows.visible = shadows.count > 0;
+    if (shadows.visible) shadows.instanceMatrix.needsUpdate = true;
   }
   return {
     group,
     draw,
+    selected,
     blasts,
     splash: water.splash,
     update(dt: number) {

@@ -7,9 +7,10 @@ import { metrics } from "@/gameplay/metrics";
 import { PHYSICS_PRIORITY } from "@/gameplay/frameOrder";
 import { Diagnostics, type TimingCapture } from "./Diagnostics";
 
-vi.mock("@/sync/GameSyncProvider", () => ({
-  useGameSync: () => ({ getPlayers: () => new Map() }),
-}));
+vi.mock("@/sync/GameSyncProvider", () => {
+  const getPlayers = () => new Map();
+  return { useGameSync: () => ({ getPlayers }) };
+});
 
 it("matches animation timestamps to game frames and freezes only completed play on exit", async () => {
   const canvas = document.createElement("canvas");
@@ -48,11 +49,11 @@ it("matches animation timestamps to game frames and freezes only completed play 
     }, PHYSICS_PRIORITY);
     return null;
   }
-  function play() {
+  function play(sceneHeight = 640) {
     return root
       .render(
         <StrictMode>
-          <Diagnostics sceneHeight={640} onCapture={saved} />
+          <Diagnostics sceneHeight={sceneHeight} onCapture={saved} />
           <Step />
         </StrictMode>,
       )
@@ -73,7 +74,14 @@ it("matches animation timestamps to game frames and freezes only completed play 
       flushGlobalEffects("after", i * 9);
       flushGlobalEffects("after", i * 9 + 2);
     }
-    for (let i = 0; i <= 100; i++) render(i);
+    for (let i = 0; i <= 50; i++) render(i);
+    let index = 50;
+    play(480);
+    await vi.waitFor(() => {
+      render(++index);
+      expect(metrics.trace?.frames().at(-1)?.sceneHeight).toBe(480);
+    });
+    for (let i = index + 1; i <= 100; i++) render(i);
     expect(panel.textContent).toContain("100.0 FPS");
     expect(panel.textContent).toContain("Camera frozen between ticks · 0/100");
     expect(panel.textContent).toContain("42 draws");
@@ -84,6 +92,8 @@ it("matches animation timestamps to game frames and freezes only completed play 
     expect(info.autoReset).toBe(true);
     expect(saved).toHaveBeenCalledTimes(1);
     const first = saved.mock.calls[0][0];
+    expect(first.sceneHeight).toBe(480);
+    expect(first.frames[0].sceneHeight).toBe(640);
     expect(first.summary).toMatchObject({
       frames: 100,
       betweenTickFrames: 100,

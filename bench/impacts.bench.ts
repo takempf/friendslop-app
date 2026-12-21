@@ -50,8 +50,6 @@ test.each(["fxaa", "hybrid", "off"] as const)(
     Object.assign(gameConfig, {
       ambientOcclusion: aa === "fxaa",
       antiAliasing: aa,
-      crtEnabled: false,
-      ditherEnabled: false,
       sharpness: aa === "off" ? 0.1 : 0,
       effects: "medium",
     });

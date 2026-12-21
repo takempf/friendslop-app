@@ -64,6 +64,28 @@ it("sweeps through every tick, stops at thin cover and never credits the face be
   expect(range.mine?.hits).toBe(0);
 });
 
+it("reaches the backstop beyond the 100 m signs from the firing booths", () => {
+  const { range, impacts } = setup();
+  const start = new Vector3(RANGE.x, 1.8, RANGE.firingLine + 2);
+  const z = RANGE.back + 0.8;
+  const backstop: Cast = (origin, direction, limit) => {
+    const distance = (z - origin.z) / direction.z;
+    return distance >= 0 && distance <= limit ? distance : undefined;
+  };
+  range.update(4, start, "dragon");
+  range.launch(
+    "dragon",
+    "long",
+    start,
+    start.clone().addScaledVector(forward, 0.75),
+    forward,
+    backstop,
+  );
+  range.advanceBullets(5, backstop);
+  expect(impacts).toHaveBeenCalledTimes(1);
+  expect(impacts.mock.calls[0][0].to[2]).toBeCloseTo(z);
+});
+
 it("locates close cover with the barrel probe and uses the bore angle for the impact", () => {
   const { range, impacts } = setup();
   range.update(4, eye, "falcon9");
@@ -123,7 +145,7 @@ it.each([0, 2] as const)(
       aim.advance(goal, PHYSICS_STEP);
     }
     const pose = new GunPose();
-    pose.solve(WEAPONS.falcon9, null, view, aim.direction, false, range, clear);
+    pose.solve(WEAPONS.falcon9, null, view, aim.direction, range, clear);
     range.launch(
       "falcon9",
       "test",
@@ -132,7 +154,7 @@ it.each([0, 2] as const)(
       pose.forward,
       clear,
     );
-    pose.solve(WEAPONS.falcon9, null, view, forward, true, range, clear);
+    pose.solve(WEAPONS.falcon9, null, view, forward, range, clear);
     range.advanceBullets(5.15, clear);
     expect(range.mine?.score).toBe(0);
     range.advanceBullets(5.4, clear);

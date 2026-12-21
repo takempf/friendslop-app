@@ -184,8 +184,11 @@ it("aligns both boards, rings and colliders and fills just the scoring end from 
   }
   const round = world.epoch("scores");
   const radii = () => screens.map((screen) => screen.fillRadius.value);
+  const chime = vi.spyOn(audioManager, "playBasket");
+  onTestFinished(() => chime.mockRestore());
   expect(radii()).toEqual([0, 0]);
   world.emit(BASKET_CUE, { round, end: -1, shooter: 1, points: 2 });
+  expect(chime).toHaveBeenCalledExactlyOnceWith(HOOPS[0].rim.toArray());
   const radiusAt = (fraction: number) => {
     advance(0.02 + 0.72 * fraction);
     return radii()[0];
@@ -203,6 +206,8 @@ it("aligns both boards, rings and colliders and fills just the scoring end from 
   );
   expect(radii()[1]).toBe(0);
   world.receive(BASKET_CUE, { round, end: 1, shooter: 7, points: 3 });
+  expect(chime).toHaveBeenCalledTimes(2);
+  expect(chime).toHaveBeenLastCalledWith(HOOPS[1].rim.toArray());
   const quarter = radiusAt(0.25);
   const middle = radiusAt(0.5);
   const threeQuarters = radiusAt(0.75);
@@ -246,7 +251,9 @@ it("aligns both boards, rings and colliders and fills just the scoring end from 
   expect(radii()[1]).toBeGreaterThan(0);
   expect(screens[1].ringCount.value).toBe(0);
   world.reset("scores");
+  chime.mockClear();
   world.receive(BASKET_CUE, { round, end: 1, shooter: 1 });
+  expect(chime).not.toHaveBeenCalled();
   advance(3.2);
   expect(radii()).toEqual([0, 0]);
 });

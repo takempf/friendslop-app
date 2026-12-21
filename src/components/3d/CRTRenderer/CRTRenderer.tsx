@@ -152,7 +152,13 @@ function makePipeline(gl: WebGLRenderer) {
       }
       const u = view.uniforms;
       u.image.value = needsResolve ? resolved.texture : sceneTarget.texture;
-      u.filterMode.value = !upscale || config.crtSmoothing ? 1 : 0;
+      u.filterMode.value = !upscale
+        ? 1
+        : config.smoothing === "nearest"
+          ? 0
+          : config.smoothing === "linear"
+            ? 1
+            : 2;
       u.sharpness.value = config.sharpness;
       u.brightness.value = config.brightness;
       u.inverseGamma.value = 1 / config.gamma;

@@ -33,7 +33,7 @@ interface ReleaseContext {
   chargeRatio: number;
   groundPosition: [number, number];
 }
-interface UseContext {
+export interface UseContext {
   camera: Camera;
   id: number;
   /** Requested direction on the input timeline, before handling. */
@@ -42,7 +42,6 @@ interface UseContext {
   targetIndex: number;
   autoAim: boolean;
   manualAim: boolean;
-  moving: boolean;
   sprinting: boolean;
   tick: number;
   /** On the same monotonic millisecond clock as input events. */

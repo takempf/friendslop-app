@@ -2,6 +2,7 @@ import { useState, useCallback, type JSX } from "react";
 import { Button, Dialog, Tabs } from "tk-design-system";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { audioManager } from "@/audio/AudioManager";
+import { useVoiceDiagnostics } from "./useVoiceDiagnostics";
 import { AudioTab } from "./tabs/AudioTab";
 import { ControlsTab } from "./tabs/ControlsTab";
 import { PlayersTab } from "./tabs/PlayersTab";
@@ -29,20 +30,29 @@ const TABS = [
 
 export function GameMenu({
   capture,
+  sceneHeight,
   lost = false,
   loading = false,
   open,
   onOpenChange,
 }: {
   capture?: TimingCapture;
+  sceneHeight?: number;
   lost?: boolean;
   loading?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }): JSX.Element {
-  const { connectedPeers, audioBlocked, myName, myColorIndex, myEmojiIndex } =
-    useGameSync();
+  const {
+    sync,
+    connectedPeers,
+    audioBlocked,
+    myName,
+    myColorIndex,
+    myEmojiIndex,
+  } = useGameSync();
 
+  const voice = useVoiceDiagnostics(sync);
   const [activeTab, setActiveTab] = useState("audio");
 
   // ── Audio state (persisted) ───────────────────────────────────
@@ -107,7 +117,9 @@ export function GameMenu({
     >
       <Dialog.Popup size="sm" className={css.popup}>
         <div className={css.header}>
-          <Dialog.Title className={css.title}>Game menu</Dialog.Title>
+          <Dialog.Title className={css.title}>
+            <img src="./friend-slop-3d.avif" alt="Friend Slop 3D" />
+          </Dialog.Title>
           {lost && (
             <>
               <p role="alert">Graphics interrupted. Waiting for restoration.</p>
@@ -125,7 +137,10 @@ export function GameMenu({
         <Tabs.Root
           value={activeTab}
           onValueChange={(value) => {
-            if (typeof value === "string") setActiveTab(value);
+            if (typeof value === "string" && value !== activeTab) {
+              setActiveTab(value);
+              audioManager.playMenu();
+            }
           }}
           className={css.tabsRoot}
         >
@@ -144,6 +159,7 @@ export function GameMenu({
           </Tabs.List>
           <Tabs.Panel value="audio">
             <AudioTab
+              voice={voice}
               audioBlocked={audioBlocked}
               masterVolume={masterVolume}
               masterMuted={masterMuted}
@@ -172,7 +188,7 @@ export function GameMenu({
           </Tabs.Panel>
 
           <Tabs.Panel value="graphics">
-            <GraphicsTab capture={capture} />
+            <GraphicsTab sceneHeight={sceneHeight} capture={capture} />
           </Tabs.Panel>
 
           {isLocalhost && (

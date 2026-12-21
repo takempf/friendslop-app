@@ -17,20 +17,16 @@ import {
   type EquippedGun,
 } from "./gunPose";
 import { useRangeSession } from "./FiringRangeProvider";
-import {
-  advanceWeapon,
-  applyRecoil,
-  freshWeapon,
-  reloadWeapon,
-  WEAPONS,
-} from "./weapons";
+import { Recoil } from "./recoil";
+import { advanceWeapon, freshWeapon, reloadWeapon, WEAPONS } from "./weapons";
 import { TARGETS } from "@/constants/range";
 
-export function useGunBehavior(): EquipmentBehavior {
+export function useGunBehavior(armStrength?: number): EquipmentBehavior {
   const { heldEntityRef, entityGameData, ownerVersions } = useEquipment();
   const range = useRangeSession();
   const cast = useRangeCast();
   const [pose] = useState(() => new GunPose());
+  const [recoil] = useState(() => new Recoil());
   const [ray] = useState(() => new Vector3());
   // Only the held weapon needs local timers. A new ownership epoch rebuilds
   // them from the shared ammunition, even after a drop and pickup in one frame.
@@ -69,7 +65,6 @@ export function useGunBehavior(): EquipmentBehavior {
         gun,
         ctx.camera,
         ctx.direction,
-        ctx.moving,
         range,
         cast,
         ctx.secondsAhead,
@@ -111,6 +106,8 @@ export function useGunBehavior(): EquipmentBehavior {
           lock: -1,
           autoAim: ctx.autoAim,
           whipUntil: 0,
+          bob: 0,
+          movementLag: new Vector3(),
           sprint: 0,
           sprinting: false,
           time: now,
@@ -129,6 +126,7 @@ export function useGunBehavior(): EquipmentBehavior {
         state.secondary = !state.secondary;
         gun.lock = -1;
       }
+      const wasReloading = !!state.reloadUntil;
       if (ctx.reloadPressed) reloadWeapon(state, weapon, now);
       const inBay = inRange(ctx.camera.position);
       if (!ctx.autoAim || !inBay) gun.lock = -1;
@@ -180,7 +178,14 @@ export function useGunBehavior(): EquipmentBehavior {
           ctx.handling.trackingDelay,
           ray,
         );
-      const direction = ctx.handling.advance(ray, ctx.delta);
+      pose.applyMovement(gun, ctx, range.playerVelocity, ray, armStrength);
+      const direction = recoil.advance(
+        ctx.handling,
+        ctx.camera.quaternion,
+        ray,
+        now,
+        ctx.delta,
+      );
       const firing = ctx.firing && (!range.run || rangeTime >= range.run.start);
       // Ease in and out on the movement clock. Keep the weapon shouldered
       // between shots, even for short taps while sprint is toggled on.
@@ -247,7 +252,6 @@ export function useGunBehavior(): EquipmentBehavior {
             gun,
             ctx.camera,
             direction,
-            ctx.moving,
             range,
             cast,
             0,
@@ -264,23 +268,42 @@ export function useGunBehavior(): EquipmentBehavior {
               ? ray.set(1, 0, 0).applyQuaternion(pose.rotation)
               : undefined,
           );
-          applyRecoil(ctx.handling, ctx.camera.quaternion, def, state.shots);
+          recoil.kick(
+            ctx.handling,
+            ctx.camera.quaternion,
+            def,
+            now,
+            armStrength,
+          );
         }
       }
       const data = entityGameData.current.get(ctx.id);
+      // Replicate one epoch timestamp for both automatic and manual reloads.
+      // A fresh ownership epoch cancels an interrupted reload on pickup.
+      const reloadChanged =
+        weapon === "cmp150" &&
+        (!!state.reloadUntil !== wasReloading ||
+          (!state.reloadUntil && typeof data?.reloadAt === "number"));
       if (
+        reloadChanged ||
         fired ||
         data?.ammo !== state.ammo ||
         data.reserve !== state.reserve ||
         data.secondary !== state.secondary
-      )
-        entityGameData.current.set(ctx.id, {
+      ) {
+        const next: Record<string, unknown> = {
           ...data,
           ...(fired ? { lastFire: rangeTime } : {}),
           ammo: state.ammo,
           reserve: state.reserve,
           secondary: state.secondary,
-        });
+        };
+        if (reloadChanged) {
+          if (state.reloadUntil) next.reloadAt = rangeTime;
+          else delete next.reloadAt;
+        }
+        entityGameData.current.set(ctx.id, next);
+      }
     },
   };
 }

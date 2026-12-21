@@ -1,3 +1,4 @@
+import { gameConfig } from "@/config";
 import { expect, it, onTestFinished } from "vitest";
 import { Quaternion, Vector2, Vector3 } from "three";
 import { TARGET_RADIUS } from "@/constants/range";
@@ -12,7 +13,13 @@ it("reflects powder in a narrow cone off a rotated ceramic plate", () => {
     new Vector3(0, 1, 0),
     Math.PI / 4,
   );
-  particles.emit(new Vector3(), turn, randomStream(7), false, [0, 0, -1]);
+  particles.emit(
+    new Vector3(),
+    turn,
+    randomStream(7),
+    false,
+    new Vector3(0, 0, -1),
+  );
   particles.step(0.04);
   particles.draw();
   const { attributes, drawRange } = particles.dust.geometry;
@@ -30,6 +37,7 @@ it("meets at the strike and partitions the disc into small local chips and large
     cell.polygon.some((p) => p.distanceTo(hit) < 1e-7),
   );
   expect(local).toHaveLength(3);
+  expect(cells.filter((cell) => cell.atHit)).toEqual(local);
   const area = cells.reduce((total, cell) => total + cell.area, 0);
   expect(Math.max(...local.map((c) => c.area))).toBeLessThan(
     area / cells.length,
@@ -43,6 +51,7 @@ it("produces finite, nondegenerate shards even on the rim", () => {
       TARGET_RADIUS,
     );
     const cells = fracture(TARGET_RADIUS, hit, randomStream(i));
+    expect(cells.some((cell) => cell.atHit)).toBe(true);
     expect(cells.reduce((total, cell) => total + cell.area, 0)).toBeCloseTo(
       Math.PI * TARGET_RADIUS ** 2,
       2,
@@ -52,4 +61,25 @@ it("produces finite, nondegenerate shards even on the rim", () => {
       expect(cell.area).toBeGreaterThan(0);
     }
   }
+});
+
+it("scales ceramic dust without moving the shared fracture random stream", () => {
+  const saved = gameConfig.effects;
+  onTestFinished(() => {
+    gameConfig.effects = saved;
+  });
+  const results = (["off", "low", "medium", "high"] as const).map((setting) => {
+    gameConfig.effects = setting;
+    const particles = new CeramicParticles();
+    const random = randomStream(20);
+    particles.emit(new Vector3(0, 2, 0), new Quaternion(), random, true);
+    particles.draw();
+    const count =
+      (particles.dust.visible ? particles.dust.geometry.drawRange.count : 0) +
+      particles.flakes.count;
+    particles.dispose();
+    return { count, next: random() };
+  });
+  expect(results.map((r) => r.count)).toEqual([0, 12, 26, 40]);
+  expect(new Set(results.map((r) => r.next)).size).toBe(1);
 });

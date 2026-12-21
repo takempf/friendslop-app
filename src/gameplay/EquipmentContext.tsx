@@ -1,11 +1,14 @@
 import { WorldScreens } from "./WorldScreens";
 import { HeldPose } from "./HeldPose";
+import { createSilhouetteOutline } from "@/graphics/silhouetteOutline";
+import { useFrame } from "@react-three/fiber";
 import type { HeldProp } from "./EquipmentBehavior";
 import type { EntitySnapshot } from "@/sync/IGameSync";
 import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -20,6 +23,7 @@ interface EquipmentContextType {
   completedEye: React.RefObject<THREE.Vector3 | null>;
   heldPose: React.RefObject<HeldPose>;
   screens: WorldScreens;
+  outline: ReturnType<typeof createSilhouetteOutline>;
   worldActions: React.RefObject<Map<string, () => void>>;
   entityGameData: React.RefObject<Map<number, EntitySnapshot["gameData"]>>;
   ownerIds: React.RefObject<Map<number, number>>;
@@ -54,6 +58,10 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
   const completedEye = useRef<THREE.Vector3 | null>(null);
   const heldPose = useRef(new HeldPose());
   const [screens] = useState(() => new WorldScreens());
+  const [outline] = useState(createSilhouetteOutline);
+  // Only the current target contributes geometry after targeting and physics.
+  useFrame(outline.clear, -1);
+  useEffect(() => outline.dispose, [outline]);
   const worldActions = useRef(new Map<string, () => void>());
   const ownedEntityIds = useRef<Set<number>>(new Set());
   const ownerVersions = useRef<Map<number, number>>(new Map());
@@ -71,6 +79,8 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
   );
 
   const releaseFromRack = useCallback((id: number) => {
+    if (rackSlots.current[id] >= 0 && EQUIPMENT[id]?.automatic)
+      bodyRefs.current[id]?.setEnabled(true);
     rackSlots.current[id] = -1;
   }, []);
   const registerBody = useCallback(
@@ -100,6 +110,7 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
         completedEye,
         heldPose,
         screens,
+        outline,
         worldActions,
         ownedEntityIds,
         ownerVersions,
@@ -110,6 +121,7 @@ export function EquipmentProvider({ children }: { children: React.ReactNode }) {
         releaseFromRack,
       }}
     >
+      <primitive object={outline.mesh} />
       {children}
     </EquipmentContext.Provider>
   );

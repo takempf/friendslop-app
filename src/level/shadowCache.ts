@@ -4,16 +4,34 @@ import {
   type DirectionalLight,
   type Object3D,
   type Scene,
+  type WebGLRenderer,
 } from "three";
 import { applyWindowLight } from "./windowLight";
+import { staticShadows } from "./staticShadows";
+
+// Rapier interpolation can move fixed hoop transforms by a few ulps.
+// Compare to the last accepted pose so slow motion still accumulates.
+function changed(a: Matrix4, b: Matrix4) {
+  for (let i = 0; i < 16; i++)
+    if (Math.abs(a.elements[i] - b.elements[i]) > 1e-6) return true;
+  return false;
+}
 
 // Summit's directional shadow camera follows the sun or moon around a fixed
 // target. The player's view can move freely without changing that projection.
-export function cacheDaylightShadows(scene: Scene, light: DirectionalLight) {
+export function cacheDaylightShadows(
+  scene: Scene,
+  light: DirectionalLight,
+  building?: { renderer: WebGLRenderer; casters: Scene },
+) {
   const { shadow } = light;
   const updateWorld = scene.updateMatrixWorld;
   const inherited = !Object.hasOwn(scene, "updateMatrixWorld");
   const auto = shadow.autoUpdate;
+  const layer =
+    building && light.castShadow
+      ? staticShadows(building.renderer, light, building.casters)
+      : null;
   const casters: { id: number; matrix: Matrix4 }[] = [];
   let count = 0;
   function check(object: Object3D) {
@@ -28,7 +46,7 @@ export function cacheDaylightShadows(scene: Scene, light: DirectionalLight) {
       "isSkinnedMesh" in object ||
       "isInstancedMesh" in object ||
       entry.id !== object.id ||
-      !entry.matrix.equals(object.matrixWorld)
+      changed(entry.matrix, object.matrixWorld)
     ) {
       shadow.needsUpdate = true;
       entry.id = object.id;
@@ -46,8 +64,10 @@ export function cacheDaylightShadows(scene: Scene, light: DirectionalLight) {
     if (
       !shadow.map ||
       light.position.distanceToSquared(camera.position) >= halfTexel ** 2
-    )
+    ) {
+      layer?.invalidate();
       shadow.needsUpdate = true;
+    }
     count = 0;
     scene.traverseVisible(check);
     if (casters.length !== count) {
@@ -55,9 +75,11 @@ export function cacheDaylightShadows(scene: Scene, light: DirectionalLight) {
       casters.length = count;
     }
   }
+  if (layer) shadow.needsUpdate = true;
   shadow.autoUpdate = false;
   scene.updateMatrixWorld = updateAndCheckShadows;
   return () => {
+    layer?.dispose();
     if (scene.updateMatrixWorld === updateAndCheckShadows) {
       if (inherited) Reflect.deleteProperty(scene, "updateMatrixWorld");
       else scene.updateMatrixWorld = updateWorld;

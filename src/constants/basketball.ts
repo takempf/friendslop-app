@@ -1,6 +1,11 @@
 import * as THREE from "three";
 
 export const BALL_COUNT = 8;
+// Stable network IDs beyond the rack balls, range weapons and lab equipment.
+// Reserve a full round so a fast shooter never has to recall a live rebound.
+export const CHALLENGE_BALL_IDS = Array.from({ length: 27 }, (_, i) => 32 + i);
+export const RACK_BALL_IDS = Array.from({ length: BALL_COUNT }, (_, i) => i);
+export const BALL_IDS = [...RACK_BALL_IDS, ...CHALLENGE_BALL_IDS];
 
 // World X runs baseline to baseline. The atrium opens on the low-Z sideline.
 const foot = 0.3048;

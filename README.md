@@ -29,6 +29,29 @@ Vite serves the game over HTTPS and proxies signaling requests to the local Clou
 
 Pull requests run validation and the Pages build. Pushes to main validate before deployment. Follow [AGENTS.md](AGENTS.md) and use CLI tests only. Separate claims about simulated inputs or peers from observations on real hardware.
 
+## Voice checks
+
+The regular tests cover microphone permissions and switching, mute, stream routing, reconnects and the diagnostics export. For a local audio test, run these commands after `npm ci`.
+
+```sh
+npm run voice:setup
+npm run test:voice
+```
+
+The optional native bindings live under `node_modules/.voice`. Two local WebRTC peers exchange 400 Hz and 700 Hz tones alongside movement updates. The test checks both directions with the microphones available immediately and with either microphone joining late. It checks the received frequencies and silent 10 ms blocks after 300 ms of warmup. It needs local sockets and uses in-memory signaling, without a microphone, speakers or a public room.
+
+The offline audio checks move a steady tone between 2 and 10 m and measure a pulse in each room at 10 m. The speech mix targets at least 18 dB less energy after the first 50 ms than during those 50 ms. Game effects keep their own reflections.
+
+### Diagnosing a live call
+
+On both devices, select **Game menu → Audio → Start voice check**. Speak in turns from a few metres apart, then walk through a doorway while talking. Try headphones if the problem occurs on speakers. After a dropout, select **Stop and save JSON** on each device. The file contains up to 120 one-second samples with session IDs, levels and connection measurements. The check stores no sound, names, device labels or IP addresses and sends no reports.
+
+Compare each speaker's `localId` with the same `id` in the listener's `peers` and `playback` arrays around the incident. Allow for clock skew. Missing fields mean a metric was unavailable or needed a baseline.
+
+- **Capture** — Check microphone mute, track state, echo cancellation and `sentLevel` on the speaker's device.
+- **Delivery** — Check `lost`, `discarded`, `concealedSamples`, `jitterMs` and `bufferMs` on the listener's device. Concealment means the decoder filled gaps. Packet counts and concealed samples are changes since the previous reading.
+- **Playback** — If `receivedRms` stays healthy, check the audio context clock, playback track, mute, distance and blocked line of sight. Level meters are instantaneous, so a single quiet reading can be a pause in speech.
+
 ## Camera interpolation
 
 Run `npm run benchmark -- camera` after `npm ci`. This CLI check drives the first-person player across a flat floor with 60 Hz physics, including a startup frame before physics callbacks subscribe. It runs at 120 Hz, 144 Hz and uneven intervals with stalls. The same cases run in `npm run validate` and fail on any frozen frame between ticks or a per-frame travel error of 0.2 mm or more. The reported CPU p95 covers the headless frame with a stub renderer. It varies by machine and is informational.

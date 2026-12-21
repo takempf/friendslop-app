@@ -1,3 +1,4 @@
+import { graphicsSnapshot } from "@/graphics/settings";
 import { useLayoutEffect, useRef } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { gameConfig } from "@/config";
@@ -6,6 +7,11 @@ import { metrics, Samples } from "@/gameplay/metrics";
 import { PHYSICS_PRIORITY } from "@/gameplay/frameOrder";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { getSettings } from "@/input/preferences";
+
+function summarize(frames: ReturnType<FrameTrace["frames"]>) {
+  // Mark frames over 1.5 refresh intervals using the effective live target.
+  return summarizeTiming(frames, Math.round(15000 / metrics.frameTarget) / 10);
+}
 
 function capture(
   trace: FrameTrace,
@@ -22,6 +28,8 @@ function capture(
     sceneHeight,
     width: canvas.width,
     height: canvas.height,
+    graphics: graphicsSnapshot(gameConfig),
+    frameTarget: metrics.frameTarget,
     settings: {
       mouseSensitivity: getSettings().mouse,
       autoAimMouse: gameConfig.autoAimMouse,
@@ -33,7 +41,7 @@ function capture(
       showFps: gameConfig.showFps,
       showPerf: gameConfig.showPerf,
     },
-    summary: summarizeTiming(frames),
+    summary: summarize(frames),
     frames,
   };
 }
@@ -89,6 +97,7 @@ export function Diagnostics({
   const get = useThree((state) => state.get);
   const start = useRef<number | null>(null);
   const physics = useRef(0);
+  const height = useRef(sceneHeight);
   useLayoutEffect(() => {
     const { gl, camera } = get();
     const { info } = gl;
@@ -115,8 +124,8 @@ export function Diagnostics({
       const frames = trace.frames(count);
       if (panel && frames.length)
         panel.textContent = [
-          ...timingLines(summarizeTiming(frames)),
-          `${sceneHeight}p · ${getPlayers().size + 1} players · ${(metrics.bytes / elapsed).toFixed(1)} kB/s presence`,
+          ...timingLines(summarize(frames)),
+          `${height.current}p · ${getPlayers().size + 1} players · ${(metrics.bytes / elapsed).toFixed(1)} kB/s presence`,
           `${info.render.calls} draws · ${info.memory.geometries} geometries · ${info.memory.textures} textures`,
           "GPU time unavailable",
         ].join("\n");
@@ -130,14 +139,16 @@ export function Diagnostics({
       metrics.trace = null;
       info.autoReset = reset;
       info.reset();
-      const result = capture(trace, sceneHeight, gl.domElement);
+      const result = capture(trace, height.current, gl.domElement);
       if (result.frames.length) onCapture(result);
     };
-  }, [get, getPlayers, onCapture, sceneHeight]);
+  }, [get, getPlayers, onCapture]);
 
   useFrame(({ gl }, dt) => {
     if (!metrics.trace) return;
     start.current = performance.now();
+    height.current = sceneHeight;
+    metrics.trace.frame.sceneHeight = sceneHeight;
     metrics.trace.frame.frameMs = dt * 1000;
     gl.info.reset();
   }, -2);

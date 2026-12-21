@@ -51,8 +51,13 @@ export function navigate(button: number, resume: () => void) {
     capture.dispatchEvent(new CustomEvent("bindpad", { detail: button }));
     return;
   }
-  const popup = document.querySelector<HTMLElement>(
-    '[role="listbox"],[role="menu"]',
+  const popup = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="listbox"],[role="menu"]'),
+  ).find(
+    (el) =>
+      !el.closest(
+        '[hidden],[inert],[aria-hidden="true"],[data-closed],[data-ending-style]',
+      ),
   );
   const root = popup ?? document.querySelector<HTMLElement>('[role="dialog"]');
   if (!root) return;
@@ -70,7 +75,8 @@ export function navigate(button: number, resume: () => void) {
     return;
   }
   if (button === 0 && active instanceof HTMLElement && root.contains(active)) {
-    active.click();
+    if (active.matches('[role="combobox"]')) key(active, "ArrowDown");
+    else active.click();
     return;
   }
   if (button < 12 || button > 15) return;
@@ -94,7 +100,7 @@ export function navigate(button: number, resume: () => void) {
   ).filter(
     (el) =>
       !el.closest(
-        '[hidden],[inert],[aria-hidden="true"],[disabled],[aria-disabled="true"]',
+        '[hidden],[inert],[aria-hidden="true"],[data-ending-style],[disabled],[aria-disabled="true"]',
       ),
   );
   if (!items.length) return;

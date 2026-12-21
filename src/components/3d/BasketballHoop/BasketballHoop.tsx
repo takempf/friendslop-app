@@ -12,6 +12,7 @@ import { rimEnamel, rimHardware, ringCollider } from "./rim";
 import { board, extrusion, roundedRect } from "../boardHousing";
 import { createBackboardDisplay } from "./backboard";
 import { BACKBOARD_CUE, BASKET_CUE } from "@/games/basketball/scoring";
+import { audioManager } from "@/audio/AudioManager";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { COLOR_POOL } from "@/utils/colors";
 import { useEquipment } from "@/gameplay/EquipmentContext";
@@ -22,7 +23,7 @@ import type { Daylight } from "@/level/Daylight";
 import { BasketballNet } from "@/components/3d/BasketballNet/BasketballNet";
 import {
   type Hoop,
-  BALL_COUNT,
+  BALL_IDS,
   BOARD_Y,
   BOARD_WIDTH,
   BOARD_HEIGHT,
@@ -54,13 +55,14 @@ const paint = {
   curveSegments: 6,
 };
 
-function useBackboard(end: Hoop["end"], sky?: Daylight) {
+function useBackboard({ end, rim }: Hoop, sky?: Daylight) {
   const body = useRef<RapierRigidBody>(null);
   const spill = useRef<THREE.RectAreaLight>(null);
   const [display] = useState(createBackboardDisplay);
   const { myId, myColorIndex, getPlayers, sync } = useGameSync();
   const { bodyRefs, ownedEntityIds, entityGameData } = useEquipment();
-  const touching = useRef(0);
+  const touching = useRef(new Set<number>());
+  const contacts = useRef(new Set<number>());
   const world = sync?.world;
 
   // Read the solved point in board-local metres on every fixed step. A ball
@@ -68,17 +70,16 @@ function useBackboard(end: Hoop["end"], sky?: Daylight) {
   useAfterPhysicsStep((physics) => {
     if (!world || !body.current?.numColliders()) return;
     const board = body.current.collider(0);
-    let contacts = 0;
+    contacts.current.clear();
     physics.contactPairsWith(board, (other) => {
       const ball = other.parent();
       if (!ball?.isDynamic()) return;
       const id = bodyRefs.current.indexOf(ball);
-      if (id < 0 || id >= BALL_COUNT || !ownedEntityIds.current.has(id)) return;
+      if (!BALL_IDS.includes(id) || !ownedEntityIds.current.has(id)) return;
       physics.contactPair(board, other, (manifold, flipped) => {
         if (!manifold.numContacts()) return;
-        const bit = 1 << id;
-        if (touching.current & bit) {
-          contacts |= bit;
+        if (touching.current.has(id)) {
+          contacts.current.add(id);
           return;
         }
         if (manifold.contactImpulse(0) <= 0) return;
@@ -86,7 +87,7 @@ function useBackboard(end: Hoop["end"], sky?: Daylight) {
           ? manifold.localContactPoint2(0)
           : manifold.localContactPoint1(0);
         if (!point) return;
-        contacts |= bit;
+        contacts.current.add(id);
         const shot = entityGameData.current.get(id);
         world.emit(BACKBOARD_CUE, {
           id: `${end}:${id}:${Date.now()}`,
@@ -99,7 +100,9 @@ function useBackboard(end: Hoop["end"], sky?: Daylight) {
         });
       });
     });
-    touching.current = contacts;
+    const previous = touching.current;
+    touching.current = contacts.current;
+    contacts.current = previous;
   });
 
   useEffect(() => {
@@ -143,6 +146,7 @@ function useBackboard(end: Hoop["end"], sky?: Daylight) {
       // Older peers only supplied a color. Don't guess the shot value.
       const { points } = cue;
       display.score(index, points === 2 || points === 3 ? points : undefined);
+      audioManager.playBasket(rim.toArray());
     });
     const stopReset = world.subscribe(() => {
       if (round === world.epoch("scores")) return;
@@ -154,7 +158,7 @@ function useBackboard(end: Hoop["end"], sky?: Daylight) {
       stopScores();
       stopReset();
     };
-  }, [world, end, getPlayers, myId, myColorIndex, display]);
+  }, [world, end, rim, getPlayers, myId, myColorIndex, display]);
 
   useFrame((_, dt) => {
     if (spill.current) display.update(dt, spill.current, sky?.night);
@@ -165,7 +169,7 @@ function useBackboard(end: Hoop["end"], sky?: Daylight) {
 export function BasketballHoop({ hoop, sky }: { hoop: Hoop; sky?: Daylight }) {
   const { end, yaw, faceX, rim } = hoop;
 
-  const { body: backboardRbRef, spill, display } = useBackboard(end, sky);
+  const { body: backboardRbRef, spill, display } = useBackboard(hoop, sky);
 
   // Refs for live restitution updates via Rapier API
   const rimRbRef = useRef<RapierRigidBody>(null);

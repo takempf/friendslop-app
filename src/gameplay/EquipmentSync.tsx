@@ -143,7 +143,16 @@ export function EquipmentSync() {
         if (changedOwner || rackSlots.current[id] !== slot)
           placeOnRack(rapier, body, rackSlots.current, id, slot);
         handoffs.current.delete(id);
-      } else releaseFromRack(id);
+      } else {
+        // A newly issued game item starts in the remote hand or in flight.
+        // Never interpolate the first frame up from hidden storage.
+        if (EQUIPMENT[id]?.automatic && rackSlots.current[id] >= 0) {
+          const [x, y, z] = remote.pos;
+          body.setTranslation({ x, y, z }, true);
+          body.setRotation(targetRotation.fromArray(remote.rot), true);
+        }
+        releaseFromRack(id);
+      }
 
       // Give awareness time to discover a late-joining checkpoint's owner.
       if (!peers.has(remote.ownerId) && elected === myId) {

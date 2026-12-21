@@ -26,53 +26,30 @@ const outlineFrag = /* glsl */ `
   }
 `;
 
-// Shared singleton materials — white inner outline + black outer stroke.
-// Used by Basketballs, ResetButton, and any other interactable objects.
-// Call updateOutlineResolution(gl) once per frame from any consumer.
-export const sharedOutlineMat = new THREE.ShaderMaterial({
-  vertexShader: outlineVert,
-  fragmentShader: outlineFrag,
-  uniforms: {
-    resolution: { value: new THREE.Vector2(1, 1) },
-    outlineWidth: { value: 5.0 },
-    color: { value: new THREE.Color(1, 1, 1) },
-    opacity: { value: 1.0 },
-  },
-  side: THREE.BackSide,
-  transparent: true,
-  depthWrite: false,
-});
+// Smooth, convex items can expand their back faces directly. Complex
+// silhouettes use the same widths and colors with a depth mask instead.
+export const outlineWidth = 5;
+export const strokeWidth = 6.5;
+const resolution = new THREE.Vector2();
 
-export const sharedStrokeMat = new THREE.ShaderMaterial({
-  vertexShader: outlineVert,
-  fragmentShader: outlineFrag,
-  uniforms: {
-    resolution: { value: new THREE.Vector2(1, 1) },
-    outlineWidth: { value: 6.5 },
-    color: { value: new THREE.Color(0, 0, 0) },
-    opacity: { value: 0.5 },
-  },
-  side: THREE.BackSide,
-  transparent: true,
-  depthWrite: false,
-});
-
-const bufferSize = new THREE.Vector2();
-
-export function updateOutlineResolution(gl: THREE.WebGLRenderer): void {
-  const currentTarget = gl.getRenderTarget();
-  if (currentTarget !== null) {
-    sharedOutlineMat.uniforms.resolution.value.set(
-      currentTarget.width,
-      currentTarget.height,
-    );
-    sharedStrokeMat.uniforms.resolution.value.set(
-      currentTarget.width,
-      currentTarget.height,
-    );
-  } else {
-    gl.getDrawingBufferSize(bufferSize);
-    sharedOutlineMat.uniforms.resolution.value.copy(bufferSize);
-    sharedStrokeMat.uniforms.resolution.value.copy(bufferSize);
-  }
+function outlineMaterial(width: number, color: number, opacity: number) {
+  const material = new THREE.ShaderMaterial({
+    vertexShader: outlineVert,
+    fragmentShader: outlineFrag,
+    uniforms: {
+      resolution: { value: resolution },
+      outlineWidth: { value: width },
+      color: { value: new THREE.Color(color) },
+      opacity: { value: opacity },
+    },
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+  });
+  // Measure in output pixels even when the scene runs at reduced resolution.
+  material.onBeforeRender = (gl) => gl.getDrawingBufferSize(resolution);
+  return material;
 }
+
+export const sharedOutlineMat = outlineMaterial(outlineWidth, 0xffffff, 1);
+export const sharedStrokeMat = outlineMaterial(strokeWidth, 0x000000, 0.5);

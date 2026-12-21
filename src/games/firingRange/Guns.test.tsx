@@ -13,6 +13,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  PointLight,
   Quaternion,
   Raycaster,
   Vector3,
@@ -264,7 +265,7 @@ it("keeps the gun alone at the bottom of the view across aspect ratios, sprint a
     equipment.visualRefs.current[id]!.traverseVisible((obj) => {
       if (obj instanceof Mesh) meshes.push(obj);
     });
-    expect(meshes).toHaveLength(variant === "falcon9" ? 3 : 1);
+    expect(meshes).toHaveLength({ falcon9: 3, cmp150: 4, dragon: 1 }[variant!]);
     for (const aspect of [16 / 9, 9 / 16]) {
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
@@ -311,6 +312,115 @@ it("keeps the gun alone at the bottom of the view across aspect ratios, sprint a
   }
 });
 
+it("cycles and reloads only the held machine pistol, then cancels the pose on drop", async () => {
+  let equipment!: ReturnType<typeof useEquipment>;
+  let now = 100;
+  function Fixture() {
+    equipment = useEquipment();
+    return <Guns />;
+  }
+  const mount = await createPhysicsScene();
+  const { advance, camera } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider now={() => now}>
+        <Fixture />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  const [held, spare] = GUNS.filter((g) => g.variant === "cmp150");
+  camera.position.set(...held.spawn);
+  equipment.heldEntityRef.current = held.id;
+  const piece = (id: number, name: string) =>
+    equipment.visualRefs.current[id]!.getObjectByName(name) as Mesh;
+  const mag = piece(held.id, "Magazine"),
+    adjacent = piece(spare.id, "Magazine");
+  expect(mag.geometry).toBe(adjacent.geometry);
+  const bolt = piece(held.id, "Bolt"),
+    trigger = piece(held.id, "Trigger");
+  equipment.entityGameData.current.set(held.id, { lastFire: now });
+  advance(0);
+  now += 0.017;
+  advance(0.017);
+  expect(bolt.position.z).toBeCloseTo(0.022, 5);
+  expect(trigger.rotation.x).toBeLessThan(-0.2);
+  expect(piece(spare.id, "Bolt").position.z).toBe(0);
+  const duration = WEAPONS.cmp150.reloadSeconds;
+  for (const [start, drop] of [
+    [101, false],
+    [103, true],
+  ] as const) {
+    equipment.entityGameData.current.set(held.id, { reloadAt: start });
+    now = start + 0.35 * duration;
+    advance(now - 100);
+    expect(mag.position.y).toBeCloseTo(-0.192, 4);
+    expect(mag.position.z).toBeCloseTo(-0.355 * mag.position.y, 5);
+    expect(adjacent.position.length()).toBe(0);
+    expect(bolt.position.z).toBe(0);
+    expect(trigger.rotation.x).toBeCloseTo(0, 6);
+    if (drop) equipment.heldEntityRef.current = -1;
+    now = start + (drop ? 0.36 : 0.58) * duration;
+    advance(now - 100);
+    expect(mag.position.length()).toBeCloseTo(0, 6);
+  }
+});
+
+it("lights the held muzzle and the nearest simultaneous shot, then fades both lights to zero", async () => {
+  let equipment!: ReturnType<typeof useEquipment>;
+  let now = 100;
+  function Fixture() {
+    equipment = useEquipment();
+    return <Guns />;
+  }
+  const mount = await createPhysicsScene();
+  const { scene, camera, advance } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider now={() => now}>
+        <Fixture />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  advance(0);
+  const lights = scene.getObjectsByProperty(
+    "isPointLight",
+    true,
+  ) as PointLight[];
+  expect(lights).toHaveLength(2);
+  for (const light of lights) {
+    expect(light.intensity).toBe(0);
+    expect(light.castShadow).toBe(false);
+    expect(light.distance).toBeGreaterThan(0);
+  }
+  const [near, other] = GUNS;
+  const held = LAB_GUNS[1];
+  camera.position.set(...near.spawn);
+  equipment.heldEntityRef.current = held.id;
+  for (const gun of [near, other, held])
+    equipment.entityGameData.current.set(gun.id, { lastFire: now });
+  advance(0.01);
+  for (const gun of [near, held]) {
+    const muzzle = equipment.visualRefs.current[gun.id]!.getObjectByName(
+      "Muzzle flash",
+    )!.getWorldPosition(new Vector3());
+    const light = lights.find((l) => l.position.distanceTo(muzzle) < 0.1)!;
+    expect(light.intensity).toBeGreaterThan(0);
+    expect(light.color.r).toBeGreaterThan(light.color.b);
+  }
+  const peaks = lights.map((light) => light.intensity);
+  now += 0.02;
+  advance(0.03);
+  lights.forEach((light, i) => {
+    expect(light.intensity).toBeGreaterThan(0);
+    expect(light.intensity).toBeLessThan(peaks[i]);
+  });
+  now += 0.03;
+  advance(0.06);
+  for (const light of lights) {
+    expect(light.parent).not.toBeNull();
+    expect(light.visible).toBe(true);
+    expect(light.intensity).toBe(0);
+  }
+});
+
 it.each(["falcon9", "dragon", "cmp150"] as const)(
   "keeps the %s flash at the bore, fading between shots and showing late arrivals once",
   (weapon) => {
@@ -327,9 +437,10 @@ it.each(["falcon9", "dragon", "cmp150"] as const)(
       depthTest: true,
     });
     const { phase, seed } = mesh.material.uniforms;
-    update(100, -0.01);
+    expect(update(100, -0.01)).toBe(0);
     expect(mesh.visible).toBe(false);
-    update(100, 0);
+    const peak = update(100, 0);
+    expect(peak).toBeGreaterThan(0);
     const first = seed.value;
     expect(mesh.visible).toBe(true);
     expect(phase.value).toBe(0);
@@ -338,12 +449,12 @@ it.each(["falcon9", "dragon", "cmp150"] as const)(
     expect(seed.value).toBe(first);
     update(100, 0.05);
     expect(mesh.visible).toBe(false);
-    update(101, 0.06);
+    expect(update(101, 0.06)).toBe(peak);
     expect(mesh.visible).toBe(true);
     expect(seed.value).not.toBe(first);
     update(101, 0.07);
     expect(mesh.visible).toBe(false);
-    update(102, 0.4);
+    expect(update(102, 0.4)).toBe(0);
     expect(mesh.visible).toBe(false);
   },
 );

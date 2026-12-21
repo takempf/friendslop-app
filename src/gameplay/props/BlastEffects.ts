@@ -1,3 +1,5 @@
+import { particleNoise } from "@/graphics/particleNoise";
+import { cosmeticCount } from "@/graphics/effects";
 import {
   InstancedBufferAttribute,
   InstancedBufferGeometry,
@@ -20,6 +22,7 @@ const lifetime = 1.3;
 // together. Only soot and a few ballistic embers outlive the pressure front.
 const flashEnd = 0.1;
 const vertexShader = /* glsl */ `
+  uniform float jetLimit;
   attribute vec4 burst;
   attribute vec4 vent;
   varying vec2 coord;
@@ -50,6 +53,7 @@ const vertexShader = /* glsl */ `
     // inherit the same vent, direction, strength and ignition time.
     int layer = (i-1) / ${jets};
     float k = float((i-1) % ${jets});
+    if (k>=jetLimit) return;
     vec3 style = random3(0.);
     if (k >= 7.+floor(5.*style.z)) return;
     vec3 b = random3(k + 199.);
@@ -124,20 +128,7 @@ const fragmentShader = /* glsl */ `
   varying vec2 ground;
   varying vec3 phase;
   varying vec2 smokeProfile;
-  float hash(vec2 p) {
-    vec3 q = fract(p.xyx * vec3(.1031,.103,.0973));
-    q += dot(q,q.yzx + 33.33);
-    return fract((q.x+q.y)*q.z);
-  }
-  float noise(vec2 p) {
-    vec2 i=floor(p), f=fract(p);
-    f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
-               mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
-  }
-  float turbulence(vec2 p) {
-    return .54*noise(p) + .28*noise(p*2.4) + .13*noise(p*6.) + .05*noise(p*13.);
-  }
+  ${particleNoise}
   vec3 fire(float heat) {
     return mix(vec3(1.65,.093,.004), vec3(2.7,1.8,.66), heat*heat*heat);
   }
@@ -197,6 +188,7 @@ export class BlastEffects extends Mesh<
     super(
       geometry,
       new ShaderMaterial({
+        uniforms: { jetLimit: { value: jets } },
         vertexShader,
         fragmentShader,
         transparent: true,
@@ -244,6 +236,7 @@ export class BlastEffects extends Mesh<
       index++;
       p.age += dt;
     }
+    this.material.uniforms.jetLimit.value = cosmeticCount(jets);
     this.visible = index > 0;
     this.geometry.instanceCount = index * particles;
     this.bursts.needsUpdate = this.vents.needsUpdate = true;

@@ -1,5 +1,4 @@
-import type { Quaternion } from "three";
-import type { Handling, HeldAim } from "@/gameplay/HeldAim";
+import type { Handling } from "@/gameplay/HeldAim";
 
 export type WeaponId = "falcon9" | "dragon" | "cmp150";
 export interface WeaponDefinition extends Handling {
@@ -119,17 +118,6 @@ export function reloadWeapon(state: WeaponState, id: WeaponId, now: number) {
     state.reserve > 0
   )
     state.reloadUntil = now + WEAPONS[id].reloadSeconds;
-}
-
-export function applyRecoil(
-  aim: HeldAim,
-  view: Quaternion,
-  def: WeaponDefinition,
-  shot: number,
-) {
-  const kick = def.impulse / (1 + def.massKg * def.lengthM);
-  // Small, reproducible side kicks. No invisible spread on the launch ray.
-  aim.kick(view, kick, kick * 0.19 * Math.sin(shot * 2.4));
 }
 
 /** Preserve fractional fire intervals across steps. Times are simulation seconds. */

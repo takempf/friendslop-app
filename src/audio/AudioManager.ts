@@ -1,8 +1,10 @@
 import { isStone, type ImpactSurface } from "@/level/impactSurface";
 import type { Bump } from "./CollisionSounds";
+import type { HandlingSound } from "./handling";
 import { RangeSounds } from "./RangeSounds";
 import {
   RoomAcoustics,
+  type AcousticEffect,
   type AcousticWorld,
   type Position,
 } from "./RoomAcoustics";
@@ -12,7 +14,6 @@ const weaponVolume = {
   pistol: 0.52,
   rifle: 0.55,
   smg: 0.42,
-  explosion: 0.42,
 };
 
 /**
@@ -28,6 +29,7 @@ function perceptualGain(sliderValue: number): number {
 class AudioManager {
   private ctx: AudioContext | null = null;
   private rangeSounds?: RangeSounds;
+  private nextBlast = 0;
 
   private acoustics?: RoomAcoustics;
   private dryGain: GainNode | null = null;
@@ -37,8 +39,11 @@ class AudioManager {
   private micDataArray: Uint8Array | null = null;
   private outDataArray: Uint8Array | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
-  private micGain: GainNode | null = null;
+  private micDestination: MediaStreamAudioDestinationNode | null = null;
+  private micRequest = 0;
   private localStream: MediaStream | null = null;
+  // Device the next microphone opens with when no device is named.
+  private inputDevice = "default";
 
   // Master output gain (controlled by global volume slider)
   private masterGain: GainNode | null = null;
@@ -93,49 +98,64 @@ class AudioManager {
   }
 
   public async getLocalStream(deviceId?: string): Promise<MediaStream> {
-    // Requirements: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    const request = ++this.micRequest;
+    const ctx = this.ctx;
+    if (!ctx) throw new Error("Initialize audio before opening a microphone");
+    if (ctx.state === "suspended") await ctx.resume();
+    // A remembered device may have been unplugged since it was chosen, so
+    // prefer it without failing. A device picked just now must open.
+    const device = deviceId ?? this.inputDevice;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
         autoGainControl: true,
-        ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+        ...(device !== "default"
+          ? { deviceId: deviceId ? { exact: device } : { ideal: device } }
+          : {}),
       },
     });
-
-    this.localStream = stream;
-
-    if (this.ctx) {
-      if (this.ctx.state === "suspended") {
-        await this.ctx.resume();
-      }
-      this.micSource = this.ctx.createMediaStreamSource(stream);
-
-      // Manual "Automatic Gain Control" (AGC) circuit
-      this.micGain = this.ctx.createGain();
-      this.micGain.gain.value = 5.0; // Boost raw mic input by 5x (very helpful on quiet Macs)
-
-      const compressor = this.ctx.createDynamicsCompressor();
-      // Web Audio applies default compression (threshold: -24, ratio: 12) which acts cleanly as a limiter
-
-      this.micSource.connect(this.micGain);
-      this.micGain.connect(compressor);
-
-      this.analyserMic = this.ctx.createAnalyser();
-      this.analyserMic.fftSize = 256;
-      this.micDataArray = new Uint8Array(this.analyserMic.frequencyBinCount);
-
-      // Connect compressor to local analyser meter
-      compressor.connect(this.analyserMic);
-
-      // Connect compressor to WebRTC outgoing destination stream!
-      const destination = this.ctx.createMediaStreamDestination();
-      compressor.connect(destination);
-
-      return destination.stream; // Return the processed, loud stream to GameSyncProvider!
+    if (request !== this.micRequest) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw new DOMException("Microphone request superseded", "AbortError");
     }
+    for (const track of stream.getAudioTracks())
+      track.enabled = !this._micMuted;
 
-    return stream;
+    // Keep a single outgoing track across device switches. Let the capture
+    // device handle gain once, without another boost or compressor.
+    let source: MediaStreamAudioSourceNode;
+    try {
+      source = ctx.createMediaStreamSource(stream);
+      if (!this.micDestination) {
+        this.micDestination = ctx.createMediaStreamDestination();
+        this.micDestination.channelCount = 1;
+        this.analyserMic = ctx.createAnalyser();
+        this.analyserMic.fftSize = 256;
+        this.micDataArray = new Uint8Array(this.analyserMic.frequencyBinCount);
+      }
+      source.connect(this.analyserMic!);
+      source.connect(this.micDestination);
+    } catch (error) {
+      stream.getTracks().forEach((t) => t.stop());
+      if (!this.micSource) this.stopLocalStream();
+      throw error;
+    }
+    this.micSource?.disconnect();
+    this.localStream?.getTracks().forEach((t) => t.stop());
+    this.localStream = stream;
+    this.micSource = source;
+    return this.micDestination.stream;
+  }
+
+  public stopLocalStream() {
+    this.micRequest++;
+    this.micSource?.disconnect();
+    this.localStream?.getTracks().forEach((t) => t.stop());
+    this.micDestination?.stream.getTracks().forEach((t) => t.stop());
+    this.localStream = this.micSource = this.micDestination = null;
+    this.analyserMic = this.micDataArray = null;
   }
 
   public async enumerateDevices() {
@@ -157,33 +177,8 @@ class AudioManager {
   }
 
   public async setInputDevice(deviceId: string) {
-    if (!this.ctx || !this.micGain) return;
-
-    // Stop old tracks (turns off old hardware recording light)
-    if (this.localStream) {
-      this.localStream.getTracks().forEach((t) => t.stop());
-    }
-
-    // Get new stream
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: true,
-        deviceId: { exact: deviceId },
-      },
-    });
-    this.localStream = stream;
-
-    // Disconnect old source entirely
-    if (this.micSource) {
-      this.micSource.disconnect();
-    }
-
-    // Connect new source to the existing GainNode
-    // This allows WebRTC peers to seamlessly hear the new mic without reconnecting!
-    this.micSource = this.ctx.createMediaStreamSource(stream);
-    this.micSource.connect(this.micGain);
+    if (this.micDestination) await this.getLocalStream(deviceId);
+    this.inputDevice = deviceId;
   }
 
   public async setOutputDevice(deviceId: string) {
@@ -253,6 +248,41 @@ class AudioManager {
     return this.remotePeers.size;
   }
 
+  public getVoiceState() {
+    const track = this.localStream?.getAudioTracks()[0];
+    const settings = track?.getSettings();
+    const levels = this.getPeerVolumes();
+    return {
+      context: this.ctx?.state,
+      audioTime: this.ctx?.currentTime,
+      sampleRate: this.ctx?.sampleRate,
+      outputMuted: this._masterMuted,
+      outputVolume: this._masterVolume,
+      mic: track && {
+        state: track.readyState,
+        muted: track.muted,
+        enabled: track.enabled,
+        level: this.getVolumes().mic,
+        sampleRate: settings?.sampleRate,
+        echoCancellation: settings?.echoCancellation,
+        noiseSuppression: settings?.noiseSuppression,
+        autoGainControl: settings?.autoGainControl,
+      },
+      playback: Array.from(this.remotePeers, ([id, peer]) => {
+        const remote = peer.source.mediaStream?.getAudioTracks()[0];
+        return {
+          id,
+          track: remote?.readyState,
+          trackMuted: remote?.muted,
+          muted: peer._muted,
+          volume: peer._volume,
+          level: levels[id],
+          spatial: peer.spatial?.status(),
+        };
+      }),
+    };
+  }
+
   public getPeerVolumes(): Record<number, number> {
     const volumes: Record<number, number> = {};
     for (const [clientId, peer] of this.remotePeers.entries()) {
@@ -282,8 +312,22 @@ class AudioManager {
   }
 
   public addRemoteStream(clientId: number, stream: MediaStream) {
-    if (!this.ctx || this.remotePeers.has(clientId)) return;
+    if (
+      !this.ctx ||
+      stream === this.micDestination?.stream ||
+      stream === this.localStream
+    )
+      return;
+    const current = this.remotePeers.get(clientId);
+    if (current?.audioEl.srcObject === stream) return;
     const source = this.ctx.createMediaStreamSource(stream);
+    if (current) {
+      current.source.disconnect();
+      current.source = source;
+      source.connect(current.gain);
+      current.audioEl.srcObject = stream;
+      return;
+    }
     const gain = this.ctx.createGain();
     source.connect(gain);
 
@@ -363,7 +407,7 @@ class AudioManager {
     if (peer.spatial) {
       peer.spatial.move(position);
     } else {
-      peer.spatial = this.acoustics.source(position, peer.analyser);
+      peer.spatial = this.acoustics.source(position, { meter: peer.analyser });
       peer.gain.connect(peer.spatial.input);
     }
   }
@@ -461,13 +505,17 @@ class AudioManager {
     const jitter = Math.random() - 0.5;
     if (
       (surface === "floor" || surface === "rim" || surface === "backboard") &&
-      this.rangeSounds?.play(surface, position, 1 + jitter * 0.07, strength)
+      this.rangeSounds?.play(surface, position, {
+        rate: 1 + jitter * 0.07,
+        intensity: strength,
+      })
     )
       return;
     const pitchJitter = 1 + jitter * 0.16;
 
     const bounceGain = this.effectInput(
       position,
+      undefined,
       surface === "rim" || surface === "window" ? 1800 : 800,
     );
 
@@ -702,18 +750,23 @@ class AudioManager {
     }
   }
 
-  private effectInput(position: Position, durationMs = 700) {
-    const emitter = this.acoustics!.source(position);
+  private effectInput(
+    position: Position,
+    effect?: AcousticEffect,
+    durationMs = 700,
+  ) {
+    const emitter = this.acoustics!.source(position, { effect });
     setTimeout(emitter.release, durationMs);
     return emitter.input;
   }
 
   public playWoodBreak(position: [number, number, number]) {
     if (!this.ctx || !this.analyserOut) return;
-    if (this.rangeSounds?.play("splinter", position)) return;
+    if (this.rangeSounds?.play("splinter", position, { effect: "break" }))
+      return;
     const ctx = this.ctx,
       now = ctx.currentTime;
-    const destination = this.effectInput(position);
+    const destination = this.effectInput(position, "break");
     // A short hollow knock with several staggered fibre tears.
     this._bounceSynth_osc(
       ctx,
@@ -743,13 +796,19 @@ class AudioManager {
       );
   }
 
-  public playTargetHit(position: [number, number, number], bullseye: boolean) {
+  public playTargetHit(position: Position, bullseye: boolean, local = true) {
     if (!this.ctx || !this.analyserOut) return;
-    if (this.rangeSounds?.play("ceramic", position, bullseye ? 1.35 : 1))
+    const effect = local ? "hit" : "collision";
+    if (
+      this.rangeSounds?.play("ceramic", position, {
+        rate: bullseye ? 1.35 : 1,
+        effect,
+      })
+    )
       return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const destination = this.effectInput(position);
+    const destination = this.effectInput(position, effect);
     // A crisp ceramic tap, then two short, slightly inharmonic resonances.
     const pitch = (bullseye ? 1760 : 1230) * (0.985 + Math.random() * 0.03);
     this._bounceSynth_noise(ctx, now, 3200, 0.9, 0.028, 0.25, destination);
@@ -779,10 +838,11 @@ class AudioManager {
 
   public playCeramicSound(position: [number, number, number]) {
     if (!this.ctx || !this.analyserOut) return;
-    if (this.rangeSounds?.play("shatter", position)) return;
+    if (this.rangeSounds?.play("shatter", position, { effect: "break" }))
+      return;
     const ctx = this.ctx,
       now = ctx.currentTime;
-    const destination = this.effectInput(position);
+    const destination = this.effectInput(position, "break");
     this._bounceSynth_noise(ctx, now, 3700, 1.2, 0.068, 0.31, destination);
     for (const [delay, freq] of [
       [0, 2450],
@@ -804,10 +864,11 @@ class AudioManager {
     }
   }
 
-  public playImpact(position: Position, surface: ImpactSurface) {
+  public playImpact(position: Position, surface: ImpactSurface, local = true) {
+    const effect = local ? "hit" : "collision";
     const clip = isStone(surface) ? "concrete" : surface;
-    if (this.rangeSounds?.play(clip, position)) return;
-    this.contactFallback(position, 1, 3400);
+    if (this.rangeSounds?.play(clip, position, { effect })) return;
+    this.contactFallback(position, 1, 3400, effect);
   }
 
   public playBump(
@@ -816,14 +877,26 @@ class AudioManager {
     intensity: number,
     pitch: number,
   ) {
-    if (this.rangeSounds?.play(clip, position, pitch, intensity)) return;
-    this.contactFallback(position, intensity, 950);
+    if (
+      this.rangeSounds?.play(clip, position, {
+        rate: pitch,
+        intensity,
+        effect: "collision",
+      })
+    )
+      return;
+    this.contactFallback(position, intensity, 950, "collision");
   }
 
-  private contactFallback(position: Position, intensity: number, hz: number) {
+  private contactFallback(
+    position: Position,
+    intensity: number,
+    hz: number,
+    effect: AcousticEffect,
+  ) {
     if (!this.ctx || !this.acoustics) return;
     const ctx = this.ctx,
-      out = this.effectInput(position);
+      out = this.effectInput(position, effect);
     this._bounceSynth_noise(
       ctx,
       ctx.currentTime,
@@ -851,7 +924,41 @@ class AudioManager {
   }
 
   public playCasing(position: Position, speed: number, pitch: number) {
-    this.rangeSounds?.play("brass", position, pitch, Math.min(1, speed / 5));
+    this.rangeSounds?.play("brass", position, {
+      rate: pitch,
+      intensity: Math.min(1, speed / 5),
+    });
+  }
+
+  public playMenu() {
+    if (this.dryGain) this.rangeSounds?.play("menu", this.dryGain);
+  }
+
+  public playBasket(position: Position) {
+    this.rangeSounds?.play("basket", position);
+  }
+
+  public playHandling(position: Position, action: HandlingSound, strength = 1) {
+    const sounds = this.rangeSounds;
+    if (!sounds) return;
+    switch (action) {
+      case "pickup":
+        sounds.play("soft", position, { intensity: 0.85 });
+        break;
+      case "throw":
+        sounds.play("throw", position, {
+          rate: 0.88 + 0.2 * strength,
+          intensity: 0.5 + 0.5 * strength,
+        });
+        break;
+      case "rackBall":
+        sounds.play("padded", position);
+        sounds.play("floor", position, { intensity: 0.55 });
+        break;
+      case "rackGun":
+        sounds.play("clatter", position, { intensity: 0.85 });
+        break;
+    }
   }
 
   public playWeaponSound(
@@ -859,30 +966,78 @@ class AudioManager {
     profile: "pistol" | "rifle" | "smg" | "explosion",
   ) {
     if (!this.ctx || !this.analyserOut) return;
-    if (profile !== "explosion" && this.rangeSounds?.play(profile, position))
-      return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const destination = this.effectInput(position);
-    const explosion = profile === "explosion";
+    if (profile === "explosion") {
+      // A Dragon can set off both drums on the same step. Stagger their
+      // attacks without building a playback queue during a longer barrage.
+      const delay = Math.min(0.138, Math.max(0, this.nextBlast - now));
+      const intensity = delay ? 0.72 : 1;
+      const crack = now + delay;
+      this.nextBlast = crack + 0.069;
+      if (
+        this.rangeSounds?.play(profile, position, {
+          effect: "explosion",
+          rate: delay ? 0.95 : 1,
+          intensity,
+          delay,
+        })
+      )
+        return;
+      // Keep the two attacks distinct while the bank is loading.
+      const out = this.effectInput(position, "explosion", 2100);
+      const boom = crack + 0.076;
+      this._bounceSynth_noise(
+        ctx,
+        crack,
+        2800,
+        0.7,
+        0.14,
+        1.45 * intensity,
+        out,
+      );
+      this._bounceSynth_osc(
+        ctx,
+        boom,
+        "triangle",
+        136,
+        46,
+        0.16,
+        1.7,
+        0.65 * intensity,
+        out,
+      );
+      this._bounceSynth_noise(ctx, boom, 240, 0.7, 1.6, 1.9 * intensity, out);
+      return;
+    }
+    if (this.rangeSounds?.play(profile, position, { effect: "gunshot" })) {
+      if (profile === "pistol")
+        this.rangeSounds.play("slide", position, {
+          rate: 0.85,
+          intensity: 0.9,
+          delay: 0.034,
+        });
+      return;
+    }
+    const destination = this.effectInput(position, "gunshot");
     const volume = weaponVolume[profile];
     this._bounceSynth_osc(
       ctx,
       now,
       "sawtooth",
-      explosion ? 65 : profile === "pistol" ? 180 : 130,
+      profile === "pistol" ? 180 : 130,
       25,
       0.12,
-      explosion ? 0.45 : 0.12,
+      0.12,
       volume,
       destination,
     );
     this._bounceSynth_noise(
       ctx,
       now,
-      explosion ? 250 : 1600,
+      1600,
       1,
-      explosion ? 0.4 : 0.055,
+      0.055,
       volume * 0.65,
       destination,
     );

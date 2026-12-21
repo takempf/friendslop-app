@@ -1,3 +1,4 @@
+import type { VoicePeer } from "./voiceStats";
 import { metrics } from "@/gameplay/metrics";
 import { networkTime } from "./motion";
 import type { SessionRecord } from "./ISharedWorld";
@@ -145,43 +146,36 @@ export class YjsWebRtcAdapter implements IGameSync {
       peerOpts: this.localStream ? { stream: this.localStream } : {},
     });
 
-    // Listen for new peers to capture their audio stream
-    // y-webrtc creates simple-peer instances async, so we poll briefly.
-    this.provider.on(
-      "peers",
-      (change: { added: string[]; removed: string[] }) => {
-        change.added.forEach((webrtcId) => {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const room = (this.provider as any).room;
-          const conn = room?.webrtcConns?.get(webrtcId);
+    const provider = this.provider;
+    provider.on("peers", ({ added, removed }) => {
+      if (this.provider !== provider) return;
+      for (const id of removed) {
+        this.remoteStreams.delete(id);
+        const clientId = this.webrtcToClientId.get(id);
+        if (clientId !== undefined) this.onPlayerStreamRemove(clientId);
+      }
+      for (const id of added) {
+        const conn = provider.room?.webrtcConns.get(id);
+        if (!conn) continue; // BroadcastChannel peers have no media connection.
 
-          if (conn) {
-            if (conn.peer) {
-              this.attachPeerEvents(webrtcId, conn.peer);
-            } else {
-              // y-webrtc delays peer creation. Intercept definition
-              let _peer = conn.peer;
-              Object.defineProperty(conn, "peer", {
-                get: () => _peer,
-                set: (newPeer) => {
-                  _peer = newPeer;
-                  if (_peer) {
-                    this.attachPeerEvents(webrtcId, _peer);
-                  }
-                },
-              });
-            }
-          }
+        // simple-peer.streams holds OUR outbound microphone. Only the stream
+        // event carries the remote stream, after its tracks have been added.
+        conn.peer.on("stream", (stream: MediaStream) => {
+          if (
+            this.provider !== provider ||
+            provider.room?.webrtcConns.get(id) !== conn ||
+            stream === this.localStream ||
+            !stream.getAudioTracks().length ||
+            this.remoteStreams.get(id) === stream
+          )
+            return;
+          // Awareness can expire and return while the media link stays live.
+          this.remoteStreams.set(id, stream);
+          const clientId = this.webrtcToClientId.get(id);
+          if (clientId !== undefined) this.onPlayerStream(clientId, stream);
         });
-
-        change.removed.forEach((webrtcId) => {
-          const clientId = this.webrtcToClientId.get(webrtcId);
-          if (clientId !== undefined) {
-            this.onPlayerStreamRemove(clientId);
-          }
-        });
-      },
-    );
+      }
+    });
 
     const awareness = this.provider.awareness;
 
@@ -215,9 +209,7 @@ export class YjsWebRtcAdapter implements IGameSync {
 
     // Helper: assign unique color/emoji and broadcast via awareness
     const assignAppearance = () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const room = (this.provider as any)?.room;
-      const peerId = room?.peerId;
+      const peerId = provider.room?.peerId;
 
       const { usedColors, usedEmojis } = getUsedIndices();
       this._colorIndex = pickRandomUnused(COLOR_POOL.length, usedColors);
@@ -256,6 +248,13 @@ export class YjsWebRtcAdapter implements IGameSync {
           )
             return;
 
+          const peerId = playerState.webrtcId;
+          if (peerId && !this.webrtcToClientId.has(peerId)) {
+            this.webrtcToClientId.set(peerId, clientId);
+            const stream = this.remoteStreams.get(peerId);
+            if (stream) this.onPlayerStream(clientId, stream);
+          }
+
           if (!this.knownPlayers.has(clientId)) {
             appearanceChanged = true;
             this.knownPlayers.add(clientId);
@@ -264,16 +263,6 @@ export class YjsWebRtcAdapter implements IGameSync {
               emojiIndex: playerState.emojiIndex,
             });
 
-            if (playerState.webrtcId) {
-              this.webrtcToClientId.set(playerState.webrtcId, clientId);
-              const bufferedStream = this.bufferedStreams.get(
-                playerState.webrtcId,
-              );
-              if (bufferedStream) {
-                this.onPlayerStream(clientId, bufferedStream);
-                this.bufferedStreams.delete(playerState.webrtcId);
-              }
-            }
             this.onPlayerJoin(clientId, {
               name: playerState.name.slice(0, 64),
               colorIndex: playerState.colorIndex,
@@ -281,21 +270,6 @@ export class YjsWebRtcAdapter implements IGameSync {
               webrtcId: playerState.webrtcId,
             });
           } else {
-            if (
-              playerState.webrtcId &&
-              !this.webrtcToClientId.has(playerState.webrtcId)
-            ) {
-              // Catch up mapping if missed
-              this.webrtcToClientId.set(playerState.webrtcId, clientId);
-              const bufferedStream = this.bufferedStreams.get(
-                playerState.webrtcId,
-              );
-              if (bufferedStream) {
-                this.onPlayerStream(clientId, bufferedStream);
-                this.bufferedStreams.delete(playerState.webrtcId);
-              }
-            }
-
             // Detect appearance changes and notify
             const known = this.knownAppearances.get(clientId);
             if (
@@ -422,8 +396,6 @@ export class YjsWebRtcAdapter implements IGameSync {
             ] of this.webrtcToClientId.entries()) {
               if (mappedClientId === clientId) {
                 this.webrtcToClientId.delete(webrtcId);
-                this.bufferedStreams.delete(webrtcId);
-                break;
               }
             }
           }
@@ -433,66 +405,21 @@ export class YjsWebRtcAdapter implements IGameSync {
   }
 
   private webrtcToClientId = new Map<string, number>();
-  private bufferedStreams = new Map<string, MediaStream>();
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private attachPeerEvents(webrtcId: string, peer: any) {
-    if (peer._eventsAttached) return;
-    peer._eventsAttached = true;
-    console.log(`[WebRTC] Attaching events to peer ${webrtcId}`);
-
-    const handleStream = (stream: MediaStream) => {
-      const clientId = this.webrtcToClientId.get(webrtcId);
-      if (clientId !== undefined) {
-        this.onPlayerStream(clientId, stream);
-      } else {
-        console.log(
-          `[WebRTC] Buffering stream. Mapping for ${webrtcId} not yet known.`,
-        );
-        this.bufferedStreams.set(webrtcId, stream);
-      }
-    };
-
-    if (peer.streams && peer.streams.length > 0) {
-      console.log(`[WebRTC] Peer ${webrtcId} already has stream!`);
-      handleStream(peer.streams[0]);
-    }
-
-    peer.on("stream", (stream: MediaStream) => {
-      console.log(
-        `[WebRTC] Peer ${webrtcId} emitted stream event!`,
-        stream.getTracks(),
-      );
-      handleStream(stream);
-    });
-
-    peer.on("track", (track: MediaStreamTrack, stream: MediaStream) => {
-      console.log(`[WebRTC] Peer ${webrtcId} emitted track event!`, track.kind);
-      handleStream(stream);
-    });
-  }
+  private remoteStreams = new Map<string, MediaStream>();
 
   public setLocalStream(stream: MediaStream): void {
+    if (this.localStream === stream) return;
     this.localStream = stream;
     if (!this.provider) return;
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (this.provider as any).peerOpts = { stream };
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const room = (this.provider as any).room;
-    if (room?.webrtcConns) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      room.webrtcConns.forEach((conn: any) => {
-        if (conn.peer && !conn.closed) {
-          try {
-            conn.peer.addStream(stream);
-          } catch (err) {
-            console.warn("[WebRTC] Error adding stream to existing peer:", err);
-          }
-        }
-      });
-    }
+    this.provider.peerOpts = { ...this.provider.peerOpts, stream };
+    this.provider.room?.webrtcConns.forEach((conn) => {
+      if (conn.closed) return;
+      try {
+        conn.peer.addStream(stream);
+      } catch (err) {
+        console.warn("[WebRTC] Error adding stream to existing peer:", err);
+      }
+    });
   }
 
   public disconnect(): void {
@@ -503,9 +430,12 @@ export class YjsWebRtcAdapter implements IGameSync {
     this.localStream = null;
     this._colorAssigned = false;
     this.cues.length = 0;
-    for (const id of this.knownPlayers) this.world.clock.remove(id);
+    for (const id of this.knownPlayers) {
+      this.world.clock.remove(id);
+      this.onPlayerStreamRemove(id);
+    }
     this.seen.clear();
-    this.bufferedStreams.clear();
+    this.remoteStreams.clear();
     this.webrtcToClientId.clear();
     this.knownPlayers.clear();
     this.knownAppearances.clear();
@@ -564,12 +494,12 @@ export class YjsWebRtcAdapter implements IGameSync {
     awareness.setLocalStateField("playerState", payload);
   }
 
-  // Expose WebRTC peers map directly since we need Web Audio tracking later.
-  // The simple-peer instances are stored in provider.webrtcConns.
-  // Map<clientId, WebrtcConn>
-  public getWebRtcPeers() {
-    if (!this.provider) return new Map();
-    // @ts-expect-error - access internal connection map for media streams
-    return this.provider.webrtcConns;
+  public getVoicePeers() {
+    const peers = new Map<number, VoicePeer>();
+    this.provider?.room?.webrtcConns.forEach((conn, peerId) => {
+      const id = this.webrtcToClientId.get(peerId);
+      if (id !== undefined && !conn.closed) peers.set(id, conn.peer);
+    });
+    return peers;
   }
 }

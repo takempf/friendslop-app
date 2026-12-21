@@ -6,6 +6,7 @@ import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { SharedWorld } from "@/sync/SharedWorld";
 import { audioManager } from "./AudioManager";
 import { WorldAudio } from "./WorldAudio";
+import { HANDLING_CUE } from "./handling";
 
 const send = vi.fn();
 const doc = new Y.Doc();
@@ -18,6 +19,7 @@ vi.mock("./AudioManager", () => ({
     bindWorld: vi.fn(),
     updateListener: vi.fn(),
     playBump: vi.fn(),
+    playHandling: vi.fn(),
   },
 }));
 
@@ -72,4 +74,67 @@ it("sounds a local gun landing once, sends only that impact and accepts fresh ne
     record.pitch,
   );
   expect(send).toHaveBeenCalledOnce();
+});
+
+it("hears a lab crate touching the floor through the crate itself but not through a wall", async () => {
+  const mount = await createPhysicsScene();
+  const { advance } = await mount(
+    <>
+      <WorldAudio />
+      <RigidBody type="fixed" colliders={false}>
+        <CuboidCollider args={[5, 0.1, 5]} position={[-20, -0.1, -20]} />
+        <CuboidCollider args={[1, 2, 0.1]} position={[-20, 1, -17]} />
+      </RigidBody>
+      <RigidBody colliders={false} position={[-20, 0.5, -20]}>
+        <CuboidCollider args={[0.5, 0.5, 0.5]} />
+      </RigidBody>
+    </>,
+  );
+  advance(0);
+  advance(0.1);
+  const [room] = vi.mocked(audioManager.bindWorld).mock.lastCall!;
+  const contact: [number, number, number] = [-20, 0, -20];
+  expect(room.blocked([-20, 1.7, -18], contact)).toBe(true);
+  expect(room.blocked([-20, 1.7, -18], contact, "collision")).toBe(false);
+  expect(room.blocked([-20, 1.7, -15], contact, "collision")).toBe(true);
+  expect(room.blocked([-20, 1.7, -18], [-20, 0, -20.9], "collision")).toBe(
+    true,
+  );
+});
+
+it("plays handling locally and accepts nearby releases from peers without echoing them", async () => {
+  const document = new Y.Doc();
+  const transmit = vi.fn();
+  const world = new SharedWorld(document, transmit);
+  const old = sync.world;
+  sync.world = world;
+  onTestFinished(() => {
+    sync.world = old;
+    document.destroy();
+  });
+  const mount = await createPhysicsScene();
+  await mount(<WorldAudio />);
+  const cue = {
+    time: Date.now() / 1000,
+    at: [0, 1, 0],
+    action: "throw",
+    strength: 0.7,
+  };
+  world.emit(HANDLING_CUE, { ...cue, action: "pickup" });
+  for (const invalid of [
+    { action: "explosion" },
+    { time: cue.time - 1 },
+    { at: [0, 1, -100] },
+    { at: [0, NaN, 0] },
+    { strength: 2 },
+  ])
+    world.receive(HANDLING_CUE, { ...cue, ...invalid });
+  world.receive(HANDLING_CUE, cue);
+  expect(audioManager.playHandling).toHaveBeenCalledTimes(2);
+  expect(audioManager.playHandling).toHaveBeenLastCalledWith(
+    cue.at,
+    "throw",
+    0.7,
+  );
+  expect(transmit).toHaveBeenCalledOnce();
 });

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { gameConfig, updateConfig, subscribeToConfig } from "@/config";
-import { Eyebrow, Separator } from "tk-design-system";
+import { Accordion } from "tk-design-system";
+import { SettingsGroup } from "../SettingDetails";
 import { SettingSwitch } from "../SettingSwitch";
 import { SettingSlider } from "../SettingSlider";
 import styles from "../Settings.module.css";
@@ -128,10 +129,8 @@ export function DebugTab() {
   }, []);
 
   return (
-    <>
-      {/* Physics */}
-      <div className={styles.section}>
-        <Eyebrow as="h3">Physics</Eyebrow>
+    <Accordion.Root multiple>
+      <SettingsGroup title="Physics">
         {PHYSICS_PARAMS.map(({ key, label, min, max, step }) => (
           <div key={key} className={styles.paramRow}>
             <SettingSlider
@@ -145,14 +144,8 @@ export function DebugTab() {
             />
           </div>
         ))}
-      </div>
-
-      <Separator />
-
-      {/* Aim Assist */}
-      <div className={styles.section}>
-        <Eyebrow as="h3">Aim Assist</Eyebrow>
-
+      </SettingsGroup>
+      <SettingsGroup title="Aim Assist">
         <SettingSwitch
           checked={gameConfig.showAimAssistCircle}
           onCheckedChange={(next) => updateConfig("showAimAssistCircle", next)}
@@ -182,7 +175,7 @@ export function DebugTab() {
             />
           </div>
         ))}
-      </div>
-    </>
+      </SettingsGroup>
+    </Accordion.Root>
   );
 }

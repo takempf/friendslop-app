@@ -1,9 +1,10 @@
 import {
   AdditiveBlending,
   Mesh,
-  type MeshStandardMaterial,
   PlaneGeometry,
+  PointLight,
   ShaderMaterial,
+  Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { boreY } from "./gunModels";
@@ -87,14 +88,44 @@ const fragmentShader = /* glsl */ `
 
 const end = new PlaneGeometry(2, 2);
 const cards = mergeGeometries([end, end.clone().translate(0, 0, 1)]);
-const sizes = { falcon9: 0.068, dragon: 0.125, cmp150: 0.086 };
+const bursts = {
+  falcon9: { size: 0.068, intensity: 24 },
+  dragon: { size: 0.125, intensity: 42 },
+  cmp150: { size: 0.086, intensity: 29 },
+};
+
+// Keep the light count fixed so firing never changes the scene's shader
+// variants. Give the shooter priority, then favour bright, nearby bursts.
+export function createMuzzleLights() {
+  const lights = [0, 1].map(() => new PointLight(0xffae60, 0, 4.8, 1.5));
+  const weights = [0, 0];
+  const position = new Vector3();
+  return {
+    lights,
+    reset() {
+      weights.fill(0);
+      for (const light of lights) light.intensity = 0;
+    },
+    emit(mesh: Mesh, intensity: number, eye: Vector3, held: boolean) {
+      mesh.localToWorld(position.set(0, 0, -0.075));
+      const weight = held
+        ? Infinity
+        : intensity / (1 + position.distanceToSquared(eye));
+      const index = weights[0] <= weights[1] ? 0 : 1;
+      if (weight <= weights[index]) return;
+      weights[index] = weight;
+      lights[index].position.copy(position);
+      lights[index].intensity = intensity;
+    },
+  };
+}
 
 export function muzzleFlash(weapon: WeaponId) {
+  const { size, intensity } = bursts[weapon];
   const phase = { value: 0 },
-    seed = { value: 0 },
-    spill = { value: 0 };
+    seed = { value: 0 };
   const material = new ShaderMaterial({
-    uniforms: { phase, seed, size: { value: sizes[weapon] } },
+    uniforms: { phase, seed, size: { value: size } },
     vertexShader,
     fragmentShader,
     transparent: true,
@@ -107,31 +138,8 @@ export function muzzleFlash(weapon: WeaponId) {
   mesh.position.set(0, boreY, WEAPONS[weapon].muzzleZ);
   mesh.visible = false;
   let lastShot = -Infinity;
-  // Bounce warm light onto the front of the weapon without adding a
-  // point light to every material in the entire facility.
-  const illuminate: MeshStandardMaterial["onBeforeCompile"] = (shader) => {
-    shader.uniforms.spill = spill;
-    shader.uniforms.muzzle = { value: mesh.position };
-    shader.vertexShader =
-      "uniform vec3 muzzle; varying float muzzleLight;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-      vec3 toFlash = muzzle - position - vec3(0., 0., .035);
-      muzzleLight = (.18 + max(0., dot(normal, normalize(toFlash)))) /
-                    (1. + 160. * dot(toFlash,toFlash));`,
-      );
-    shader.fragmentShader =
-      "uniform float spill; varying float muzzleLight;\n" +
-      shader.fragmentShader.replace(
-        "#include <emissivemap_fragment>",
-        `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(1., .36, .065) * muzzleLight * spill;`,
-      );
-  };
   return {
     mesh,
-    illuminate,
     update(shot: number, age: number) {
       // A late frame or remote packet can miss the peak. Present it once,
       // but never replay a stale shot on pickup or reconnect.
@@ -142,7 +150,7 @@ export function muzzleFlash(weapon: WeaponId) {
       }
       mesh.visible = first || (age >= 0 && age < 0.044);
       phase.value = !mesh.visible ? 1 : first ? 0 : age / 0.044;
-      spill.value = (1 - phase.value) ** 2;
+      return intensity * (1 - phase.value) ** 2;
     },
   };
 }

@@ -1,3 +1,4 @@
+import { cosmeticCount } from "@/graphics/effects";
 import {
   BufferAttribute,
   BufferGeometry,
@@ -69,23 +70,20 @@ export class CeramicParticles {
     rotation: Quaternion,
     random: () => number,
     broken: boolean,
-    incoming?: [number, number, number],
+    incoming?: Vector3,
   ) {
     const normal = forward.clone().applyQuaternion(rotation);
     let cone: Quaternion | undefined;
-    if (
-      Array.isArray(incoming) &&
-      incoming.length === 3 &&
-      incoming.every(Number.isFinite)
-    ) {
-      const reflected = new Vector3(...incoming).normalize().reflect(normal);
+    if (incoming) {
+      const reflected = incoming.clone().reflect(normal);
       if (reflected.dot(normal) < 0) normal.negate();
       if (reflected.lengthSq())
         cone = new Quaternion().setFromUnitVectors(forward, reflected);
     }
     const count = broken ? 40 : 20;
-    if (this.particles.length + count > capacity)
-      this.particles.splice(0, this.particles.length + count - capacity);
+    const visible = cosmeticCount(count);
+    if (this.particles.length + visible > capacity)
+      this.particles.splice(0, this.particles.length + visible - capacity);
     for (let i = 0; i < count; i++) {
       const dust = i % 3 === 0;
       const a = random() * 2 * Math.PI;
@@ -93,6 +91,9 @@ export class CeramicParticles {
       // The fracture pattern uses the rest of this stream.
       const radius = random(),
         depth = random();
+      const life = dust ? 0.14 + random() * 0.12 : 0.18 + random() * 0.24;
+      const size = dust ? 0 : 0.006 + random() * 0.014;
+      if (i >= visible) continue;
       const velocity = new Vector3(Math.cos(a), Math.sin(a), 0);
       if (cone) {
         velocity.multiplyScalar(radius * (dust ? 0.08 : 0.17));
@@ -109,8 +110,8 @@ export class CeramicParticles {
         origin,
         velocity,
         age: 0,
-        life: dust ? 0.14 + random() * 0.12 : 0.18 + random() * 0.24,
-        size: dust ? 0 : 0.006 + random() * 0.014,
+        life,
+        size,
       });
     }
   }

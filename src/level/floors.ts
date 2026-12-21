@@ -1,16 +1,21 @@
 import { cementVariation } from "./concrete";
 import { MeshStandardMaterial, Vector2, type Texture } from "three";
-import { roomProjection, type RoomProbe } from "./reflections";
+import {
+  reflectionQuality,
+  roomProjection,
+  type RoomProbe,
+} from "./reflections";
 import { floorPaint } from "./floorPaint";
 
 // Reflect the eye ray into a box matching the actual room footprint. A coarse
 // mip represents the broad highlights of a honed or lacquered floor.
 const reflection = /* glsl */ `
-  if (vFloorPoint.y > -0.001) {
+  if (reflectionQuality>=2. && vFloorPoint.y > -0.001) {
     vec3 reflected = normalize(vFloorPoint-cameraPosition);
     reflected.y = max(0.0001,-reflected.y);
     vec3 hit = roomHit(vFloorPoint,reflected,0.04);
     float level=clamp(roughnessFactor*6.5+0.035*hit.z,1.45,3.25)+1.;
+    if(reflectionQuality<3.) level=4.;
     vec3 roomLight=textureLod(roomAtlas,hit.xy,level).rgb;
     float grazing=pow(1.-clamp(reflected.y,0.,1.),3.);
     float strength=(0.13+0.41*grazing)*(1.-roughnessFactor);
@@ -47,7 +52,7 @@ export function floorFinish(
   if (zone === "court")
     material.defines = { ...material.defines, MAPLE_COURT: 1 };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, uniforms, { reflectionQuality });
     // Reuse the albedo sample for duller seams and small differences in polish.
     shader.uniforms.baseGreen = {
       value: zone === "court" ? 0.49 : 0.37,

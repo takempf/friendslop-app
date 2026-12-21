@@ -3,7 +3,8 @@ import {
   MeshStandardMaterial,
   ShaderLib,
   Vector3,
-  type Texture,
+  Texture,
+  TextureLoader,
   type WebGLRenderer,
 } from "three";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -38,17 +39,38 @@ it("updates the packed panel data when a backboard lights up and fades", () => {
 });
 
 it("shares one correctly sized reflection map per room between the floor and glass", () => {
-  // Supply just the canvas drawing API. Three creates the actual materials and textures.
+  // Supply the canvas drawing API and stand in for image decoding.
   const noop = () => undefined;
+  const logo = new Texture<HTMLImageElement>();
+  const load = vi.spyOn(TextureLoader.prototype, "load").mockReturnValue(logo);
+  const strokeText = vi.fn();
+  const context = {
+    strokeText,
+    measureText: () => ({
+      width: 2000,
+      actualBoundingBoxAscent: 250,
+      actualBoundingBoxDescent: 5,
+    }),
+  };
   vi.stubGlobal("document", {
     createElement: () => ({
-      getContext: () => new Proxy({}, { get: () => noop }),
+      getContext: () =>
+        new Proxy(context, {
+          get: (ctx, key) => Reflect.get(ctx, key) ?? noop,
+        }),
     }),
   });
   onTestFinished(() => {
+    load.mockRestore();
     vi.unstubAllGlobals();
   });
   const palette = makePalette();
+  expect(load).toHaveBeenCalledWith("./friend-slop-3d.avif");
+  expect(strokeText.mock.calls.map(([text]) => text).join("")).toBe(
+    "FRIENDSLOP",
+  );
+  const artwork = vi.fn();
+  logo.addEventListener("dispose", artwork);
   const maps = new Set<Texture>();
   const disposed = vi.fn();
   for (const { zone, floor, ceiling } of rooms) {
@@ -76,7 +98,14 @@ it("shares one correctly sized reflection map per room between the floor and gla
     expect(shader.fragmentShader).toContain(
       "material.diffuseContribution * vPanelDiffuse",
     );
-    if (zone === "court") expect(shader.fragmentShader).toContain("floorInk(");
+    if (zone === "court") {
+      expect(shader.fragmentShader).toContain("floorInk(");
+      expect(shader.uniforms.courtLogo.value).toBe(logo);
+      expect(glass.uniforms.courtLogo.value).toBe(logo);
+      const lettering = shader.uniforms.courtLettering.value as Texture;
+      expect(glass.uniforms.courtLettering.value).toBe(lettering);
+      lettering.addEventListener("dispose", artwork);
+    }
     expect(shader.uniforms.roomAtlas.value).toBe(roomAtlas.value);
     expect(material).toHaveProperty("map", floorMap.value);
     maps.add(roomAtlas.value);
@@ -116,6 +145,7 @@ it("shares one correctly sized reflection map per room between the floor and gla
   expect(shader.fragmentShader).toContain("#undef RE_Direct_RectArea");
   expect(maps.size).toBe(rooms.length);
   palette.dispose();
+  expect(artwork).toHaveBeenCalledTimes(2);
   expect(cleanup).toHaveBeenCalledTimes(4);
   expect(disposed).toHaveBeenCalledTimes(2 * rooms.length);
 });

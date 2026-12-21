@@ -11,12 +11,14 @@ import {
 } from "@/components/HUD/Reticle/reticleCircleElement";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
 import { TARGETS } from "@/constants/range";
+import { gameConfig } from "@/config";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import {
   FiringRangeProvider,
   useRangeSession,
 } from "@/games/firingRange/FiringRangeProvider";
 import { SHOT_SCOPE } from "@/games/firingRange/RangeSession";
+import { flightPosition, MAX_DISTANCE } from "@/games/firingRange/ballistics";
 import { boreY } from "@/games/firingRange/gunModels";
 import { WEAPONS } from "@/games/firingRange/weapons";
 import { InputManager } from "@/input/InputManager";
@@ -68,9 +70,9 @@ it("projects the same trailing aim for the HUD, rifle and live round across a de
       reset() {},
       sample(out) {
         out.buttons.interact = frame === 1;
-        out.buttons.fire = frame === 4;
+        out.buttons.fire = frame === 4 || frame === 66;
         out.lookYaw = frame === 4 ? 0.15 : frame === 10 ? -0.08 : 0;
-        out.buttons.aim = frame === 10;
+        out.buttons.aim = frame >= 10 && frame <= 66;
       },
     },
   ]);
@@ -117,7 +119,7 @@ it("projects the same trailing aim for the HUD, rifle and live round across a de
     );
   }
   const mount = await createPhysicsScene();
-  const { advance, camera } = await mount(
+  const { advance, camera, setDpr } = await mount(
     <EquipmentProvider>
       <FiringRangeProvider>
         <Fixture />
@@ -168,6 +170,30 @@ it("projects the same trailing aim for the HUD, rifle and live round across a de
   while (frame < 10) tick();
   expect(dot.style.transform).toContain("48px");
   checkRing();
+  // Change the projection and drawing buffer while scoped. Once the
+  // handling spring settles, a live round should reach the dot in CSS pixels.
+  const fov = gameConfig.fov;
+  onTestFinished(() => {
+    gameConfig.fov = fov;
+  });
+  gameConfig.fov = 96;
+  setDpr(2);
+  while (frame < 66) tick();
+  checkRing();
+  expect(shots).toHaveBeenCalledTimes(2);
+  const shot = shots.mock.calls[1][0];
+  const origin = new Vector3().fromArray(shot.from);
+  const speed = new Vector3().fromArray(shot.velocity);
+  const goal = camera.position
+    .clone()
+    .addScaledVector(pose.direction, MAX_DISTANCE);
+  const flight = origin.distanceTo(goal) / speed.length();
+  const point = flightPosition(origin, speed, flight, new Vector3()).project(
+    camera,
+  );
+  const [dx, dy] = dot.style.transform.match(/[-.\d]+px/g)!.map(parseFloat);
+  expect(Math.abs(point.x * 400 - dx)).toBeLessThan(0.5);
+  expect(Math.abs(-point.y * 300 - dy)).toBeLessThan(0.5);
   tick();
   expect(dot.style.transform).toBe("");
 });

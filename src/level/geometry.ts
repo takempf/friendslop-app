@@ -372,7 +372,7 @@ export function batchRoom(room: Room) {
   return batchPieces(room, room.pieces);
 }
 
-function batchPieces(room: Room, pieces: Piece[], distant = false) {
+export function batchPieces(room: Room, pieces: Piece[], distant = false) {
   const batches = new Map<Finish, BufferGeometry[]>();
   const stoneBias = new Matrix3().makeRotation(0.29);
   for (const piece of pieces) {

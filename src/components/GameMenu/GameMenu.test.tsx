@@ -4,7 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audioManager } from "@/audio/AudioManager";
 import { navigate } from "@/input/navigation";
-import { gameConfig, updateConfig } from "@/config";
+import { gameConfig, updateConfig, updateGraphics } from "@/config";
+import {
+  graphicsSnapshot,
+  GRAPHICS_DEFAULTS,
+  loadGraphics,
+} from "@/graphics/settings";
 import { hint, resetPreferences } from "@/input/preferences";
 import { GameMenu } from "./GameMenu";
 import { PerspectiveCamera } from "three";
@@ -12,9 +17,17 @@ import { FrameTrace, summarizeTiming } from "@/gameplay/frameTrace";
 
 vi.mock("@/audio/AudioManager", () => ({
   audioManager: {
-    enumerateDevices: async () => [],
+    playMenu: vi.fn(),
+    enumerateDevices: async () => [
+      { kind: "audioinput", deviceId: "default", label: "" },
+      { kind: "audioinput", deviceId: "usb-mic", label: "USB Mic" },
+      { kind: "audiooutput", deviceId: "headphones", label: "Headphones" },
+    ],
+    setInputDevice: vi.fn(async () => {}),
+    setOutputDevice: vi.fn(async () => {}),
     getVolumes: () => ({ mic: 0 }),
     getPeerVolumes: () => ({}),
+    getVoiceState: vi.fn(() => ({ context: "running", playback: [] })),
     setMasterMuted: vi.fn(),
     setMicMuted: vi.fn(),
     setPeerMuted: vi.fn(),
@@ -22,20 +35,39 @@ vi.mock("@/audio/AudioManager", () => ({
   },
 }));
 
-vi.mock("@/sync/GameSyncProvider", () => ({
-  useGameSync: () => ({
-    myName: "Local",
-    myColorIndex: 0,
-    myEmojiIndex: 0,
-    connectedPeers: [{ id: 7, name: "Guest", colorIndex: 1, emojiIndex: 1 }],
-    audioBlocked: false,
-  }),
-}));
+vi.mock("@/sync/GameSyncProvider", () => {
+  const sync = { myId: 42, getVoicePeers: () => new Map() };
+  return {
+    useGameSync: () => ({
+      sync,
+      myName: "Local",
+      myColorIndex: 0,
+      myEmojiIndex: 0,
+      connectedPeers: [{ id: 7, name: "Guest", colorIndex: 1, emojiIndex: 1 }],
+      audioBlocked: false,
+    }),
+  };
+});
 
 function control(selector: string) {
   const element = document.querySelector<HTMLElement>(selector);
   if (!element) throw new Error(`Missing menu control ${selector}`);
   return element;
+}
+
+function sectionButton(name: string) {
+  const trigger = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"),
+  ).find((el) => el.textContent === name);
+  if (!trigger) throw Error(`Missing section ${name}`);
+  return trigger;
+}
+async function expandSection(name: string) {
+  const trigger = sectionButton(name);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => trigger.click());
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  return trigger;
 }
 
 async function clickTab(name: string) {
@@ -75,8 +107,132 @@ describe("Game menu", () => {
     vi.unstubAllGlobals();
   });
 
+  it("folds CRT and cloud controls independently and skips closed panels with the controller", async () => {
+    const initial = graphicsSnapshot(gameConfig);
+    try {
+      expect(audioManager.playMenu).not.toHaveBeenCalled();
+      await clickTab("Graphics");
+      expect(audioManager.playMenu).toHaveBeenCalledOnce();
+      expect(
+        sectionButton("Display & resolution").getAttribute("aria-expanded"),
+      ).toBe("true");
+      const world = await expandSection("World quality");
+      const clouds = await expandSection("Advanced clouds");
+      expect(document.body.textContent).toContain("Ray steps");
+      await expandSection("Retro effects");
+      expect(world.getAttribute("aria-expanded")).toBe("true");
+      expect(document.body.textContent).not.toContain("CRT settings");
+      await act(async () => control('[aria-label="CRT filter"]').click());
+      expect(audioManager.playMenu).toHaveBeenCalledTimes(5);
+      expect(
+        document.querySelector('[aria-label="CRT mask style"]'),
+      ).toBeNull();
+      const crt = sectionButton("CRT settings");
+      await act(async () => {
+        crt.focus();
+        navigate(0, onOpenChange);
+      });
+      expect(crt.getAttribute("aria-expanded")).toBe("true");
+      await act(async () => control('[aria-label="Cathode flicker"]').click());
+      await act(async () => {
+        crt.focus();
+        navigate(0, onOpenChange);
+      });
+      expect(crt.getAttribute("aria-expanded")).toBe("false");
+      expect(clouds.getAttribute("aria-expanded")).toBe("true");
+      expect(gameConfig.crtEnabled).toBe(true);
+      await act(async () => navigate(13, onOpenChange));
+      expect(document.activeElement).toBe(
+        sectionButton("Performance & diagnostics"),
+      );
+      await expandSection("CRT settings");
+      expect(
+        control('[aria-label="Cathode flicker"]').getAttribute("aria-checked"),
+      ).toBe("true");
+    } finally {
+      await act(async () => updateGraphics(initial));
+    }
+  });
+
+  it("keeps controller setup visible while folding stick and gyro adjustments", async () => {
+    await clickTab("Controls");
+    expect(control('[aria-label="Enable Gamepad"]')).toBeTruthy();
+    expect(document.body.textContent).toContain("Gyro Aim Mode");
+    expect(document.body.textContent).not.toContain("Stick Sensitivity");
+    expect(document.body.textContent).not.toContain("Gyro Sensitivity");
+    await expandSection("Stick settings");
+    await expandSection("Gyro settings");
+    expect(document.body.textContent).toContain("Stick Sensitivity");
+    expect(document.body.textContent).toContain("Gyro Sensitivity");
+  });
+
+  it("shows the logo and tracks presets, style, custom edits and restore with controller access", async () => {
+    const initial = graphicsSnapshot(gameConfig);
+    const openPicker = async (label: string) => {
+      const trigger = control(`[role="combobox"][aria-label="${label}"]`);
+      await act(async () => {
+        trigger.focus();
+        navigate(0, onOpenChange);
+      });
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      return trigger;
+    };
+    async function choose(label: string, choice: string) {
+      const trigger = await openPicker(label);
+      const item = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="option"]'),
+      ).find((el) => el.textContent === choice);
+      expect(item).toBeDefined();
+      await act(async () => item!.click());
+      expect(trigger.textContent).toContain(choice);
+    }
+    try {
+      expect(control('[role="dialog"] img').getAttribute("src")).toBe(
+        "./friend-slop-3d.avif",
+      );
+      await clickTab("Graphics");
+      expect(control('[aria-label="Quality preset"]').textContent).toContain(
+        "Balanced",
+      );
+      await choose("Quality preset", "High");
+      expect(gameConfig).toMatchObject({
+        shadowSize: 2048,
+        antiAliasing: "hybrid",
+        crtEnabled: false,
+      });
+      await choose("Visual style", "Classic");
+      expect(gameConfig.crtEnabled).toBe(true);
+      expect(control('[aria-label="Quality preset"]').textContent).toContain(
+        "High",
+      );
+      await expandSection("World quality");
+      await act(async () =>
+        control('[aria-label="Ambient occlusion (AO)"]').click(),
+      );
+      expect(control('[aria-label="Quality preset"]').textContent).toContain(
+        "Custom",
+      );
+      const restore = Array.from(document.querySelectorAll("button")).find(
+        (el) => el.textContent === "Restore graphics defaults",
+      );
+      await act(async () => restore!.click());
+      expect(graphicsSnapshot(gameConfig)).toEqual(GRAPHICS_DEFAULTS);
+      expect(loadGraphics(localStorage)).toEqual(GRAPHICS_DEFAULTS);
+      expect(control('[aria-label="Visual style"]').textContent).toContain(
+        "Clean",
+      );
+      const trigger = await openPicker("Quality preset");
+      await act(async () => navigate(1, onOpenChange));
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(onOpenChange).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => updateGraphics(initial));
+    }
+  });
+
   it("enables live measurements and downloads the paused capture locally", async () => {
     await clickTab("Graphics");
+    await expandSection("Performance & diagnostics");
     const toggle = control('[aria-label="Performance summary"]');
     const initial = gameConfig.diagnostics;
     const download = vi
@@ -103,6 +259,8 @@ describe("Game menu", () => {
         width: 1280,
         height: 720,
         sceneHeight: 640,
+        graphics: graphicsSnapshot(gameConfig),
+        frameTarget: 60,
         settings: {
           mouseSensitivity: 1,
           autoAimMouse: false,
@@ -110,7 +268,7 @@ describe("Game menu", () => {
           dither: true,
           ambientOcclusion: true,
           clouds: true,
-          shadowSize: 2048,
+          shadowSize: 2048 as const,
           showFps: false,
           showPerf: false,
         },
@@ -147,6 +305,7 @@ describe("Game menu", () => {
 
   it("persists ambient occlusion independently of the retro filters", async () => {
     await clickTab("Graphics");
+    await expandSection("World quality");
     const { ambientOcclusion, crtEnabled, ditherEnabled } = gameConfig;
     try {
       expect(document.body.textContent).toContain("Ambient occlusion (AO)");
@@ -219,7 +378,12 @@ describe("Game menu", () => {
         );
       });
       expect(gameConfig.sceneHeight).toBe(640);
+      await expandSection("Retro effects");
+      expect(document.body.textContent).not.toContain("CRT Output Resolution");
+      await act(async () => control('[aria-label="CRT filter"]').click());
+      await expandSection("CRT settings");
       expect(document.body.textContent).toContain("CRT Output Resolution");
+      await act(async () => control('[aria-label="CRT filter"]').click());
     } finally {
       await act(async () => updateConfig("sceneHeight", saved));
     }
@@ -287,6 +451,67 @@ describe("Game menu", () => {
     expect(picker.getAttribute("aria-expanded")).toBe("false");
     expect(onOpenChange).not.toHaveBeenCalled();
   });
+  it("remembers the chosen microphone and speaker after the menu remounts", async () => {
+    const pick = async (index: number, label: string) => {
+      const picker =
+        document.querySelectorAll<HTMLElement>('[role="combobox"]')[index];
+      await act(async () => {
+        picker.focus();
+        picker.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowDown",
+            code: "ArrowDown",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      const option = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="option"]'),
+      ).find((el) => el.textContent === label);
+      if (!option) throw new Error(`Missing device ${label}`);
+      await act(async () => option.click());
+    };
+    const shown = () =>
+      Array.from(
+        document.querySelectorAll('[role="combobox"]'),
+        (el) => el.textContent,
+      );
+    expect(shown()).toEqual(["Default microphone", "Default speaker"]);
+    await pick(0, "USB Mic");
+    await pick(1, "Headphones");
+    expect(audioManager.setInputDevice).toHaveBeenCalledExactlyOnceWith(
+      "usb-mic",
+    );
+    expect(audioManager.setOutputDevice).toHaveBeenCalledExactlyOnceWith(
+      "headphones",
+    );
+    expect(localStorage.getItem("friendslop_micDevice")).toBe("usb-mic");
+    expect(localStorage.getItem("friendslop_speakerDevice")).toBe("headphones");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () =>
+      root.render(<GameMenu open onOpenChange={onOpenChange} />),
+    );
+    expect(shown()).toEqual(["USB Mic", "Headphones"]);
+    await pick(0, "Default microphone");
+    expect(localStorage.getItem("friendslop_micDevice")).toBeNull();
+    expect(shown()[0]).toBe("Default microphone");
+  });
+
+  it("shows the default for a saved device that is no longer connected", async () => {
+    localStorage.setItem("friendslop_micDevice", "unplugged");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () =>
+      root.render(<GameMenu open onOpenChange={onOpenChange} />),
+    );
+    expect(document.querySelector('[role="combobox"]')?.textContent).toBe(
+      "Default microphone",
+    );
+    expect(localStorage.getItem("friendslop_micDevice")).toBe("unplugged");
+  });
+
   it("applies each mute once and reflects it in the switch and stored preferences", async () => {
     const output = control('[role="switch"][aria-label="Sound output"]');
     expect(output.getAttribute("aria-checked")).toBe("true");
@@ -306,6 +531,54 @@ describe("Game menu", () => {
     expect(localStorage.getItem("friendslop_micMuted")).toBe("true");
   });
 
+  it("samples voice only on request, including while playing, and stops on export", async () => {
+    const button = (name: string) =>
+      Array.from(document.querySelectorAll("button")).find(
+        (el) => el.textContent === name,
+      )!;
+    const download = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    const blob = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:voice");
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      expect(audioManager.getVoiceState).not.toHaveBeenCalled();
+      await act(async () => button("Start voice check").click());
+      await act(async () =>
+        root.render(
+          <StrictMode>
+            <GameMenu open={false} onOpenChange={onOpenChange} />
+          </StrictMode>,
+        ),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(121000);
+      });
+      await act(async () =>
+        root.render(
+          <StrictMode>
+            <GameMenu open onOpenChange={onOpenChange} />
+          </StrictMode>,
+        ),
+      );
+      await act(async () => button("Stop and save JSON").click());
+      expect(download.mock.instances[0]).toMatchObject({
+        download: "summit-voice.json",
+      });
+      const data = JSON.parse(await (blob.mock.calls[0][0] as Blob).text());
+      expect(data.samples).toHaveLength(120);
+      expect(data.samples[0]).toMatchObject({ context: "running", peers: [] });
+      expect(data.localId).toBe(42);
+      vi.clearAllMocks();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(audioManager.getVoiceState).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      download.mockRestore();
+      blob.mockRestore();
+    }
+  });
+
   it("keeps peer mute separate from master output across tab changes", async () => {
     await clickTab("Players");
     const peer = '[role="switch"][aria-label="Voice audio for Guest"]';
@@ -317,7 +590,8 @@ describe("Game menu", () => {
     await clickTab("Controls");
     expect(control("table").textContent).toContain("WASD");
     await clickTab("Graphics");
-    expect(control('[aria-label="CRT mask style"]')).toBeTruthy();
+    await expandSection("Retro effects");
+    expect(control('[aria-label="CRT filter"]')).toBeTruthy();
     await clickTab("Players");
     expect(control(peer).getAttribute("aria-checked")).toBe("false");
   });

@@ -9,6 +9,7 @@ const slots = Object.values(EQUIPMENT);
 export function fitsRack(id: number, slot: number) {
   const item = EQUIPMENT[id],
     seat = EQUIPMENT[slot];
+  if (item?.automatic || seat?.automatic) return id === slot;
   return (
     !!item &&
     !!seat &&
@@ -75,5 +76,6 @@ export function placeOnRack(
   body.setRotation(rackRotation, true);
   body.setNextKinematicRotation(rackRotation);
   body.collider(0)?.setCollisionGroups(BALL_COLLISION_GROUPS);
+  if (EQUIPMENT[id].automatic) body.setEnabled(false);
   occupied[id] = slot;
 }

@@ -6,30 +6,40 @@ import {
   useRapier,
 } from "@react-three/rapier";
 import type { RapierRigidBody } from "@react-three/rapier";
-import { useEffect, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useFrame } from "@react-three/fiber";
 import { useEquipment } from "@/gameplay/EquipmentContext";
+import { EQUIPMENT } from "@/gameplay/equipment";
+import { ChallengeContext } from "@/games/basketball/challenge";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import {
   BALL_RADIUS,
   BALL_MASS,
   COURT,
-  BALL_COUNT,
+  BALL_IDS,
+  CHALLENGE_BALL_IDS,
+  RACK_BALL_IDS,
   RACK_SLOT_POSITIONS,
 } from "@/constants/basketball";
 import { courtHeight } from "@/level/court";
 import { impactTags } from "@/level/impactSurface";
 import { BALL_COLLISION_GROUPS } from "@/constants/physics";
-import {
-  sharedOutlineMat,
-  sharedStrokeMat,
-  updateOutlineResolution,
-} from "@/utils/outlineMaterial";
+import { sharedOutlineMat, sharedStrokeMat } from "@/utils/outlineMaterial";
 import { audioManager } from "@/audio/AudioManager";
 import { createBasketballs } from "./basketball";
 import { createBallShadows } from "./shadows";
 
 type BounceSurface = "floor" | "wall" | "backboard" | "rim" | "window";
+
+function showIssuedBall(mesh: THREE.Object3D | null, slot: number) {
+  if (mesh) mesh.visible = slot < 0;
+}
 
 function detectSurface(
   pos: { y: number; z: number },
@@ -53,13 +63,22 @@ export function Basketballs({ environment }: { environment?: THREE.Texture }) {
   const {
     bodyRefs,
     ownedEntityIds,
+    registerBody,
     registerVisual,
     visualRefs,
     grabCandidateRef,
+    heldEntityRef,
     rackSlots,
     releaseFromRack,
   } = useEquipment();
-  const { broadcastSoundEvent } = useGameSync();
+  const { broadcastSoundEvent, remoteEntityStates } = useGameSync();
+  const game = useContext(ChallengeContext);
+  const [reserve, setReserve] = useState(false);
+  const ids = reserve ? BALL_IDS : RACK_BALL_IDS;
+  // Rapier removes the bodies on unmount without passing null to their refs.
+  useLayoutEffect(() => {
+    if (!reserve) for (const id of CHALLENGE_BALL_IDS) registerBody(id, null);
+  }, [reserve, registerBody]);
   const outlines = useRef<(THREE.Group | null)[]>([]);
   const [ball] = useState(() => createBasketballs(environment));
   const [shadows] = useState(createBallShadows);
@@ -73,29 +92,45 @@ export function Basketballs({ environment }: { environment?: THREE.Texture }) {
   );
 
   // Velocity sampled at end of each frame — used as pre-collision speed estimate
-  const prevVelocities = useRef(
-    RACK_SLOT_POSITIONS.map(() => ({ x: 0, y: 0, z: 0 })),
-  );
+  const prevVelocities = useRef(BALL_IDS.map(() => ({ x: 0, y: 0, z: 0 })));
   // Debounce each surface independently so the rim can follow the board immediately.
   const physicsTime = useRef(0);
   useAfterPhysicsStep((world) => {
     physicsTime.current += world.timestep;
   });
   const lastBounce = useRef(
-    RACK_SLOT_POSITIONS.map((): Partial<Record<BounceSurface, number>> => ({})),
+    BALL_IDS.map((): Partial<Record<BounceSurface, number>> => ({})),
   );
 
-  useFrame(({ gl }) => {
-    // The reset button also uses these screen-space outline materials.
-    updateOutlineResolution(gl);
-    const candidate = grabCandidateRef.current;
-    for (let i = 0; i < BALL_COUNT; i++) {
+  useFrame(() => {
+    // Rapier interpolates even disabled bodies. Mount this stock only for a
+    // local or remote round and keep it until the last rebound has settled.
+    if (game) {
+      const needed =
+        game.active ||
+        CHALLENGE_BALL_IDS.some((id) => {
+          if (rackSlots.current[id] < 0) return true;
+          const remote = remoteEntityStates.current.get(id);
+          return (
+            remote &&
+            remote.rackSlot === undefined &&
+            !ownedEntityIds.current.has(id)
+          );
+        });
+      if (needed !== reserve) setReserve(needed);
+    }
+    const candidate = heldEntityRef.current < 0 ? grabCandidateRef.current : -1;
+    for (const [index, i] of ids.entries()) {
       const outline = outlines.current[i];
       if (outline) outline.visible = i === candidate;
       const ballRef = bodyRefs.current[i];
       if (!ballRef) continue;
 
       const slot = rackSlots.current[i];
+      if (EQUIPMENT[i].automatic) {
+        showIssuedBall(visualRefs.current[i], slot);
+        if (slot >= 0) continue;
+      }
       if (slot >= 0) {
         // --- Rack ball: keep kinematic at slot position ---
         const sp = RACK_SLOT_POSITIONS[slot];
@@ -134,7 +169,7 @@ export function Basketballs({ environment }: { environment?: THREE.Texture }) {
       } else {
         // Snapshot velocity after physics step — available as pre-collision speed next frame
         const v = ballRef.linvel();
-        prevVelocities.current[i] = v;
+        prevVelocities.current[index] = v;
       }
     }
   });
@@ -147,14 +182,16 @@ export function Basketballs({ environment }: { environment?: THREE.Texture }) {
         material={shadows.material}
         onBeforeRender={() => shadows.update(visualRefs.current)}
       />
-      {RACK_SLOT_POSITIONS.map((pos, i) => (
+      {ids.map((i, index) => (
         <RigidBody
           key={i}
           ref={(ref: RapierRigidBody | null) => {
-            bodyRefs.current[i] = ref;
+            registerBody(i, ref);
+            if (ref && EQUIPMENT[i].automatic && rackSlots.current[i] >= 0)
+              ref.setEnabled(false);
           }}
           type="kinematicPosition"
-          position={pos}
+          position={EQUIPMENT[i].spawn}
           colliders={false}
           mass={BALL_MASS}
           userData={impactTags.ball}
@@ -169,11 +206,11 @@ export function Basketballs({ environment }: { environment?: THREE.Texture }) {
             const p = ballRef.translation();
             const surface = detectSurface(p, other.rigidBody?.userData);
             const now = physicsTime.current;
-            const last = lastBounce.current[i];
+            const last = lastBounce.current[index];
             if (now - (last[surface] ?? -Infinity) < 0.08) return;
             last[surface] = now;
 
-            const pv = prevVelocities.current[i];
+            const pv = prevVelocities.current[index];
             const impactSpeed = Math.sqrt(
               pv.x * pv.x + pv.y * pv.y + pv.z * pv.z,
             );
@@ -196,27 +233,30 @@ export function Basketballs({ environment }: { environment?: THREE.Texture }) {
           <mesh
             ref={(mesh) => registerVisual(i, mesh)}
             geometry={ball.geometry}
-            {...ball.cover(i)}
+            {...(EQUIPMENT[i].automatic ? ball.competition : ball.cover(i))}
+            visible={!EQUIPMENT[i].automatic}
             castShadow
             receiveShadow
           >
-            <group
-              ref={(group) => {
-                outlines.current[i] = group;
-              }}
-              visible={false}
-            >
-              <mesh
-                renderOrder={1}
-                geometry={ball.geometry}
-                material={sharedStrokeMat}
-              />
-              <mesh
-                renderOrder={2}
-                geometry={ball.geometry}
-                material={sharedOutlineMat}
-              />
-            </group>
+            {!EQUIPMENT[i].automatic && (
+              <group
+                ref={(group) => {
+                  outlines.current[i] = group;
+                }}
+                visible={false}
+              >
+                <mesh
+                  renderOrder={1}
+                  geometry={ball.geometry}
+                  material={sharedStrokeMat}
+                />
+                <mesh
+                  renderOrder={2}
+                  geometry={ball.geometry}
+                  material={sharedOutlineMat}
+                />
+              </group>
+            )}
           </mesh>
         </RigidBody>
       ))}

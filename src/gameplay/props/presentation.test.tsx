@@ -88,21 +88,26 @@ it("keeps a carried crate steady relative to a strafing camera across uneven fra
       </FiringRangeProvider>
     </EquipmentProvider>,
   );
+  const outline = scene.getObjectByName("Item outline")!;
+  const crates = scene.getObjectByName("props:crate") as InstancedMesh;
   advance(0);
   camera.lookAt(14.1, 0.38, -35);
   advance(0.1);
   // Targeting reads the broad phase from the previous physics step.
   advance(0.11);
   expect(prompt.textContent).toBe("Pick up");
+  expect(outline.visible).toBe(true);
+  expect(crates.instanceColor).toBeNull();
   grabbing = true;
   advance(0.12);
   grabbing = false;
   advance(0.14);
   expect(held!.current?.id).toBe(0);
   expect(prompt.textContent).toBe("");
+  expect(outline.visible).toBe(false);
+  expect(crates.instanceColor).toBeNull();
   camera.rotation.set(0, 0, 0);
   moving = true;
-  const crates = scene.getObjectByName("props:crate") as InstancedMesh;
   const matrix = new Matrix4(),
     position = new Vector3();
   const offsets: number[] = [];

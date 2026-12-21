@@ -57,7 +57,10 @@ export function PlayerController({
 }: {
   behaviors: EquipmentBehaviors;
   spawn: Spawn;
-  beforeInput: (deadlineMs: number, position: THREE.Vector3Like) => void;
+  beforeInput: (
+    deadlineMs: number,
+    position: THREE.Vector3Like,
+  ) => number | void;
   active: boolean;
 }) {
   const ref = useRef<RapierRigidBody>(null);
@@ -102,7 +105,7 @@ export function PlayerController({
     if (!body) return;
     const pos = body.translation();
     // World rules keep advancing while local controls are suspended.
-    beforeInput(command.deadlineMs, pos);
+    const pickup = beforeInput(command.deadlineMs, pos);
     const velocity = body.linvel();
     if (!active) {
       movement.reset();
@@ -145,7 +148,7 @@ export function PlayerController({
       command.frame.moveX = command.frame.moveY = 0;
       body.setLinvel({ x: 0, y: velocity.y, z: 0 }, true);
     } else body.setLinvel(movement.step(command, grounded, velocity.y), true);
-    stepEquipment(command, pos, eyeHeight(), movement.sprinting);
+    stepEquipment(command, pos, eyeHeight(), movement.sprinting, pickup);
   });
 
   useAfterPhysicsStep(() => {

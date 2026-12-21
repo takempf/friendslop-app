@@ -25,10 +25,11 @@ import { useGunBehavior } from "./useGunBehavior";
 import { RangeEffects } from "./RangeEffects";
 import { impactSpray, type ImpactParticles } from "./ImpactParticles";
 import { IMPACT_SCOPE, SHOT_SCOPE, RangeSession } from "./RangeSession";
-import { flightPosition } from "./ballistics";
+import { flightPosition, MAX_DISTANCE } from "./ballistics";
 import { boreY, ejectionTime } from "./gunModels";
 import { WEAPONS } from "./weapons";
 import { audioManager } from "@/audio/AudioManager";
+import { RANGE, TARGETS } from "@/constants/range";
 
 extend({
   CylinderGeometry,
@@ -143,6 +144,47 @@ it("ejects a single spinning case through the open port and rings where it lands
   expect(mesh.count).toBe(0);
 });
 
+it("hears a mine on the far target once, beyond the gunshot cutoff", async () => {
+  const mount = await createPhysicsScene();
+  const { camera, advance } = await mount(
+    <FiringRangeProvider now={() => 1}>
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  onTestFinished(() => {
+    vi.clearAllMocks();
+  });
+  camera.position.set(RANGE.x, 1.6, RANGE.firingLine);
+  advance(0);
+  const { x, y, z } = TARGETS.at(-1)!;
+  const from = [x, y, z];
+  const mine = { id: "mine", time: 1, from, weapon: "dragon", explosion: true };
+  sync.world.receive(SHOT_SCOPE, mine);
+  sync.world.receive(SHOT_SCOPE, mine);
+  sync.world.receive(SHOT_SCOPE, {
+    ...mine,
+    id: "rifle",
+    explosion: false,
+    velocity: [0, 0, -260],
+  });
+  sync.world.receive(SHOT_SCOPE, { ...mine, id: "stale", time: 0.6 });
+  sync.world.receive(SHOT_SCOPE, {
+    ...mine,
+    id: "distant",
+    from: [RANGE.x, 1, RANGE.firingLine - MAX_DISTANCE - 1],
+  });
+  expect(audioManager.playWeaponSound).toHaveBeenCalledExactlyOnceWith(
+    from,
+    "explosion",
+  );
+  const backstop = [RANGE.x, 1, RANGE.back + 1];
+  sync.world.receive(SHOT_SCOPE, { ...mine, id: "backstop", from: backstop });
+  expect(audioManager.playWeaponSound).toHaveBeenLastCalledWith(
+    backstop,
+    "explosion",
+  );
+});
+
 it("aligns launch and moving tracers with the held barrel, including recoil on the next shot", async () => {
   let range!: RangeSession;
   let gun!: ReturnType<typeof useGunBehavior>;
@@ -197,6 +239,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     rotation = new Quaternion();
   function tick(i: number) {
     now = 4 + i * PHYSICS_STEP;
+    if (i > 0) camera.position.x += 5 * PHYSICS_STEP;
     range.advanceBullets(now, () => undefined);
     range.update(now, camera.position, "dragon");
     gun.use!({
@@ -209,7 +252,6 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
       targetIndex: 0,
       deadlineMs: 0,
       manualAim: false,
-      moving: true,
       sprinting: false,
       delta: PHYSICS_STEP,
       firing: true,
@@ -280,6 +322,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   expect(audioManager.playTargetHit).toHaveBeenCalledExactlyOnceWith(
     expect.any(Array),
     true,
+    true,
   );
   const second = tick(6);
   checkBarrel(1, second);
@@ -289,12 +332,12 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     .clone()
     .add(new Vector3(0.25, 0, 0))
     .toArray();
-  const cue = { id: "other-player", time: now, to, kind: "target" };
+  const cue = { id: "other-player", owner: 2, time: now, to, kind: "target" };
   sync.world.receive(IMPACT_SCOPE, cue);
   sync.world.receive(IMPACT_SCOPE, cue);
   sync.world.receive(IMPACT_SCOPE, { id: "wall", time: now, to });
   expect(audioManager.playTargetHit).toHaveBeenCalledTimes(2);
-  expect(audioManager.playTargetHit).toHaveBeenLastCalledWith(to, false);
+  expect(audioManager.playTargetHit).toHaveBeenLastCalledWith(to, false, false);
   expect(audioManager.playWeaponSound).toHaveBeenLastCalledWith(
     expect.any(Array),
     "rifle",
@@ -302,10 +345,15 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   expect(audioManager.playImpact).toHaveBeenCalledExactlyOnceWith(
     to,
     "concrete",
+    false,
   );
   for (const surface of ["glass", "soft"]) {
     sync.world.receive(IMPACT_SCOPE, { id: surface, time: now, to, surface });
-    expect(audioManager.playImpact).toHaveBeenLastCalledWith(to, surface);
+    expect(audioManager.playImpact).toHaveBeenLastCalledWith(
+      to,
+      surface,
+      false,
+    );
   }
   sync.world.receive(IMPACT_SCOPE, {
     id: "whip",
@@ -335,7 +383,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     };
     sync.world.receive(IMPACT_SCOPE, contact);
     sync.world.receive(IMPACT_SCOPE, contact);
-    expect(audioManager.playImpact).toHaveBeenLastCalledWith(to, surface);
+    expect(audioManager.playImpact).toHaveBeenLastCalledWith(to, surface, true);
   }
   sync.world.receive(IMPACT_SCOPE, {
     id: "old",

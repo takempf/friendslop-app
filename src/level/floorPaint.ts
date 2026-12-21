@@ -53,6 +53,18 @@ const strokes = /* glsl */ `
 `;
 
 const court = /* glsl */ `
+  uniform sampler2D courtLogo;
+  uniform sampler2D courtLettering;
+
+  // Take gradients before branching so the mip level stays continuous
+  // across the transparent edges, even when looking along the floor.
+  vec4 courtDecal(sampler2D image, vec2 offset, vec2 size) {
+    vec2 uv = offset/size;
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    if (any(greaterThan(abs(uv),vec2(0.5)))) return vec4(0.);
+    return textureGrad(image,uv+0.5,dx,dy);
+  }
+
   vec4 floorInk(vec2 point) {
     const float ft = ${foot};
     const float w = ${courtLines.width};
@@ -98,8 +110,27 @@ const court = /* glsl */ `
     ink = max(ink,rectInk(marks-vec2(3.25,13.)*ft,vec2(0.5*ft,w)));
     ink = max(ink,rectInk(vec2(x-side+1.5*ft,inbound-28.*ft),vec2(3.*ft,w)));
 
-    float stain = 0.14*step(key,0.)*(1.-ink);
-    return vec4((${rgb("#17212e")}*ink + ${rgb("#8e4c19")}*stain) / max(ink+stain,1e-5),ink+stain);
+    // Nine feet of paint outside the playing lines, with maple beyond it.
+    const float apron = 9.*ft;
+    float border = stripe(bounds-0.5*apron,apron);
+    float disk = stripe(center,12.*ft);
+    float trim = max(stripe(bounds-apron+0.16,2.*w),stripe(center-6.*ft+0.10,w));
+    vec3 blue = mix(${rgb("#123975")},${rgb("#ff8024")},trim);
+    blue = mix(blue,${rgb("#fffaf1")},stripe(bounds-0.075,w));
+
+    // Face the logo towards the low-Z entrance. Rotate each baseline name
+    // to read from midcourt and leave room for the post behind the basket.
+    vec4 logo = courtDecal(courtLogo,vec2(-local.x,local.y),vec2(6.4,3.36));
+    vec2 end = vec2(sign(local.x)*local.y,z-base-1.46);
+    vec4 name = courtDecal(courtLettering,end,vec2(14.,1.92));
+    blue = mix(blue,name.rgb,name.a);
+
+    // Composite in premultiplied color, then return straight alpha.
+    vec4 paint = vec4(${rgb("#8e4c19")},1.) * (0.14*step(key,0.));
+    paint = mix(paint,vec4(blue,1.),0.98*max(border,disk));
+    paint = mix(paint,vec4(${rgb("#17212e")},1.),ink);
+    paint = mix(paint,vec4(logo.rgb,1.),logo.a);
+    return vec4(paint.rgb/max(paint.a,1e-5),paint.a);
   }
 `;
 
@@ -155,13 +186,7 @@ const range = /* glsl */ `
     float gapToEdge = 0.5*lane-abs(u);
     float ticks = max(dashes(down,0.05,1.)*stripe(gapToEdge-0.28,0.24),
                       dashes(down,0.09,5.)*stripe(gapToEdge-0.56,0.8));
-    float ink = max(ticks*inside,border)*run;
-    float warning = max(dashes(across+0.85*down,0.21,0.46)*stripe(down+0.85,0.32),
-                        stripe(down+0.6,0.065))*inside;
-    float arrow = stripe(u,0.92)*max(stripe(down+3.34+abs(u)*0.68,0.11),
-                                    stripe(down+2.97+abs(u)*0.68,0.11))*inside;
-    return vec4(mix(${rgb("#303a41")},${rgb(signal.orange)},warning),
-                max(max(ink,warning),arrow));
+    return vec4(${rgb("#303a41")},max(ticks*inside,border)*run);
   }
 `;
 

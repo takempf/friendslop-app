@@ -1,3 +1,4 @@
+import type { VoicePeer } from "./voiceStats";
 import type { ISharedWorld } from "./ISharedWorld";
 export interface PlayerState {
   sampleMs?: number;
@@ -49,6 +50,7 @@ export interface IGameSync {
   connect(roomName: string, localStream?: MediaStream): Promise<void>;
   disconnect(): void;
   setLocalStream?(stream: MediaStream): void;
+  getVoicePeers(): Map<number, VoicePeer>;
 
   get myId(): number;
   get myName(): string;

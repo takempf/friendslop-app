@@ -1,8 +1,10 @@
+import { useThree } from "@react-three/fiber";
 import { useEffect, useState, type JSX } from "react";
 import { cloudNoise, marchFrag } from "./cloudField";
 import {
   type Data3DTexture,
   HalfFloatType,
+  UnsignedByteType,
   LinearFilter,
   Matrix4,
   Mesh,
@@ -45,7 +47,11 @@ const compositeFrag = /* glsl */ `
     vec4 l = texture2D(tClouds, vUv - vec2(uTexelSize.x, 0.0));
     vec4 r = texture2D(tClouds, vUv + vec2(uTexelSize.x, 0.0));
 
-    vec4 clouds = c * 0.4 + (u + d + l + r) * 0.15;
+    // Avoid blurring dense silhouettes into clear sky. Filter premultiplied
+    // colour and opacity with the same weights to prevent dark fringes.
+    vec4 delta=vec4(u.a,d.a,l.a,r.a)-c.a;
+    vec4 w=.15/(1.+24.*delta*delta);
+    vec4 clouds=(c*.4+u*w.x+d*w.y+l*w.z+r*w.w)/(.4+dot(w,vec4(1.)));
     if (clouds.a < 0.002) discard;
 
     // Un-premultiply linear color so standard tone mapping and sRGB colorspace conversion work correctly
@@ -69,7 +75,7 @@ type CloudResources = {
   bufferSize: Vector2;
 };
 
-function createResources(sky: Daylight): CloudResources {
+function createResources(sky: Daylight, hdr: boolean): CloudResources {
   const noise = cloudNoise();
 
   const marchMaterial = new ShaderMaterial({
@@ -97,7 +103,7 @@ function createResources(sky: Daylight): CloudResources {
   });
 
   const target = new WebGLRenderTarget(2, 2, {
-    type: HalfFloatType,
+    type: hdr ? HalfFloatType : UnsignedByteType,
     minFilter: LinearFilter,
     magFilter: LinearFilter,
     generateMipmaps: false,
@@ -145,8 +151,8 @@ function createResources(sky: Daylight): CloudResources {
 
 export type VolumetricCloudsProps = {
   sky: Daylight;
-  /** Raymarch resolution as a fraction of the target being rendered into. */
-  resolutionScale?: number;
+  /** Vertical raymarch budget in pixels, bounded by the current scene. */
+  targetHeight?: number;
   /** Samples along each view ray through the cloud layer. */
   marchSteps?: number;
   /** Samples along each shadow ray toward the sun. */
@@ -157,12 +163,15 @@ export type VolumetricCloudsProps = {
 
 export function VolumetricClouds({
   sky,
-  resolutionScale = 0.5,
+  targetHeight = 240,
   marchSteps = 42,
   lightSteps = 5,
   detailOctaves = 5,
 }: VolumetricCloudsProps): JSX.Element {
-  const [resources] = useState(() => createResources(sky));
+  const gl = useThree((state) => state.gl);
+  const [resources] = useState(() =>
+    createResources(sky, !!gl.extensions?.has("EXT_color_buffer_float")),
+  );
 
   // Compile fixed loop bounds for the selected quality settings.
   useEffect(() => {
@@ -225,14 +234,14 @@ export function VolumetricClouds({
       }
 
       // Bound the cost of the low-resolution pass even at native resolution.
-      const rawTargetH = bufferSize.y * resolutionScale;
-      const effectiveScale =
-        rawTargetH > MAX_CLOUD_HEIGHT
-          ? MAX_CLOUD_HEIGHT / bufferSize.y
-          : resolutionScale;
-
-      const width = Math.max(2, Math.round(bufferSize.x * effectiveScale));
-      const height = Math.max(2, Math.round(bufferSize.y * effectiveScale));
+      const height = Math.max(
+        2,
+        Math.min(bufferSize.y, MAX_CLOUD_HEIGHT, targetHeight),
+      );
+      const width = Math.max(
+        2,
+        Math.round((bufferSize.x * height) / Math.max(1, bufferSize.y)),
+      );
       // Let slow cloud drift update at 16 Hz when the camera is stationary.
       // During motion or zoom, use the current frame's ray for every pixel.
       const now = performance.now();
@@ -259,7 +268,7 @@ export function VolumetricClouds({
     return (): void => {
       compositeMesh.onBeforeRender = (): void => {};
     };
-  }, [resources, resolutionScale]);
+  }, [resources, targetHeight]);
 
   return <primitive object={resources.compositeMesh} />;
 }

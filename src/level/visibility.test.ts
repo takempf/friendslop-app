@@ -1,9 +1,84 @@
-import { PerspectiveCamera } from "three";
+import { PerspectiveCamera, Sphere, Vector3 } from "three";
 import { it, expect } from "vitest";
-import { exteriorVisible } from "./visibility";
+import { exteriorVisible, facilityView } from "./visibility";
+import { gates } from "./fixtures";
 import { RANGE } from "@/constants/range";
 import { COURT } from "@/constants/basketball";
-import { LAB } from "@/constants/lab";
+import { BLAST_BAY, LAB } from "@/constants/lab";
+
+it("keeps lab props alongside the court when the court is hidden", () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 2600);
+  const barrel = new Sphere(new Vector3(...BLAST_BAY.rear), 0.6);
+  camera.position.set(BLAST_BAY.x, 1.83, LAB.z);
+  camera.lookAt(barrel.center);
+  const view = facilityView(camera);
+  expect(view.rooms.court).toBe(false);
+  expect(view.seesSphere(barrel)).toBe(true);
+});
+
+it("clips props behind a jamb even when the room and prop are in the frustum", () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 2600);
+  camera.position.set(6, 1.83, LAB.z);
+  camera.lookAt(LAB.back, 2, LAB.z);
+  const view = facilityView(camera);
+  const prop = new Sphere(new Vector3(-10, 2, -11), 0.5);
+  expect(view.rooms.lab).toBe(true);
+  expect(view.frustum.intersectsSphere(prop)).toBe(true);
+  expect(view.seesSphere(prop)).toBe(false);
+  prop.center.z = LAB.z;
+  expect(view.seesSphere(prop)).toBe(true);
+  prop.center.set(LAB.entrance - 0.2, 2, LAB.z + gates.lab.width / 2);
+  expect(view.seesSphere(prop)).toBe(true);
+});
+
+it("clips the second doorway against the first and keeps the view through aligned gates", () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 2600);
+  camera.position.set(-34, 1.83, -19);
+  camera.lookAt(6, 2, -20);
+  const view = facilityView(camera);
+  expect(view.rooms).toEqual({
+    lab: true,
+    atrium: true,
+    court: false,
+    range: false,
+  });
+  expect(view.exterior).toBe(true);
+  expect(view.seesSphere(new Sphere(new Vector3(6, 2, -50), 1))).toBe(false);
+  camera.position.set(6, 1.83, -70);
+  camera.lookAt(6, 2, 1);
+  expect(facilityView(camera).rooms).toEqual({
+    range: true,
+    atrium: true,
+    court: true,
+    lab: false,
+  });
+  camera.lookAt(6, 2, -90);
+  expect(facilityView(camera).rooms).toEqual({
+    range: true,
+    atrium: false,
+    court: false,
+    lab: false,
+  });
+});
+
+it("keeps both sides of a threshold visible for narrow and wide lenses", () => {
+  for (const [key, gate] of Object.entries(gates)) {
+    const [x, , z] = gate.center;
+    for (const fov of [14, 70, 115])
+      for (const d of [-0.35, 0, 0.35]) {
+        const camera = new PerspectiveCamera(fov, 16 / 9, 0.1, 2600);
+        camera.position.set(
+          x + Math.sin(gate.yaw) * d,
+          1.83,
+          z + Math.cos(gate.yaw) * d,
+        );
+        camera.rotation.y = gate.yaw + Math.PI / 2;
+        const view = facilityView(camera);
+        expect(view.rooms.atrium).toBe(true);
+        expect(view.rooms[key as keyof typeof gates]).toBe(true);
+      }
+  }
+});
 
 it("skips the sky behind the gallery wall but keeps both actual sightlines", () => {
   const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 2600);

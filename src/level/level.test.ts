@@ -244,9 +244,66 @@ it("avoids spawning a late joiner inside peers occupying the preferred slots", (
   const peers = Array.from({ length: 7 }, (_, i) => atriumSpawn(i));
   expect(atriumSpawn(8, peers)).toEqual(atriumSpawn(7));
 });
+it("rounds the exposed obsidian edges at the firing line and supports gear across each top", () => {
+  const range = rooms.find((r) => r.zone === "range")!;
+  const slabs = range.pieces
+    .filter((p) => "center" in p)
+    .filter(
+      ({ center: [x, y, z] }) =>
+        y > 0 &&
+        y < 2 &&
+        Math.abs(x - RANGE.x) <= 1.5 * RANGE.laneWidth &&
+        Math.abs(z - RANGE.firingLine) < 2.1,
+    );
+  expect(slabs).toHaveLength(7);
+  expect(slabs.every((p) => p.finish === "obsidian")).toBe(true);
+
+  const batches = batchRoom(range);
+  const stone = new Mesh(
+    batches.find((b) => b.finish === "obsidian")!.geometry,
+    new MeshBasicMaterial(),
+  );
+  const radius = 0.035;
+  function edge(center: Vector3, normal: Vector3) {
+    normal.normalize();
+    const probe = new Raycaster(
+      center.addScaledVector(normal, 0.1),
+      normal.clone().negate(),
+    );
+    const [hit] = probe.intersectObject(stone);
+    expect(hit.distance).toBeCloseTo(0.1 - radius, 4);
+    expect(hit.normal?.dot(normal)).toBeCloseTo(1, 4);
+  }
+  try {
+    for (const {
+      center: [x, , z],
+      size: [w, h, d],
+    } of slabs) {
+      const divider = d > w;
+      expect(h).toBeCloseTo(divider ? 1.6 : 1.1);
+      expect(ray([x, 2, z], [x, 0, z])?.timeOfImpact).toBeCloseTo(2 - h);
+      for (const s of [-1, 1]) {
+        edge(
+          new Vector3(x, h - radius, z + s * (d / 2 - radius)),
+          new Vector3(0, 1, s),
+        );
+        if (divider)
+          edge(
+            new Vector3(x + s * (w / 2 - radius), h - radius, z),
+            new Vector3(s, 1, 0),
+          );
+      }
+    }
+  } finally {
+    stone.material.dispose();
+    for (const { geometry } of batches) geometry.dispose();
+  }
+});
+
 it("opens all three booths onto two targets and contains each shot at the new backstop", () => {
   const room = rooms.find((r) => r.zone === "range")!;
-  expect(room.floor.size).toEqual([28, 0.5, 72]);
+  expect(room.floor.size).toEqual([28, 0.5, 120]);
+  expect(RANGE.firingLine - RANGE.back).toBeGreaterThan(100);
   for (const [i, { lane }] of TARGETS.entries()) {
     const target = targetAt(i, undefined, 0).point;
     const x = LANES[lane];
@@ -610,7 +667,7 @@ it("keeps both alcove lights inside their openings on the finished wall mesh", (
 
 it("seats all eight balls in round divots within reach on either side of the door", () => {
   for (const item of Object.values(EQUIPMENT)) {
-    if (item.kind !== "basketball") continue;
+    if (item.kind !== "basketball" || item.automatic) continue;
     const [x, y, z] = item.spawn;
     const depth = (u: number, v: number) =>
       ray([x + u, 1.5, z + v], [x + u, 0, z + v])!.timeOfImpact -
@@ -777,7 +834,7 @@ it("aligns downward area lights with the faces of each bank of ceiling panels", 
   expect(group.children).toHaveLength(6);
   for (const room of rooms) {
     expect(room.diffusers).toHaveLength(
-      { court: 4, atrium: 2, range: 12, lab: 9 }[room.zone],
+      { court: 4, atrium: 2, range: 20, lab: 9 }[room.zone],
     );
     for (const {
       center: [x, y, z],
@@ -911,7 +968,7 @@ it.each([
   { zone: "court", count: 4, ribs: null, axis: 2 },
   { zone: "lab", count: 2, ribs: 48, axis: 0 },
   { zone: "lab", count: 16, ribs: 34, axis: 2 },
-  { zone: "range", count: 12, ribs: 72, axis: 0 },
+  { zone: "range", count: 20, ribs: 72, axis: 0 },
 ])(
   "maps fluting onto $count flat panels in the $zone concrete mesh",
   ({ zone, count, ribs, axis }) => {

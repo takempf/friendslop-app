@@ -3,6 +3,7 @@ import { LAB_STANDS, RANGE_STANDS } from "@/constants/weaponStands";
 import {
   BALL_MASS,
   BALL_RADIUS,
+  CHALLENGE_BALL_IDS,
   RACK_SLOT_POSITIONS,
 } from "@/constants/basketball";
 import { WEAPONS, type WeaponId } from "@/games/firingRange/weapons";
@@ -16,14 +17,27 @@ export interface EquipmentDefinition {
   rackRotation: Quaternion;
   variant?: WeaponId;
   handling: Handling;
+  /** Issued by a game only. Its home slot is hidden storage, never a pickup. */
+  automatic?: boolean;
 }
 
-const balls: EquipmentDefinition[] = RACK_SLOT_POSITIONS.map((spawn, id) => ({
-  id,
-  kind: "basketball",
-  rackRotation: new Quaternion(),
-  handling: { massKg: BALL_MASS, lengthM: BALL_RADIUS * 2 },
-  spawn,
+function basketball(
+  spawn: EquipmentDefinition["spawn"],
+  id: number,
+): EquipmentDefinition {
+  return {
+    id,
+    kind: "basketball",
+    rackRotation: new Quaternion(),
+    handling: { massKg: BALL_MASS, lengthM: BALL_RADIUS * 2 },
+    spawn,
+  };
+}
+
+const balls = RACK_SLOT_POSITIONS.map(basketball);
+const challengeBalls: EquipmentDefinition[] = CHALLENGE_BALL_IDS.map((id) => ({
+  ...basketball([0, -10, 0], id),
+  automatic: true,
 }));
 
 // IDs 8–15 and 22 are retired. Never shift a live network identity into an old slot.
@@ -68,7 +82,7 @@ export const LAB_GUNS = LAB_STANDS.map(({ weapon, x, z, side }, i) =>
 );
 export const GUNS = [...rangeGuns, ...LAB_GUNS];
 
-const definitions = [...balls, ...GUNS];
+const definitions = [...balls, ...GUNS, ...challengeBalls];
 export const EQUIPMENT: Record<number, EquipmentDefinition> =
   Object.fromEntries(definitions.map((item) => [item.id, item]));
 export const EQUIPMENT_CAPACITY =

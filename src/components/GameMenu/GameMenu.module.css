@@ -48,7 +48,8 @@
   gap: var(--tk-space-3);
   padding: 0;
   overflow: hidden;
-  --inset: clamp(var(--tk-space-3), 4vw, var(--tk-space-4));
+  --inset: var(--tk-space-4);
+  --side: clamp(1.125rem, 6vw, 1.75rem);
 }
 .header {
   display: flex;
@@ -56,14 +57,19 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--tk-space-2);
-  padding: var(--inset) var(--inset) 0;
+  padding: var(--inset) var(--side) 0;
 }
 .title {
-  font-family: var(--tk-font-display);
-  font-stretch: var(--tk-display-stretch);
-  font-size: var(--tk-text-xl);
-  line-height: 1;
-  text-transform: uppercase;
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+.title img {
+  display: block;
+  width: min(100%, 10rem);
+  height: clamp(2.5rem, 9vh, 5rem);
+  object-fit: contain;
+  object-position: left center;
 }
 .header button {
   min-width: 6rem;
@@ -75,7 +81,7 @@
 }
 .tabList {
   flex: none;
-  margin-inline: var(--inset);
+  margin-inline: var(--side);
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -92,7 +98,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: var(--inset);
+  padding: var(--inset) var(--side);
 }
 @media (max-height: 30rem) {
   .popup :global(.tk-dialog-body) {

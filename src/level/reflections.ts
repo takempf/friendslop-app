@@ -1,3 +1,4 @@
+import { gameConfig } from "@/config";
 import {
   CanvasTexture,
   DataTexture,
@@ -146,7 +147,13 @@ export type RoomProbe = ReturnType<typeof roomProbe>;
 
 // Box projection keeps reflections anchored to the wall or ceiling as the
 // eye moves. The last tile represents the floor, sampled separately on glass.
+export const reflectionQuality = {
+  get value() {
+    return { off: 0, low: 1, medium: 2, high: 3 }[gameConfig.reflections];
+  },
+};
 export const roomProjection = /* glsl */ `
+  uniform float reflectionQuality;
   uniform vec3 roomCenter;
   uniform vec3 roomExtent;
   uniform sampler2D roomAtlas;

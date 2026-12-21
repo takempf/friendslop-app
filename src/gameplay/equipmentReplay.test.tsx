@@ -11,6 +11,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { BASKET_CUE } from "@/games/basketball/scoring";
+import { HANDLING_CUE } from "@/audio/handling";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { TouchSource } from "@/input/sources/TouchSource";
 import { GamepadSource } from "@/input/sources/GamepadSource";
@@ -83,6 +84,8 @@ it.each([
     world = new SharedWorld(owner, (scope, cue) => replica.receive(scope, cue));
     const flash = vi.fn();
     replica.listen(BASKET_CUE, flash);
+    const sounds = vi.fn();
+    replica.listen(HANDLING_CUE, sounds);
     const observed: OwnedSnapshot[] = [];
     replica.subscribeEntities(() =>
       observed.push(replica.getEntities().get(id)!),
@@ -228,6 +231,10 @@ it.each([
     }
     expect(tick).toBe(60);
     expect(broadcast).not.toHaveBeenCalled();
+    expect(sounds.mock.calls.map(([cue]) => cue.action)).toEqual([
+      "pickup",
+      "throw",
+    ]);
     expect(released).toHaveBeenCalledExactlyOnceWith(
       device === "gamepad" ? 33 : 32,
       expect.closeTo(6.6, 5),

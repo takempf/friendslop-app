@@ -9,6 +9,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Raycaster,
   Texture,
   Vector3,
 } from "three";
@@ -32,6 +33,7 @@ import { aimState } from "@/targeting/aimState";
 import { TargetingManager } from "@/targeting/TargetingManager";
 import { FirstPersonPlayer } from "../FirstPersonPlayer";
 import { FiringRange } from "./FiringRange";
+import { DistanceMarkers } from "./DistanceMarkers";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import { RangeHUD } from "./RangeHUD";
 import type { RangeSession } from "./RangeSession";
@@ -57,6 +59,52 @@ vi.mock("@/sync/GameSyncProvider", () => ({
 vi.mock("@/gameplay/WorldSign", () => ({ WorldSign: () => null }));
 vi.mock("./RangeEffects", () => ({ RangeEffects: () => null }));
 vi.mock("./Targets", () => ({ Targets: () => null }));
+
+it("labels both side walls near the ceiling at the measured distances from the firing line", async () => {
+  const fillText = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    fillText,
+    fillRect() {},
+    translate() {},
+  } as unknown as ReturnType<HTMLCanvasElement["getContext"]>);
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const mount = await createPhysicsScene();
+  const { scene } = await mount(<DistanceMarkers />);
+  const signs = scene.getObjectByName("range:distance-markers") as Mesh;
+  const labels = fillText.mock.calls
+    .map(([text]) => text)
+    .join("")
+    .split("m")
+    .filter(Boolean)
+    .map(Number);
+  expect(labels).toEqual([5, 10, 25, 50, 100]);
+  const { position } = signs.geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    expect(position.getY(i)).toBeGreaterThan(RANGE.ceiling - 2);
+    expect(position.getY(i)).toBeLessThan(RANGE.ceiling);
+    expect(Math.abs(position.getX(i) - RANGE.x)).toBeGreaterThan(
+      RANGE.laneWidth,
+    );
+  }
+  // Read the texture row on each face from inside the range.
+  const y = RANGE.ceiling - 1.1;
+  for (const [row, metres] of labels.entries()) {
+    const z = RANGE.firingLine - metres;
+    const pastPier = metres === 25 ? 2 : 0.4;
+    for (const side of [-1, 1]) {
+      const x = RANGE.x + side * (RANGE.halfWidth - RANGE.pierInset - pastPier);
+      const ray =
+        metres <= 10
+          ? new Raycaster(new Vector3(x, y, z), new Vector3(side, 0, 0))
+          : new Raycaster(new Vector3(x, y, z + 1), new Vector3(0, 0, -1));
+      const [hit] = ray.intersectObject(signs);
+      expect(hit.point.z).toBeCloseTo(z);
+      expect(hit.uv!.y).toBeCloseTo(1 - (row + 0.5) / labels.length, 4);
+    }
+  }
+});
 
 it("routes the physical Start press to the held gun, freezes the timer on impact and resets only practice at the desk", async () => {
   const ui = document.createElement("div");
@@ -135,9 +183,13 @@ it("routes the physical Start press to the held gun, freezes the timer on impact
   }
   advance(0);
   step(false, 0.2);
+  const outlined = vi.spyOn(api.outline, "addMesh");
   camera.lookAt(...trialButton(lane));
   step();
   expect(aimState.targetId).toBe("range:start:1");
+  const face = outlined.mock.lastCall?.[0] as Mesh;
+  expect(face.material).toBeInstanceOf(MeshBasicMaterial);
+  expect((face.material as MeshBasicMaterial).color.getHex()).toBe(0x69f4bb);
   step(true);
   step();
   expect(ui.textContent).toContain("Pick up a gun");
@@ -148,10 +200,20 @@ it("routes the physical Start press to the held gun, freezes the timer on impact
   gun.setTranslation(pickup, true);
   gun.setNextKinematicTranslation(pickup);
   camera.lookAt(new Vector3().copy(pickup));
+  outlined.mockClear();
   step();
+  const [body, slide, hammer] = api.visualRefs.current[16]!.children;
+  expect(outlined.mock.calls.map(([part]) => part)).toEqual([
+    body,
+    slide,
+    hammer,
+  ]);
+  expect((body as Mesh).material).toMatchObject({ emissiveIntensity: 0 });
+  expect(api.outline.mesh.visible).toBe(true);
   step(true);
   step();
   expect(api.heldEntityRef.current).toBe(16);
+  expect(api.outline.mesh.visible).toBe(false);
   camera.lookAt(...trialButton(lane));
   step();
   step(true);

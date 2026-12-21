@@ -12,6 +12,7 @@ import { createRef, useEffect } from "react";
 import { Basketballs } from "@/components/3d/Basketballs/Basketballs";
 import { Guns } from "@/games/firingRange/Guns";
 import { EQUIPMENT, GUNS, LAB_GUNS } from "./equipment";
+import { HANDLING_CUE } from "@/audio/handling";
 import {
   useBeforePhysicsStep,
   RigidBody,
@@ -27,7 +28,12 @@ import {
   stepBannerCloth,
   drawBannerCloth,
 } from "@/components/3d/Banner/bannerCloth";
-import { INPUT_PRIORITY, PHYSICS_STEP } from "./frameOrder";
+import {
+  INPUT_PRIORITY,
+  PHYSICS_STEP,
+  PLAYER_PRESENTATION_PRIORITY,
+} from "./frameOrder";
+import { reticleCircleElement } from "@/components/HUD/Reticle/reticleCircleElement";
 import { usePhysicsAnimation } from "./usePhysicsAnimation";
 import { EquipmentProvider, useEquipment } from "./EquipmentContext";
 import { EquipmentSync } from "./EquipmentSync";
@@ -51,6 +57,7 @@ extend({ Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
 const snapshots = new Map<number, OwnedSnapshot>();
 const bounce = vi.hoisted(() => vi.fn());
 const checkpoint = vi.hoisted(() => vi.fn());
+const emit = vi.hoisted(() => vi.fn());
 vi.mock("@/input/useInput", () => ({ useInput: () => input }));
 vi.mock("@/audio/AudioManager", () => ({
   audioManager: {
@@ -66,6 +73,7 @@ vi.mock("@/sync/GameSyncProvider", () => ({
     sync: {
       updateMyPresence: vi.fn(),
       world: {
+        emit,
         records: () => new Map(),
         setRecord: vi.fn(),
         epoch: () => "test",
@@ -473,9 +481,20 @@ it("records the 60 FPS walking and basketball release reference", async () => {
 
 it("moves the pickup outline and cursor across a crowded rack when the dot stays on another ball", async () => {
   const mount = await createPhysicsScene();
+  const ring = document.createElement("div");
+  reticleCircleElement.current = ring;
+  onTestFinished(() => {
+    reticleCircleElement.current = null;
+  });
+  let strafe = 0;
   let api!: ReturnType<typeof useEquipment>;
   function Fixture() {
     const equipment = useEquipment();
+    useFrame(({ camera }) => {
+      // At 30 FPS the displayed eye can move another tick after targeting.
+      camera.position.x += strafe;
+      camera.updateMatrixWorld();
+    }, PLAYER_PRESENTATION_PRIORITY);
     useEffect(() => {
       api = equipment;
     }, [equipment]);
@@ -520,6 +539,15 @@ it("moves the pickup outline and cursor across a crowded rack when the dot stays
   advance(0.94);
   const center = new Vector3(x, y, z).project(camera);
   expect(aimState.screenX).toBeCloseTo((center.x * 800) / 1200, 3);
+
+  strafe = 0.08;
+  advance(0.94 + 1 / 30);
+  const visible = api.visualRefs.current[2]!.getWorldPosition(
+    new Vector3(),
+  ).project(camera);
+  const pixels = ring.style.transform.match(/[-.\d]+px/g)!.map(parseFloat);
+  expect(pixels[0]).toBeCloseTo(visible.x * 400, 3);
+  expect(pixels[1]).toBeCloseTo(-visible.y * 300, 3);
 });
 
 it.each([
@@ -533,6 +561,7 @@ it.each([
     const [x, y, z] = EQUIPMENT[id].spawn;
     const ball = EQUIPMENT[id].kind === "basketball";
     const destination = new Vector3(...EQUIPMENT[slot].spawn);
+    emit.mockClear();
     const mount = await createPhysicsScene();
     let api!: ReturnType<typeof useEquipment>,
       frame = 0,
@@ -655,6 +684,17 @@ it.each([
     expect(api.heldEntityRef.current).toBe(id);
     expect(api.rackSlots.current[id]).toBe(-1);
     expect(api.ownerVersions.current.get(id)).toBe(2);
+    const sounds = emit.mock.calls
+      .filter(([scope]) => scope === HANDLING_CUE)
+      .map(([, cue]) => cue);
+    expect(sounds.map((cue) => cue.action)).toEqual([
+      "pickup",
+      ball ? "rackBall" : "rackGun",
+      "pickup",
+    ]);
+    expect(sounds[1].at).toEqual(
+      destination.toArray().map((v) => expect.closeTo(v, 5)),
+    );
   },
 );
 

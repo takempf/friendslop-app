@@ -1,8 +1,8 @@
 import { Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
+import { Recoil } from "@/games/firingRange/recoil";
 import {
   advanceWeapon,
-  applyRecoil,
   freshWeapon,
   WEAPONS,
   type WeaponId,
@@ -64,7 +64,7 @@ describe("held item motion", () => {
     const reference = aiming(WEAPONS.dragon);
     for (const item of [aim, reference]) {
       item.advance(right, PHYSICS_STEP);
-      applyRecoil(item, level, WEAPONS.dragon, 1);
+      new Recoil().kick(item, level, WEAPONS.dragon, 0);
     }
     const preview = new Vector3();
     for (let i = 1; i <= 4; i++) aim.sample((i * PHYSICS_STEP) / 4, preview);
@@ -103,7 +103,8 @@ describe("held item motion", () => {
     (id) => {
       const def = WEAPONS[id];
       const aim = aiming(def);
-      applyRecoil(aim, level, def, 1);
+      const recoil = new Recoil();
+      recoil.kick(aim, level, def, 0);
       expect(aim.direction).toEqual(forward);
       expect(aim.advance(right, 0)).toEqual(forward);
       expect(aim.advance(forward, PHYSICS_STEP).y).toBeGreaterThan(0);
@@ -111,9 +112,16 @@ describe("held item motion", () => {
         .advance(forward, def.interval - PHYSICS_STEP)
         .clone();
       expect(residual.y).toBeGreaterThan(0);
-      applyRecoil(aim, level, def, 2);
+      recoil.kick(aim, level, def, def.interval);
       expect(aim.direction).toEqual(residual);
-      for (let i = 0; i < 60; i++) aim.advance(forward, PHYSICS_STEP);
+      for (let i = 1; i <= 60; i++)
+        recoil.advance(
+          aim,
+          level,
+          forward,
+          def.interval + i * PHYSICS_STEP,
+          PHYSICS_STEP,
+        );
       expect(aim.direction.distanceTo(forward)).toBeLessThan(0.00001);
     },
   );
@@ -123,14 +131,16 @@ describe("held item motion", () => {
       const def = WEAPONS[id];
       const state = freshWeapon(id);
       const aim = aiming(def);
+      const recoil = new Recoil();
       let first = 0,
         peak = 0;
       for (let i = 0; i < 60; i++) {
-        aim.advance(forward, PHYSICS_STEP);
+        const now = i * PHYSICS_STEP;
+        recoil.advance(aim, level, forward, now, PHYSICS_STEP);
         if (state.shots === 1) first = Math.max(first, aim.direction.y);
         peak = Math.max(peak, aim.direction.y);
-        if (advanceWeapon(state, id, i * PHYSICS_STEP, true, i === 0))
-          applyRecoil(aim, level, def, state.shots);
+        if (advanceWeapon(state, id, now, true, i === 0))
+          recoil.kick(aim, level, def, now);
       }
       return { first, peak };
     }

@@ -15,6 +15,8 @@ import { TARGET_KINDS } from "@/targeting/types";
 import { screenToWorldDirection } from "@/targeting/screenRay";
 import type { RoomProbe } from "@/level/reflections";
 import { SummitProps } from "@/level/props";
+import { facilityView } from "@/level/visibility";
+import { RoomContents } from "@/level/RoomContents";
 import { PropSession } from "./PropSession";
 import { createDisplay } from "./display";
 
@@ -35,7 +37,7 @@ export function WorldProps({
   const { rapier, world } = useRapier();
   const { camera, size } = useThree();
   const { myId, sync, getPlayers } = useGameSync();
-  const { worldActions, heldEntityRef, heldPropRef, completedEye } =
+  const { worldActions, heldEntityRef, heldPropRef, completedEye, outline } =
     useEquipment();
   const session = useRef<PropSession | null>(null);
   const display = useRef<ReturnType<typeof createDisplay> | null>(null);
@@ -59,6 +61,12 @@ export function WorldProps({
     };
     props.onSplinter = (hit) =>
       audioManager.playWoodBreak([hit.x, hit.y, hit.z]);
+    props.onLaunch = (position, speed) =>
+      audioManager.playHandling(
+        position.toArray(),
+        "throw",
+        Math.min(1, speed / 16),
+      );
     props.onExplosion = (blast) => {
       view.blasts.ignite(blast);
       audioManager.playWeaponSound(blast.origin.toArray(), "explosion");
@@ -114,6 +122,7 @@ export function WorldProps({
         ray.at(Math.max(0.1, hit.distance - 0.015), point);
         out.push({
           id: ids.get(hit.id)!,
+          index: hit.id,
           kind: TARGET_KINDS.prop,
           point,
           centerHitDistance: hit.distance,
@@ -175,18 +184,48 @@ export function WorldProps({
     } else clearance.current?.reset();
     state.before(target);
   });
+  const redraw = useRef(true);
+  const revision = useRef(-1);
+  const interpolation = useRef(1);
   usePhysicsAnimation(
     (dt) => session.current?.after(dt, leader.current) ?? false,
     (alpha) => {
-      const state = session.current;
-      if (state) display.current?.draw(state.props, alpha, state.held);
+      interpolation.current = alpha;
+      redraw.current = true;
     },
   );
+  // Sleeping bodies can enter the view or gain focus between physics ticks.
+  useFrame(({ camera }) => {
+    const state = session.current;
+    const displayState = display.current;
+    if (!state || !displayState) return;
+    const view = facilityView(camera);
+    const { selected } = displayState;
+    const candidate =
+      aimState.targetKind === TARGET_KINDS.prop && state.held < 0
+        ? aimState.targetIndex
+        : -1;
+    if (
+      redraw.current ||
+      revision.current !== view.revision ||
+      selected.id !== candidate
+    ) {
+      displayState.draw(state.props, interpolation.current, candidate, view);
+      redraw.current = false;
+      revision.current = view.revision;
+    }
+    if (selected.geometry) outline.add(selected.geometry, selected.matrix);
+  });
 
   return (
     <>
       <group ref={mount} />
-      <PhysicsLab active={active} onReset={() => session.current?.resetLab()} />
+      <RoomContents zone="lab">
+        <PhysicsLab
+          active={active}
+          onReset={() => session.current?.resetLab()}
+        />
+      </RoomContents>
     </>
   );
 }

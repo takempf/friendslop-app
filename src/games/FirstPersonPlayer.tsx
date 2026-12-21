@@ -12,15 +12,19 @@ import {
   type Spawn,
 } from "@/components/3d/PlayerController/PlayerController";
 import { useBasketballBehavior } from "./basketball/useBasketballBehavior";
+import { useChallengeRules } from "./basketball/useChallengeRules";
 
 /** Game-specific composition; the shared player knows no sport rules. */
 export function FirstPersonPlayer({
   active,
   spawn,
+  armStrength,
   controller: Controller = PlayerController,
 }: {
   active: boolean;
   spawn?: Spawn;
+  /** Relative handling strength. A typical player has strength 1. */
+  armStrength?: number;
   controller?: typeof PlayerController;
 }) {
   const { myId, getPlayers } = useGameSync();
@@ -29,14 +33,18 @@ export function FirstPersonPlayer({
   );
   const range = useRangeSession();
   const modules = useMemo(() => [basketballRules, gunRules(range)], [range]);
-  const basketball = useBasketballBehavior();
-  const gun = useGunBehavior();
-  const beforeInput = useRangeRules();
+  const challenge = useChallengeRules(active);
+  const basketball = useBasketballBehavior(challenge.release);
+  const gun = useGunBehavior(armStrength);
+  const rangeRules = useRangeRules();
   return (
     <>
       <Controller
         spawn={entry}
-        beforeInput={beforeInput}
+        beforeInput={(now, player) => {
+          rangeRules(now, player);
+          return challenge.beforeInput(now, player);
+        }}
         active={active}
         behaviors={{ basketball, gun }}
       />

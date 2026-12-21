@@ -15,7 +15,13 @@ const _viewForward = new THREE.Vector3(),
 const _LOCAL_X_AXIS = new THREE.Vector3(1, 0, 0);
 const _gatherQuat = new THREE.Quaternion(),
   _heldBallRot = new THREE.Quaternion();
-export function useBasketballBehavior(): EquipmentBehavior {
+export function useBasketballBehavior(
+  challengeRelease: (
+    id: number,
+    shotId: string,
+    ground: [number, number],
+  ) => number | undefined,
+): EquipmentBehavior {
   const { broadcastSoundEvent, sync, myId } = useGameSync();
   const { entityGameData, ownerVersions } = useEquipment();
   const dribbleTime = useRef(0),
@@ -27,18 +33,20 @@ export function useBasketballBehavior(): EquipmentBehavior {
     throwSettings: () => gameConfig,
     aimTargetKind: TARGET_KINDS.hoop,
     onThrow({ id, groundPosition }) {
-      if (sync)
-        entityGameData.current.set(
-          id,
-          shotCredit(
-            id,
-            myId,
-            ownerVersions.current.get(id) ?? 0,
-            sync.world.epoch("scores"),
-            groundPosition,
-            sync.myColorIndex,
-          ),
-        );
+      if (!sync) return;
+      const shot = shotCredit(
+        id,
+        myId,
+        ownerVersions.current.get(id) ?? 0,
+        sync.world.epoch("scores"),
+        groundPosition,
+        sync.myColorIndex,
+      );
+      const challengeEnd = challengeRelease(id, shot.shotId, groundPosition);
+      entityGameData.current.set(
+        id,
+        challengeEnd === undefined ? shot : { ...shot, challengeEnd },
+      );
     },
     hold(
       {

@@ -22,6 +22,7 @@ import { Targets } from "./Targets";
 import { RangeHUD } from "./RangeHUD";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import type { RangeSession } from "./RangeSession";
+import { shotImpulse, WEAPONS } from "./weapons";
 
 const sound = vi.hoisted(() => vi.fn());
 vi.mock("@/audio/AudioManager", () => ({
@@ -58,8 +59,8 @@ async function setup() {
       <>
         <RigidBody type="fixed" colliders={false}>
           <CuboidCollider
-            args={[14, 0.25, 36]}
-            position={[RANGE.x, -0.25, -66]}
+            args={[RANGE.halfWidth, 0.25, (RANGE.entrance - RANGE.back) / 2]}
+            position={[RANGE.x, -0.25, (RANGE.entrance + RANGE.back) / 2]}
             restitution={0.5}
           />
         </RigidBody>
@@ -251,6 +252,53 @@ it("sprays ceramic dust at a non-breaking bullet strike without losing the targe
   expect(group.children.some((o) => o instanceof BatchedMesh)).toBe(false);
 });
 
+it.each(["falcon9", "dragon"] as const)(
+  "transfers the %s round's momentum and torque at an off-centre strike",
+  async (weapon) => {
+    const { range, advance, physics, eye } = await setup();
+    const clear = () => undefined;
+    const direction = new Vector3(0.6, 0, -0.8);
+    const point = new Vector3()
+      .copy(TARGETS[0])
+      .add(new Vector3(0.32, 0.12, 0));
+    // Equal flight times give both rounds the same drop and fracture pattern.
+    const muzzle = point
+      .clone()
+      .addScaledVector(direction, -0.015 * WEAPONS[weapon].speed);
+    const now = range.now();
+    if (weapon === "dragon") range.start(weapon, 0, now - 4, eye);
+    advance(0);
+    for (let i = 4; i > 0; i--) {
+      const time = now - i * 0.2;
+      range.update(time, eye, weapon);
+      range.launch(weapon, String(i), eye, muzzle, direction, clear);
+      range.advanceBullets(time + 0.1, clear);
+    }
+    // Sample the launch before the first fixed step redistributes momentum.
+    advance(0.001);
+    let struck = 0;
+    const momentum = new Vector3();
+    physics.world.forEachRigidBody((body) => {
+      if (!body.isDynamic()) return;
+      const arm = point.clone().sub(body.translation());
+      const velocity = new Vector3().copy(body.linvel());
+      if (arm.length() > 0.14) {
+        expect(velocity.dot(direction)).toBeLessThan(3);
+        return;
+      }
+      struck++;
+      momentum.addScaledVector(velocity, body.mass());
+      const torque = arm.cross(direction).normalize();
+      expect(torque.dot(body.angvel())).toBeGreaterThan(10);
+    });
+    expect(struck).toBe(3);
+    // Allow for the radial scatter and the face shedding downrange.
+    const expected = direction.multiplyScalar(shotImpulse(weapon));
+    expect(Math.abs(momentum.x - expected.x)).toBeLessThan(1.5);
+    expect(momentum.z).toBeLessThan(expected.z);
+  },
+);
+
 it("keeps holes fixed to a moving target until it shatters", async () => {
   const { range, scene, advance, eye, downrange } = await setup();
   let now = 103;
@@ -310,6 +358,7 @@ it("keeps six rapid breaks full-size for five seconds each, with little rebound 
     lowest = 5;
   advance(0);
   const first: BatchedMesh[] = [];
+  const clear = () => undefined;
   // Fire every eight fixed steps, then sample the deck until all bursts expire.
   for (let i = 1; i <= 341; i++) {
     now = 200 + i / 60;
@@ -321,10 +370,11 @@ it("keeps six rapid breaks full-size for five seconds each, with little rebound 
         target.y + 0.12,
         eye.z,
       );
+      range.update(now - 0.25, eye, "dragon");
       for (let shot = 0; shot < 4; shot++)
-        expect(range.shoot(start, downrange, 100, now, "falcon9")?.index).toBe(
-          index,
-        );
+        range.launch("dragon", String(shot), eye, start, downrange, clear);
+      range.advanceBullets(now, clear);
+      expect(range.target(index, now).visible).toBe(false);
     }
     advance(i / 60);
     if (Number.isInteger(index) && index < TARGETS.length) {

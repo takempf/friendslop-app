@@ -21,6 +21,7 @@ import type { InputCommand, InputTimeline } from "./InputTimeline";
 import type { ButtonTransition, InputFrame } from "@/input/actions";
 import { useInput } from "@/input/useInput";
 import { useGameSync } from "@/sync/GameSyncProvider";
+import { HANDLING_CUE, type HandlingSound } from "@/audio/handling";
 import { useClaimEquipment } from "./useClaimEquipment";
 import { useEquipment } from "./EquipmentContext";
 import { EQUIPMENT } from "./equipment";
@@ -127,7 +128,7 @@ export function useEquipmentController({
   const { camera, size } = useThree();
   const input = useInput();
   const { rapier, world } = useRapier();
-  const { broadcastReset } = useGameSync();
+  const { broadcastReset, sync } = useGameSync();
   const claim = useClaimEquipment();
   const screenTrigger = useRef(false);
   const {
@@ -321,6 +322,37 @@ export function useEquipmentController({
     cancelCharge();
   }
 
+  const soundSequence = useRef(0);
+  function sound(body: RapierRigidBody, action: HandlingSound, strength = 1) {
+    if (!sync) return;
+    const { x, y, z } = body.translation();
+    sync.world.emit(HANDLING_CUE, {
+      id: `${Date.now()}:${++soundSequence.current}`,
+      time: Date.now() / 1000,
+      at: [x, y, z],
+      action,
+      strength,
+    });
+  }
+
+  function pickup(id: number, body: RapierRigidBody, orientation: Quaternion) {
+    cancelCharge();
+    releaseFromRack(id);
+    heldEntityRef.current = id;
+    clearance.reset();
+    handling.reset(EQUIPMENT[id].handling, orientation);
+    claim(id);
+    body.setBodyType(rapier.RigidBodyType.KinematicPositionBased, true);
+    body.collider(0)?.setCollisionGroups(HELD_BALL_COLLISION_GROUPS);
+    const q = body.rotation();
+    relativeRotation.current
+      .copy(orientation)
+      .invert()
+      .multiply(rotation.set(q.x, q.y, q.z, q.w));
+    if (!behaviors[EQUIPMENT[id].kind].preserveStateOnTransfer)
+      entityGameData.current.delete(id);
+  }
+
   function interact(
     intent: Extract<EquipmentIntent, { kind: "interact" }>,
     frame: InputFrame,
@@ -361,24 +393,15 @@ export function useEquipmentController({
       heldEntityRef.current = -1;
       cancelCharge();
       placeOnRack(rapier, body, rackSlots.current, id, slot);
+      sound(body, EQUIPMENT[id].kind === "basketball" ? "rackBall" : "rackGun");
     } else if (held >= 0) {
       // Preserve the gathered pose on a drop, even during a charge.
       if (!heldPose.current.get(id)) pose(id, frame, 0);
       detach(id, body, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
     } else {
-      cancelCharge();
-      releaseFromRack(id);
-      heldEntityRef.current = id;
-      clearance.reset();
-      handling.reset(EQUIPMENT[id].handling, intent.orientation);
-      claim(id);
-      body.setBodyType(rapier.RigidBodyType.KinematicPositionBased, true);
-      body.collider(0)?.setCollisionGroups(HELD_BALL_COLLISION_GROUPS);
-      const q = body.rotation();
-      relativeRotation.current
-        .copy(intent.orientation)
-        .invert()
-        .multiply(rotation.set(q.x, q.y, q.z, q.w));
+      pickup(id, body, intent.orientation);
+      sound(body, "pickup");
+      return;
     }
     if (!behaviors[EQUIPMENT[id].kind].preserveStateOnTransfer)
       entityGameData.current.delete(id);
@@ -411,7 +434,6 @@ export function useEquipmentController({
         view?.autoAim ?? autoAimEnabled(input.getActiveDevice(), gameConfig),
       targetIndex: view?.targetIndex ?? -1,
       manualAim: view?.manual ?? aimState.isManualAiming,
-      moving: Math.hypot(command.frame.moveX, command.frame.moveY) > 0.1,
       sprinting,
       delta,
       firing:
@@ -436,6 +458,7 @@ export function useEquipmentController({
       release(velocity) {
         pose(id, command.frame, 0, toolView);
         detach(id, body, velocity, { x: 0, y: 0, z: 0 });
+        sound(body, "throw");
         lastThrowRef.current = { idx: id, time: performance.now() };
       },
     });
@@ -465,6 +488,7 @@ export function useEquipmentController({
       launchVelocity.copy(forward).multiplyScalar(speed),
       right.multiplyScalar(speed * settings.throwSpinMult),
     );
+    sound(body, "throw", ratio);
     behavior.onThrow({
       camera: stepView,
       id,
@@ -481,6 +505,7 @@ export function useEquipmentController({
     origin: Vector3Like,
     eyeHeight: number,
     sprinting = false,
+    supplied?: number | void,
   ) {
     releasedVisual.current = -1;
     if (command.cancelled || heldItem() !== chargingId.current) cancelCharge();
@@ -488,6 +513,18 @@ export function useEquipmentController({
     if (command.cancelled) screenTrigger.current = false;
     stepView.position.set(origin.x, origin.y + eyeHeight, origin.z);
     stepView.projectionMatrix.copy(camera.projectionMatrix);
+    if (typeof supplied === "number" && heldItem() === -1) {
+      const body = bodyRefs.current[supplied];
+      if (body) {
+        pickup(supplied, body, camera.quaternion);
+        // Start at the grip so the kinematic body never sweeps from the rack.
+        stepView.quaternion.copy(camera.quaternion);
+        pose(supplied, frame, 0, stepView);
+        body.setTranslation(position, true);
+        body.setRotation(rotation, true);
+        sound(body, "pickup");
+      }
+    }
     // Keep discrete actions ordered relative to pickup, drop and terminals.
     // Each held tool receives exactly one elapsed step, including catch-up.
     let advancedTool = -1;

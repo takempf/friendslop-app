@@ -1,3 +1,8 @@
+import { useState } from "react";
+import {
+  ChallengeContext,
+  ThreePointChallenge,
+} from "@/games/basketball/challenge";
 import { GameSyncProvider } from "@/sync/GameSyncProvider";
 import { Game, type GameProps } from "./Game";
 import { initWarningFilters } from "@/utils/suppressDeprecationWarnings";
@@ -5,9 +10,12 @@ import { initWarningFilters } from "@/utils/suppressDeprecationWarnings";
 initWarningFilters();
 
 export default function GameSession(props: GameProps) {
+  const [challenge] = useState(() => new ThreePointChallenge());
   return (
     <GameSyncProvider roomName="friendslop-lobby-1">
-      <Game {...props} />
+      <ChallengeContext value={challenge}>
+        <Game {...props} />
+      </ChallengeContext>
     </GameSyncProvider>
   );
 }

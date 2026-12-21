@@ -102,10 +102,19 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     menu.querySelector('[aria-label="Last benchmark"]')?.textContent;
   try {
     await act(async () => settings.render(<GraphicsTab />));
+    const diagnostics = Array.from(menu.querySelectorAll("button")).find(
+      (button) => button.textContent === "Performance & diagnostics",
+    );
+    await act(async () => diagnostics!.click());
     const link = menu.querySelector("a")!;
     expect(link.textContent).toBe("Run benchmark");
     expect(link.target).toBe("_blank");
     expect(link.search).toBe("?benchmark=menu");
+    const current = menu.querySelectorAll("a")[1];
+    expect(current.textContent).toBe("Test current settings");
+    expect(current.search).toContain(
+      `&scene=${Math.min(window.innerHeight, 1080)}&output=${window.innerHeight}`,
+    );
     expect(summary()).toBeUndefined();
 
     const verify = vi.spyOn(Replay.prototype, "verify").mockReturnValue({

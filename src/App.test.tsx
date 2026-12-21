@@ -13,6 +13,8 @@ vi.mock("./audio/AudioManager", () => ({
     setMasterVolume: vi.fn(),
     setMasterMuted: vi.fn(),
     setMicMuted: vi.fn(),
+    setInputDevice: vi.fn(async () => {}),
+    setOutputDevice: vi.fn(async () => {}),
   },
 }));
 vi.mock("./components/Game/GameSession", () => ({
@@ -65,6 +67,8 @@ it("allows retry after an audio failure and keeps loading until the first game f
   try {
     localStorage.setItem("friendslop_masterVolume", "44");
     localStorage.setItem("friendslop_micMuted", "true");
+    localStorage.setItem("friendslop_micDevice", "usb-mic");
+    localStorage.setItem("friendslop_speakerDevice", "headphones");
     let startAudio!: () => void;
     const pendingAudio = new Promise<void>((resolve) => {
       startAudio = resolve;
@@ -88,6 +92,12 @@ it("allows retry after an audio failure and keeps loading until the first game f
     expect(audioManager.init).toHaveBeenCalledTimes(2);
     expect(audioManager.setMasterVolume).toHaveBeenCalledExactlyOnceWith(44);
     expect(audioManager.setMicMuted).toHaveBeenCalledExactlyOnceWith(true);
+    expect(audioManager.setInputDevice).toHaveBeenCalledExactlyOnceWith(
+      "usb-mic",
+    );
+    expect(audioManager.setOutputDevice).toHaveBeenCalledExactlyOnceWith(
+      "headphones",
+    );
     expect(container.querySelector("canvas")).toBeTruthy();
     expect(container.querySelector('[role="progressbar"]')).toBe(loading);
     const { onSceneReady } = vi.mocked(GameSession).mock.calls.at(-1)![0];

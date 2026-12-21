@@ -213,10 +213,7 @@ export function GameSyncProvider({
     audioManager
       .getLocalStream()
       .then((localStream) => {
-        if (isCancelled) {
-          localStream.getTracks().forEach((t) => t.stop());
-          return;
-        }
+        if (isCancelled) return;
         setAudioBlocked(false);
         adapter.setLocalStream?.(localStream);
       })
@@ -230,6 +227,7 @@ export function GameSyncProvider({
 
     return () => {
       isCancelled = true;
+      audioManager.stopLocalStream();
       unsubChat();
       unsubEntities();
       adapter.disconnect();

@@ -71,7 +71,7 @@ export class RangeSession {
   private readonly segmentDirection = new Vector3();
   stepTime = 0;
   readonly playerPosition = new Vector3();
-  private readonly playerVelocity = new Vector3();
+  readonly playerVelocity = new Vector3();
   private stop?: () => void;
   private cache?: Map<number, Trial>;
   private offsets = new Map<number, number>();
@@ -138,14 +138,18 @@ export class RangeSession {
     heldWeapon: WeaponId | undefined,
     armed = false,
   ) {
-    // The case rides with the shooter until the port opens, then carries
-    // that momentum. Ignore discontinuities such as respawns and cuts.
+    // Aim and ejected cases follow travel after collisions. Treat a gap or
+    // a move over twice sprint speed as a respawn or camera cut.
     const dt = now - this.stepTime;
-    if (this.stepTime && Math.abs(dt - PHYSICS_STEP) < 1e-5)
-      this.playerVelocity
-        .subVectors(position, this.playerPosition)
-        .divideScalar(dt);
-    else this.playerVelocity.setScalar(0);
+    this.playerVelocity
+      .subVectors(position, this.playerPosition)
+      .divideScalar(PHYSICS_STEP);
+    if (
+      !this.stepTime ||
+      Math.abs(dt - PHYSICS_STEP) >= 1e-5 ||
+      this.playerVelocity.lengthSq() > 16 ** 2
+    )
+      this.playerVelocity.setScalar(0);
     this.stepTime = now;
     this.playerPosition.copy(position);
     if (!this.world) return;

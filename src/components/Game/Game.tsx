@@ -7,6 +7,7 @@ import { EQUIPMENT } from "@/gameplay/equipment";
 import { TouchControls } from "./TouchControls";
 import { Kbd, Panel } from "tk-design-system";
 import { RangeHUD } from "@/games/firingRange/RangeHUD";
+import { ChallengeHUD } from "@/games/basketball/ChallengeHUD";
 import { INPUT_PRIORITY } from "@/gameplay/frameOrder";
 import {
   lazy,
@@ -177,7 +178,8 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
   const activeDevice = useActiveDevice();
   const [isCursorHidden, setIsCursorHidden] = useState(false);
 
-  const { dpr, sceneHeight, outputHeight } = useRenderResolution();
+  const { dpr, minimum, maximum, sceneHeight, outputHeight, onHeight } =
+    useRenderResolution();
 
   const switchMode = useCallback((newMode: UiMode): void => {
     if (newMode !== "playing" && document.pointerLockElement)
@@ -378,6 +380,10 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
         <FrameDriver
           playing={mode === "playing" && sceneReady && !lost}
           menuOpen={menuOpen}
+          minimum={minimum}
+          maximum={maximum}
+          initialHeight={sceneHeight}
+          onHeight={onHeight}
         />
         {measuring && (
           <Diagnostics sceneHeight={sceneHeight} onCapture={setCapture} />
@@ -436,6 +442,15 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
           </div>
         )}
         <RangeHUD />
+        {mode === "playing" && (
+          <ChallengeHUD
+            charge={
+              activeDevice === "touch"
+                ? "Throw"
+                : hint("chargeThrow", activeDevice)
+            }
+          />
+        )}
       </div>
 
       {mode === "playing" && activeDevice === "touch" && (
@@ -471,6 +486,7 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
       />
 
       <GameMenu
+        sceneHeight={sceneHeight}
         capture={capture}
         lost={lost}
         loading={!sceneReady || lost}

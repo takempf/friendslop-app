@@ -13,6 +13,10 @@ dist-ssr
 *.local
 coverage/
 bench/results/
+# Local captures, comparisons and raw sound packs
+/media/
+/art/audio/
+*.blend[0-9]*
 .partykit/
 .wrangler/
 

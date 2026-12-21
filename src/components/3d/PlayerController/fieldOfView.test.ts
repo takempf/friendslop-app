@@ -1,3 +1,4 @@
+import { gameConfig } from "@/config";
 import { PerspectiveCamera } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { BASE_FOV, updateFieldOfView } from "./fieldOfView";
@@ -8,7 +9,7 @@ describe("player field of view", () => {
     const update = vi.spyOn(camera, "updateProjectionMatrix");
     for (const fps of [120, 30, 60, 240, 15, 144, 60]) {
       updateFieldOfView(camera, 1 / fps, false, 1);
-      expect(camera.fov).toBe(70);
+      expect(camera.fov).toBe(65);
     }
     expect(update).not.toHaveBeenCalled();
   });
@@ -20,7 +21,7 @@ describe("player field of view", () => {
       const baseScale = camera.projectionMatrix.elements[5];
       for (let i = 0; i < fps / 2; i++)
         updateFieldOfView(camera, 1 / fps, true, 1);
-      expect(camera.fov).toBeCloseTo(80.5 - 10.5 * Math.exp(-2.5), 8);
+      expect(camera.fov).toBeCloseTo(70.2 - 5.2 * Math.exp(-2.5), 8);
       for (let i = 0; i < fps; i++) updateFieldOfView(camera, 1 / fps, true, 2);
       expect(camera.projectionMatrix.elements[5]).toBeCloseTo(2 * baseScale, 8);
       for (let i = 0; i < fps; i++)
@@ -28,4 +29,21 @@ describe("player field of view", () => {
       expect(camera.fov).toBe(BASE_FOV);
     },
   );
+});
+
+it("uses the selected vertical field of view for idle, sprint and optical zoom", () => {
+  const saved = gameConfig.fov;
+  try {
+    gameConfig.fov = 84;
+    const camera = new PerspectiveCamera(BASE_FOV);
+    updateFieldOfView(camera, 5, false, 1);
+    expect(camera.fov).toBe(84);
+    const scale = camera.projectionMatrix.elements[5];
+    updateFieldOfView(camera, 5, true, 1);
+    expect(camera.fov).toBeCloseTo(84 * 1.08);
+    updateFieldOfView(camera, 5, true, 2);
+    expect(camera.projectionMatrix.elements[5]).toBeCloseTo(2 * scale);
+  } finally {
+    gameConfig.fov = saved;
+  }
 });

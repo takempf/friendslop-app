@@ -20,6 +20,8 @@ const {
   firingLine,
   x: center,
   halfWidth,
+  wallInset,
+  pierInset,
   ceiling,
   railHeight,
   laneWidth,
@@ -31,7 +33,7 @@ const pierWidth = 0.95;
 // Butt the returns into the long runs so the ledges don't overlap.
 function baseboards(room: Room, at: (inset: number) => number, side: number) {
   const depth = 0.065;
-  const wall = 0.2 + depth;
+  const wall = wallInset + depth;
   const end = entrance - gates.range.depth / 2;
   const span = halfWidth - wall - gates.range.width / 2;
   function board(x: number, z: number, w: number, d: number, facing: number) {
@@ -45,19 +47,19 @@ function baseboards(room: Room, at: (inset: number) => number, side: number) {
   board(wall - depth / 2, mid, depth, length, -side);
   board(wall + span / 2, end - depth / 2, span, depth, -1);
   for (let z = back + 12; z < entrance; z += 12) {
-    board(1 + depth / 2, z, depth, pierWidth + 2 * depth, -side);
+    board(pierInset + depth / 2, z, depth, pierWidth + 2 * depth, -side);
     for (const sign of [-1, 1])
       board(
-        (1 + wall) / 2,
+        (pierInset + wall) / 2,
         z + (sign * (pierWidth + depth)) / 2,
-        1 - wall,
+        pierInset - wall,
         depth,
         sign,
       );
   }
 }
 
-// The same six structural bays carry the side-wall ribs and the light wells.
+// The same 12 m structural bays carry the side-wall ribs and the light wells.
 function shell(room: Room) {
   room.solid(
     "concrete",
@@ -72,17 +74,21 @@ function shell(room: Room) {
     const panelHeight = head - sill;
     const panel = flutedBand(
       room,
-      [at(0.2), panelY, mid],
+      [at(wallInset), panelY, mid],
       s,
       length,
       panelHeight,
     );
     const railBottom = sill - 0.42;
     const { height, inset } = rangeStrip;
-    room.solid("concrete", [at(0), height / 2, mid], [0.4, height, length]);
+    room.solid(
+      "concrete",
+      [at(0), height / 2, mid],
+      [2 * wallInset, height, length],
+    );
     baseboards(room, at, s);
     // Carry the projecting rails and piers back past the inset panel.
-    const rear = 0.2 - fluteInset - 0.05;
+    const rear = wallInset - fluteInset - 0.05;
     room.solid(
       "concrete",
       [at(0.25), (head + ceiling) / 2, mid],
@@ -104,8 +110,8 @@ function shell(room: Room) {
     for (let z = back + 12; z < entrance; z += 12) {
       room.solid(
         "concrete",
-        [at((1 + rear) / 2), ceiling / 2, z],
-        [1 - rear, ceiling, pierWidth],
+        [at((pierInset + rear) / 2), ceiling / 2, z],
+        [pierInset - rear, ceiling, pierWidth],
       );
     }
     for (const z of [back + 0.175, entrance - 0.175])
@@ -171,22 +177,29 @@ function rail(room: Room, x: number, z: number) {
 }
 
 function firingLineFixtures(room: Room) {
-  // Keep a clear view across the lanes above the low concrete returns.
+  const thickness = 0.32;
+  const depth = 0.84;
+  const dividerDepth = 2.44;
+  const radius = 0.035;
+  // Align the downrange faces and butt each counter into its dividers.
   for (const offset of [-1.5, -0.5, 0.5, 1.5]) {
     const x = center + offset * laneWidth;
-    room.solid("concrete", [x, 0.78, firingLine + 0.85], [0.32, 1.56, 2.32]);
-    room.trim("obsidian", [x, 1.56, firingLine + 0.85], [0.34, 0.08, 2.36]);
-    room.trim("steel", [x, 0.115, firingLine + 2.016], [0.324, 0.23, 0.024]);
-    room.trim("orange", [x, 1.367, firingLine + 2.015], [0.32, 0.07, 0.018]);
+    const divider = room.solid(
+      "obsidian",
+      [x, 0.8, firingLine + (dividerDepth - depth) / 2],
+      [thickness, 1.6, dividerDepth],
+    );
+    divider.roundedEdge = { side: "top", faces: "all", radius };
   }
   for (const x of LANES) {
-    const w = laneWidth - 0.32;
-    room.solid("concrete", [x, 0.52, firingLine], [w, 1.04, 0.48]);
-    room.solid("obsidian", [x, 1.04, firingLine], [w, 0.12, 0.84]);
-    room.trim("rubber", [x, 1.103, firingLine], [w - 0.12, 0.016, 0.68]);
-    room.trim("steel", [x, 0.944, firingLine + 0.248], [w, 0.084, 0.034]);
-    room.trim("warm", [x, 0.927, firingLine + 0.269], [w - 0.4, 0.019, 0.015]);
-    room.trim("steel", [x, 0.055, firingLine + 0.22], [w, 0.11, 0.09]);
+    const counter = room.solid(
+      "obsidian",
+      [x, 0.55, firingLine],
+      [laneWidth - thickness, 1.1, depth],
+    );
+    counter.roundedEdge = { side: "top", faces: "both", radius };
+
+    // Suspended lane signs.
     for (const s of [-1, 1])
       room.trim(
         "steel",

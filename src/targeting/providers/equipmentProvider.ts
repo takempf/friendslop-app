@@ -1,4 +1,4 @@
-import { EQUIPMENT_CAPACITY } from "@/gameplay/equipment";
+import { EQUIPMENT, EQUIPMENT_CAPACITY } from "@/gameplay/equipment";
 import * as THREE from "three";
 import {
   TARGET_KINDS,
@@ -63,7 +63,7 @@ export class EquipmentProvider implements TargetProvider {
 
     for (let i = 0; i < bodies.length; i++) {
       const body = bodies[i];
-      if (!body) continue;
+      if (!body || EQUIPMENT[i]?.automatic) continue;
       if (i === lastThrow.idx && now - lastThrow.time < RETHROW_LOCKOUT_MS) {
         continue;
       }

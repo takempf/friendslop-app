@@ -1,5 +1,6 @@
 import {
   BALL_RADIUS,
+  CHALLENGE_BALL_IDS,
   COURT,
   HOOPS,
   RIM_RADIUS,
@@ -55,7 +56,10 @@ export const basketballRules: Module = {
   kind: "basketball",
   step(e, room) {
     if (e.held || !e.dynamic) return;
-    if (e.position.y < -0.8 || e.position.z < COURT.entryZ - 0.5) {
+    if (
+      e.position.y < -0.8 ||
+      (e.position.z < COURT.entryZ - 0.5 && !CHALLENGE_BALL_IDS.includes(e.id))
+    ) {
       e.data = undefined;
       e.respawn = true;
       return;
@@ -74,14 +78,21 @@ export const basketballRules: Module = {
       return;
     const hoop = crossedHoop(e);
     if (!hoop) return;
+    // A challenge make still drives the net, backboard and sound. Its
+    // weighted points belong exclusively to the shooter's personal run.
+    const contest = shot.challengeEnd !== undefined;
     const points = shotValue(hoop, shot.x, shot.z);
-    if (room.award(shot.round, shot.shotId, shot.shooter, points)) {
+    if (
+      contest
+        ? shot.challengeEnd === hoop.end
+        : room.award(shot.round, shot.shotId, shot.shooter, points)
+    ) {
       room.emit(BASKET_CUE, {
         id: shot.shotId,
-        round: shot.round,
+        round: contest ? room.epoch("scores") : shot.round,
         shooter: shot.shooter,
         colorIndex: shot.colorIndex,
-        points,
+        ...(contest ? { challenge: true } : { points }),
         end: hoop.end,
       });
     }

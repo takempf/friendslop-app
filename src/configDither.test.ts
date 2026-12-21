@@ -6,11 +6,12 @@ import { ditherVert, fragDither } from "@/components/3d/Dither/ditherShader";
 describe("dither configuration & shader", () => {
   beforeEach(() => {
     localStorage.clear();
-    updateConfig("ditherEnabled", true);
+    updateConfig("ditherEnabled", false);
   });
 
-  it("defaults ditherEnabled to true", () => {
-    expect(gameConfig.ditherEnabled).toBe(true);
+  it("keeps dithering independent from CRT", () => {
+    updateConfig("ditherEnabled", true);
+    expect(gameConfig.crtEnabled).toBe(false);
   });
 
   it("updates ditherEnabled and notifies subscribers", () => {

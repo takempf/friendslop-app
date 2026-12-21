@@ -7,6 +7,7 @@ import {
 } from "@/config";
 import { dualSenseHidSource } from "@/input/dualsenseSource";
 import { Badge, Button, Eyebrow, Field, Select } from "tk-design-system";
+import { SettingDetails } from "../SettingDetails";
 import { SettingSwitch } from "../SettingSwitch";
 import { SettingSlider } from "../SettingSlider";
 import styles from "../Settings.module.css";
@@ -124,52 +125,54 @@ export function GyroSection() {
         </span>
       </div>
 
-      <div className={styles.paramRow}>
-        <SettingSlider
-          label="Gyro Sensitivity"
-          readout={`${gameConfig.dualsenseGyroSensitivity.toFixed(1)}x`}
-          value={gameConfig.dualsenseGyroSensitivity}
-          onChange={(v) => updateConfig("dualsenseGyroSensitivity", v)}
-          min={0.2}
-          max={5.0}
-          step={0.1}
-          disabled={isGyroOff}
-        />
-        <span className={styles.hint}>
-          Motion angular scaling multiplier for fine aim
-        </span>
-      </div>
-
-      <SettingSwitch
-        checked={gameConfig.dualsenseGyroInvertY}
-        disabled={isGyroOff}
-        onCheckedChange={(next) => updateConfig("dualsenseGyroInvertY", next)}
-        aria-label="Invert Gyro Pitch"
-      >
-        <span className={styles.toggleLabelGroup}>
-          <span className={styles.toggleLabel}>Invert Gyro Pitch</span>
+      <SettingDetails title="Gyro settings">
+        <div className={styles.paramRow}>
+          <SettingSlider
+            label="Gyro Sensitivity"
+            readout={`${gameConfig.dualsenseGyroSensitivity.toFixed(1)}x`}
+            value={gameConfig.dualsenseGyroSensitivity}
+            onChange={(v) => updateConfig("dualsenseGyroSensitivity", v)}
+            min={0.2}
+            max={5.0}
+            step={0.1}
+            disabled={isGyroOff}
+          />
           <span className={styles.hint}>
-            Flip vertical motion sensor direction
-          </span>
-        </span>
-      </SettingSwitch>
-
-      <div className={styles.toggleRow}>
-        <div className={styles.toggleLabelGroup}>
-          <span className={styles.toggleLabel}>Recalibrate Gyro</span>
-          <span className={styles.hint}>
-            Place controller on flat surface to zero drift
+            Motion angular scaling multiplier for fine aim
           </span>
         </div>
-        <Button
-          variant="default"
-          size="sm"
-          onClick={() => dualSenseHidSource.recalibrate()}
-          disabled={!dsState.connected || dsState.isCalibrating}
+
+        <SettingSwitch
+          checked={gameConfig.dualsenseGyroInvertY}
+          disabled={isGyroOff}
+          onCheckedChange={(next) => updateConfig("dualsenseGyroInvertY", next)}
+          aria-label="Invert Gyro Pitch"
         >
-          {dsState.isCalibrating ? "Calibrating…" : "Recalibrate"}
-        </Button>
-      </div>
+          <span className={styles.toggleLabelGroup}>
+            <span className={styles.toggleLabel}>Invert Gyro Pitch</span>
+            <span className={styles.hint}>
+              Flip vertical motion sensor direction
+            </span>
+          </span>
+        </SettingSwitch>
+
+        <div className={styles.toggleRow}>
+          <div className={styles.toggleLabelGroup}>
+            <span className={styles.toggleLabel}>Recalibrate Gyro</span>
+            <span className={styles.hint}>
+              Place controller on flat surface to zero drift
+            </span>
+          </div>
+          <Button
+            variant="default"
+            size="sm"
+            onClick={() => dualSenseHidSource.recalibrate()}
+            disabled={!dsState.connected || dsState.isCalibrating}
+          >
+            {dsState.isCalibrating ? "Calibrating…" : "Recalibrate"}
+          </Button>
+        </div>
+      </SettingDetails>
     </div>
   );
 }

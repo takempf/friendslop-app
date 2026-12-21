@@ -15,6 +15,8 @@
     "signaling": "wrangler dev --ip 127.0.0.1 --port 8787",
     "deploy:signaling": "wrangler deploy",
     "test": "vitest run",
+    "voice:setup": "npm install --prefix node_modules/.voice --no-save --no-audit --no-fund --package-lock=false --ignore-scripts @roamhq/wrtc@0.10.0 node-web-audio-api@2.3.0",
+    "test:voice": "vitest run --config bench/voice/vitest.config.ts",
     "benchmark:setup": "npm install --prefix node_modules/.benchmark --no-save --no-audit --no-fund --package-lock=false node-gles-webgl2@0.5.2 @napi-rs/canvas@0.1.80",
     "benchmark": "vitest run --config bench/vitest.config.ts",
     "typecheck": "tsc -b --noEmit",

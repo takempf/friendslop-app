@@ -1,3 +1,4 @@
+import { cosmeticCount } from "@/graphics/effects";
 import type Rapier from "@dimforge/rapier3d-compat";
 import {
   Sphere,
@@ -36,6 +37,7 @@ interface Burst {
   flakes: InstancedMesh;
   hit: Vector3;
   spray: Vector3[];
+  sprayCount: number;
 }
 const pose = new Object3D();
 const lifetime = 5;
@@ -87,6 +89,7 @@ export class WoodDebris {
       flakes,
       hit: new Vector3(),
       spray,
+      sprayCount: 0,
     };
   }
 
@@ -219,8 +222,8 @@ export class WoodDebris {
     // Only the fine fibres follow the reflection. The broken boards
     // still carry the impulse through the sheet.
     const reflected = shot.reflect(normal);
-    const sprayCount = cause === "shot" ? 14 : spray.length;
-    for (let i = 0; i < sprayCount; i++) {
+    burst.sprayCount = cause === "shot" ? 14 : spray.length;
+    for (let i = 0; i < burst.sprayCount; i++) {
       const v = spray[i];
       v.set(random() - 0.5, random() - 0.5, random() - 0.5);
       if (cause === "shot") {
@@ -233,7 +236,7 @@ export class WoodDebris {
       }
       v.multiplyScalar(energy).add(linear);
     }
-    flakes.count = sprayCount;
+    flakes.count = burst.sprayCount;
     flakes.visible = false;
     this.group.add(boards, flakes);
     this.bursts.push(burst);
@@ -278,7 +281,8 @@ export class WoodDebris {
   }
 
   draw(alpha: number, dt: number) {
-    for (const { age, parts, boards, flakes, hit, spray } of this.bursts) {
+    for (const { age, parts, boards, flakes, hit, spray, sprayCount } of this
+      .bursts) {
       boards.visible = true;
       // Write the final resting pose once, including after catch-up ticks.
       // The body stays in Rapier so a later impact can wake it again.
@@ -299,7 +303,8 @@ export class WoodDebris {
         }
       }
       const t = Math.max(0, age - (1 - alpha) * dt);
-      flakes.visible = t < 0.42;
+      flakes.count = cosmeticCount(sprayCount);
+      flakes.visible = flakes.count > 0 && t < 0.42;
       if (!flakes.visible) continue;
       for (let i = 0; i < flakes.count; i++) {
         const v = spray[i];

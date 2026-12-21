@@ -1,7 +1,10 @@
 import { Vector3, type Camera } from "three";
 import type { InputFrame } from "@/input/actions";
 import type { PointerLockMode } from "@/hooks/usePointerLock";
-import { distribution, longFrameMs } from "@/utils/frameTiming";
+import {
+  distribution,
+  longFrameMs as defaultThreshold,
+} from "@/utils/frameTiming";
 import { PHYSICS_STEP } from "./frameOrder";
 
 // Keep 15 seconds at 120 Hz. A new Play starts with an empty history.
@@ -14,6 +17,7 @@ type EdgeTiming = {
 };
 
 class FrameSample {
+  sceneHeight?: number;
   frameMs = 0;
   rafMs = 0;
   submitMs = 0;
@@ -165,7 +169,10 @@ export class FrameTrace {
   }
 }
 
-export function summarizeTiming(frames: FrameSample[]) {
+export function summarizeTiming(
+  frames: FrameSample[],
+  longFrameMs = defaultThreshold,
+) {
   const intervals = frames.map((f) => f.frameMs);
   const durationMs = intervals.reduce((sum, ms) => sum + ms, 0);
   const changes = intervals

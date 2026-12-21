@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { RANGE } from "@/constants/range";
 import { afterEach, expect, it, vi } from "vitest";
 import { audioManager } from "./AudioManager";
 import { RangeSounds } from "./RangeSounds";
@@ -16,6 +17,16 @@ const source = () => ({
   onended: null as (() => void) | null,
 });
 
+function microphone() {
+  const track = {
+    enabled: true,
+    stop: vi.fn(),
+    readyState: "live",
+    getSettings: () => ({ deviceId: "hidden", echoCancellation: true }),
+  };
+  return { getTracks: () => [track], getAudioTracks: () => [track] };
+}
+
 function fixture(sampleRate = 48000) {
   const ctx = {
     currentTime: 12,
@@ -23,6 +34,7 @@ function fixture(sampleRate = 48000) {
     createBufferSource: vi.fn(source),
     createPanner: vi.fn(() => ({
       ...node(),
+      rolloffFactor: 1,
       positionX: param(),
       positionY: param(),
       positionZ: param(),
@@ -34,7 +46,15 @@ function fixture(sampleRate = 48000) {
       Q: param(),
       frequency: param(),
     })),
-    createMediaStreamSource: vi.fn(node),
+    createMediaStreamSource: vi.fn((mediaStream: MediaStream) => ({
+      ...node(),
+      mediaStream,
+    })),
+    createMediaStreamDestination: vi.fn(() => ({
+      ...node(),
+      channelCount: 2,
+      stream: microphone(),
+    })),
     listener: { setPosition: vi.fn(), setOrientation: vi.fn() },
     createConvolver: vi.fn(() => ({
       ...node(),
@@ -45,7 +65,11 @@ function fixture(sampleRate = 48000) {
       ...node(),
       curve: null as Float32Array | null,
     })),
-    createAnalyser: () => ({ ...node(), frequencyBinCount: 128 }),
+    createAnalyser: () => ({
+      ...node(),
+      frequencyBinCount: 128,
+      getByteTimeDomainData: (data: Uint8Array) => data.fill(128),
+    }),
     createBuffer: (channels: number, length: number) => {
       const data = Array.from(
         { length: channels },
@@ -85,7 +109,8 @@ it.each([44100, 48000])(
       const right = response.getChannelData(1);
       // No echo over the initial crack, then a reflection from the far wall.
       expect(left.subarray(0, rate * 0.008).some(Boolean)).toBe(false);
-      expect(left[Math.round((120 * rate) / 343)]).toBeGreaterThan(0.02);
+      const roundTrip = 2 * (RANGE.firingLine - RANGE.back);
+      expect(left[Math.round((roundTrip * rate) / 343)]).toBeGreaterThan(0.02);
       const energy = (at: number) =>
         left
           .subarray(rate * at, rate * (at + 0.25))
@@ -156,7 +181,7 @@ it("decodes once, rotates takes, and stops pitched sounds at the end of their cu
   vi.spyOn(Math, "random").mockReturnValue(0);
   bank.play("rifle", position);
   bank.play("rifle", position);
-  bank.play("ceramic", position, 1.35);
+  bank.play("ceramic", position, { rate: 1.35 });
   expect(ctx.decodeAudioData).toHaveBeenCalledTimes(1);
   expect(sources[0].value.start).toHaveBeenCalledWith(12, clips.rifle[0][0]);
   expect(sources[1].value.start).toHaveBeenCalledWith(12, clips.rifle[1][0]);
@@ -226,6 +251,8 @@ it("keeps the actual takes consistent and leaves at least 4 dB of peak headroom"
     }
   }
   expect(levels.get("brass")!).toBeLessThan(levels.get("bolt")! - 5);
+  expect(levels.get("explosion")!).toBeGreaterThan(levels.get("rifle")! + 8);
+  expect(levels.get("basket")!).toBeGreaterThan(levels.get("throw")!);
 });
 
 it("preserves the impact strength when normalizing pitched landing sounds", async () => {
@@ -233,7 +260,7 @@ it("preserves the impact strength when normalizing pitched landing sounds", asyn
   await bank.load();
   vi.spyOn(Math, "random").mockReturnValue(0);
   for (const strength of [1, 0.6, 0.3])
-    bank.play("padded", position, 0.8, strength);
+    bank.play("padded", position, { rate: 0.8, intensity: strength });
   // The first and third calls use the same take.
   const gains = sources.map(
     ({ value }) => value.connect.mock.calls[0][0].gain.value,
@@ -253,6 +280,8 @@ it("limits overlapping tails separately from gunfire and frees ended voices", as
   sources[0].value.onended!();
   bank.play("steel", position);
   expect(sources).toHaveLength(count + 2);
+  bank.play("ceramic", position, { effect: "hit" });
+  expect(sources).toHaveLength(count + 3);
 });
 
 it("leaves synthesis available if the sample bank fails to decode", async () => {
@@ -261,13 +290,15 @@ it("leaves synthesis available if the sample bank fails to decode", async () => 
   vi.spyOn(console, "warn").mockImplementation(() => {});
   await bank.load();
   expect(bank.play("pistol", position)).toBe(false);
+  expect(bank.play("explosion", position)).toBe(false);
   expect(sources).toHaveLength(0);
 });
 
 it("keeps a busy collapse from taking voices reserved for shots and bullet hits", async () => {
   const { bank, sources } = fixture();
   await bank.load();
-  for (let i = 0; i < 80; i++) bank.play("timber", position, 0.85, 0.6);
+  for (let i = 0; i < 80; i++)
+    bank.play("timber", position, { rate: 0.85, intensity: 0.6 });
   expect(sources).toHaveLength(8);
   bank.play("rifle", position);
   bank.play("glass", position);
@@ -277,7 +308,7 @@ it("keeps a busy collapse from taking voices reserved for shots and bullet hits"
   expect(sources).toHaveLength(11);
 });
 
-it("spatializes speech and world sounds through the same room while preserving peer mute", async () => {
+async function loadManager(manager: typeof audioManager) {
   const { ctx, sources } = fixture();
   vi.stubGlobal(
     "AudioContext",
@@ -287,8 +318,94 @@ it("spatializes speech and world sounds through the same room while preserving p
       }
     },
   );
-  await audioManager.init();
+  await manager.init();
   await vi.waitFor(() => expect(ctx.decodeAudioData).toHaveBeenCalledOnce());
+  return { ctx, sources };
+}
+
+it.each(["range", "lab"] as const)(
+  "prioritizes clear local hits in the %s without boosting other rooms",
+  async (zone) => {
+    vi.resetModules();
+    const { audioManager: manager } = await import("./AudioManager");
+    const { ctx } = await loadManager(manager);
+    let blocked = false;
+    manager.bindWorld({
+      zoneAt: ([x]) => (x < 0 ? "court" : zone),
+      blocked: () => blocked,
+    });
+    const at: [number, number, number] = [0, 1.5, -20];
+    const rolloff = () =>
+      ctx.createPanner.mock.results.at(-1)!.value.rolloffFactor;
+    manager.playTargetHit(at, true, true);
+    const local = rolloff();
+    expect(local).toBeGreaterThan(0);
+    manager.playImpact(at, "steel", true);
+    expect(rolloff()).toBe(local);
+    manager.playTargetHit(at, false, false);
+    const remote = rolloff();
+    expect(remote).toBeGreaterThan(local);
+    expect(remote).toBeLessThan(1);
+    manager.playBump(at, "drum", 0.7, 0.9);
+    expect(rolloff()).toBe(remote);
+    manager.playWoodBreak(at);
+    expect(rolloff()).toBeLessThan(remote);
+    manager.playCasing(at, 4, 1);
+    expect(rolloff()).toBe(1);
+    manager.playHandling(at, "pickup");
+    expect(rolloff()).toBe(1);
+    manager.playImpact([-5, 1, -15], "glass", true);
+    expect(rolloff()).toBe(1);
+    blocked = true;
+    manager.playImpact(at, "plywood", true);
+    expect(rolloff()).toBe(1);
+    expect(
+      ctx.createBiquadFilter.mock.results.at(-1)!.value.frequency.value,
+    ).toBe(900);
+  },
+);
+
+it("stages a chain reaction, cycles the Falcon slide and keeps menu ticks out of the room", async () => {
+  vi.resetModules();
+  const { audioManager: manager } = await import("./AudioManager");
+  const { ctx, sources } = await loadManager(manager);
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  manager.playWeaponSound(position, "explosion");
+  manager.playWeaponSound([1, 1, -3], "explosion");
+  manager.playWeaponSound([1, 1, -4], "explosion");
+  for (const { value } of ctx.createPanner.mock.results) {
+    // Retain at least half the direct amplitude at the 50 m target.
+    expect(value.rolloffFactor).toBeGreaterThan(0);
+    expect(value.rolloffFactor).toBeLessThanOrEqual(2 / (50 - 2));
+  }
+  const [first, second, third] = sources.map(({ value }) => value);
+  expect(first.start).toHaveBeenCalledWith(12, clips.explosion[0][0]);
+  expect(first.stop).toHaveBeenCalledWith(12 + 2.22);
+  expect(second.start).toHaveBeenCalledWith(12 + 0.069, clips.explosion[1][0]);
+  expect(third.start.mock.calls[0][0]).toBeCloseTo(12.138, 5);
+  expect(second.stop.mock.calls[0][0]).toBeCloseTo(12.069 + 2.22 / 0.95);
+  expect(second.connect.mock.calls[0][0].gain.value).toBeLessThan(
+    first.connect.mock.calls[0][0].gain.value,
+  );
+  ctx.currentTime = 13;
+  manager.playWeaponSound(position, "pistol");
+  expect(sources[3].value.start).toHaveBeenCalledWith(13, clips.pistol[0][0]);
+  expect(sources[4].value.start).toHaveBeenCalledWith(
+    13.034,
+    clips.slide[0][0],
+  );
+  manager.playHandling(position, "throw", 0.5);
+  manager.playBasket(position);
+  manager.playMenu();
+  expect(sources[5].value.start).toHaveBeenCalledWith(13, clips.throw[0][0]);
+  expect(sources[6].value.start).toHaveBeenCalledWith(13, clips.basket[0][0]);
+  expect(sources[7].value.start).toHaveBeenCalledWith(13, clips.menu[0][0]);
+  expect(ctx.createPanner).toHaveBeenCalledTimes(7);
+  expect(ctx.createDelay).toHaveBeenCalledTimes(14);
+});
+
+it("spatializes speech without effect delays or a full-strength room return and preserves peer mute", async () => {
+  const { ctx, sources } = await loadManager(audioManager);
   vi.stubGlobal(
     "Audio",
     class {
@@ -298,8 +415,20 @@ it("spatializes speech and world sounds through the same room while preserving p
     },
   );
   audioManager.updateListener([0, 1.5, 0], [0, 0, -1], [0, 1, 0]);
-  audioManager.addRemoteStream(7, {} as MediaStream);
+  const remote = microphone() as unknown as MediaStream;
+  audioManager.addRemoteStream(7, remote);
+  audioManager.addRemoteStream(7, remote);
+  expect(ctx.createMediaStreamSource).toHaveBeenCalledOnce();
   audioManager.updateRemotePlayer(7, position);
+  expect(audioManager.getVoiceState().playback).toMatchObject([
+    {
+      id: 7,
+      track: "live",
+      level: 0,
+      spatial: { room: "atrium", blocked: false, distance: Math.sqrt(5) },
+    },
+  ]);
+  expect(ctx.createDelay).not.toHaveBeenCalled();
   audioManager.playWeaponSound(position, "rifle");
   expect(sources).toHaveLength(1);
   audioManager.playCasing([2, 0.01, 0], 5, 1.3);
@@ -347,11 +476,12 @@ it("spatializes speech and world sounds through the same room while preserving p
   expect(bounce).toBeCloseTo(1);
   expect(sources[1].value.playbackRate.value).toBe(1.3);
   expect(sources[6].value.playbackRate.value).toBeGreaterThan(1);
-  const direct = ctx.createDelay.mock.results;
-  expect(direct[0].value.delayTime.value).toBe(direct[2].value.delayTime.value);
-  const voiceSend = direct[0].value.connect.mock.calls[1][0];
-  const shotSend = direct[2].value.connect.mock.calls[1][0];
-  expect(voiceSend.gain.value).toBe(shotSend.gain.value);
+  const panner = ctx.createPanner.mock.results[0].value;
+  expect(panner.positionZ.value).toBe(position[2]);
+  const voiceSend = panner.connect.mock.calls[1][0];
+  const shotSend =
+    ctx.createDelay.mock.results[0].value.connect.mock.calls[1][0];
+  expect(voiceSend.gain.value).toBeLessThan(shotSend.gain.value / 4);
   expect(voiceSend.connect.mock.lastCall[0]).toBe(
     shotSend.connect.mock.lastCall[0],
   );
@@ -359,6 +489,115 @@ it("spatializes speech and world sounds through the same room while preserving p
     ctx.createMediaStreamSource.mock.results[0].value.connect.mock.lastCall![0];
   audioManager.setPeerMuted(7, true);
   expect(peerGain.gain.value).toBe(0);
+  audioManager.addRemoteStream(7, {} as MediaStream);
+  const [oldSource, replacement] = ctx.createMediaStreamSource.mock.results;
+  expect(oldSource.value.disconnect).toHaveBeenCalledOnce();
+  expect(replacement.value.connect).toHaveBeenCalledWith(peerGain);
+  expect(peerGain.gain.value).toBe(0);
   audioManager.removeRemoteStream(7);
+  expect(replacement.value.disconnect).toHaveBeenCalledOnce();
   expect(peerGain.disconnect).toHaveBeenCalledOnce();
+});
+
+it("uses echo cancellation and one mono path, keeping mute through permission and device changes", async () => {
+  const { ctx } = fixture();
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      constructor() {
+        return ctx;
+      }
+    },
+  );
+  const first = microphone(),
+    second = microphone();
+  const getUserMedia = vi
+    .fn()
+    .mockResolvedValueOnce(first)
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValueOnce(second);
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+  vi.resetModules();
+  const { audioManager: audio } = await import("./AudioManager");
+  await audio.init();
+  audio.setMicMuted(true);
+  const gains = ctx.createGain.mock.calls.length;
+  const outgoing = await audio.getLocalStream();
+  expect(first.getTracks()[0].enabled).toBe(false);
+  const state = audio.getVoiceState();
+  expect(state.mic).toMatchObject({ enabled: false, echoCancellation: true });
+  expect(JSON.stringify(state)).not.toContain("hidden");
+  const settings = {
+    channelCount: 1,
+    echoCancellation: true,
+    autoGainControl: true,
+    noiseSuppression: true,
+  };
+  expect(getUserMedia).toHaveBeenNthCalledWith(1, { audio: settings });
+  await expect(audio.setInputDevice("missing")).rejects.toThrow("unavailable");
+  expect(first.getTracks()[0].stop).not.toHaveBeenCalled();
+  await audio.setInputDevice("headset");
+  expect(getUserMedia).toHaveBeenLastCalledWith({
+    audio: { ...settings, deviceId: { exact: "headset" } },
+  });
+  expect(first.getTracks()[0].stop).toHaveBeenCalledOnce();
+  expect(second.getTracks()[0].enabled).toBe(false);
+  audio.setMicMuted(false);
+  expect(second.getTracks()[0].enabled).toBe(true);
+  expect(ctx.createGain).toHaveBeenCalledTimes(gains);
+  expect(ctx.createMediaStreamDestination).toHaveBeenCalledOnce();
+  const destination = ctx.createMediaStreamDestination.mock.results[0].value;
+  expect(destination.channelCount).toBe(1);
+  expect(outgoing).toBe(destination.stream);
+  for (const { value } of ctx.createMediaStreamSource.mock.results)
+    expect(value.connect).toHaveBeenCalledWith(destination);
+  audio.addRemoteStream(8, outgoing);
+  expect(audio.getPeerCount()).toBe(0);
+  const pending = microphone();
+  getUserMedia.mockResolvedValueOnce(pending);
+  const deviceChange = audio.setInputDevice("usb");
+  audio.stopLocalStream();
+  await expect(deviceChange).rejects.toMatchObject({ name: "AbortError" });
+  for (const stream of [second, pending, outgoing])
+    expect(stream.getTracks()[0].stop).toHaveBeenCalledOnce();
+});
+
+it("opens the microphone on a device chosen before joining and falls back if it is gone", async () => {
+  const { ctx } = fixture();
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      constructor() {
+        return ctx;
+      }
+    },
+  );
+  const getUserMedia = vi.fn(async () => microphone());
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+  vi.resetModules();
+  const { audioManager: audio } = await import("./AudioManager");
+  await audio.init();
+  await audio.setInputDevice("headset");
+  expect(getUserMedia).not.toHaveBeenCalled();
+  const settings = {
+    channelCount: 1,
+    echoCancellation: true,
+    autoGainControl: true,
+    noiseSuppression: true,
+  };
+  await audio.getLocalStream();
+  expect(getUserMedia).toHaveBeenLastCalledWith({
+    audio: { ...settings, deviceId: { ideal: "headset" } },
+  });
+  // Rejoining a room reopens the same device, and default needs no constraint.
+  audio.stopLocalStream();
+  await audio.getLocalStream();
+  expect(getUserMedia).toHaveBeenLastCalledWith({
+    audio: { ...settings, deviceId: { ideal: "headset" } },
+  });
+  await audio.setInputDevice("default");
+  expect(getUserMedia).toHaveBeenLastCalledWith({ audio: settings });
+  audio.stopLocalStream();
+  await audio.getLocalStream();
+  expect(getUserMedia).toHaveBeenLastCalledWith({ audio: settings });
 });

@@ -22,6 +22,7 @@ import { it, expect, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { RangeSession } from "@/games/firingRange/RangeSession";
+import { shotImpulse } from "@/games/firingRange/weapons";
 import { RANGE } from "@/constants/range";
 import { BALL_RADIUS } from "@/constants/basketball";
 import { GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
@@ -229,7 +230,9 @@ it("replicates impacts, applies clock offsets on late join and reassembles witho
   expect(sound).not.toHaveBeenCalled();
 
   // A fresh impact and an explosion arrive in the same document update.
-  range.effect(start, new Vector3(...plates[1].face), "falcon9", now + 5);
+  const strike = new Vector3(...plates[1].face);
+  const incoming = strike.clone().sub(start).normalize().toArray();
+  range.effect(start, strike, "falcon9", now + 5, false, "plate", { incoming });
   range.explode(
     new Vector3(RANGE.x, 5.2, plates[2].face[2]),
     now + 5,
@@ -237,6 +240,23 @@ it("replicates impacts, applies clock offsets on late join and reassembles witho
   );
   Y.applyUpdate(peer, Y.encodeStateAsUpdate(source));
   const state = Y.encodeStateVector(peer);
+  expect(
+    world.records<Fracture>(PLATE_SCOPE).get(plates[1].id)?.contact,
+  ).toEqual({
+    x: 0,
+    y: 0,
+    incoming,
+    impulse: shotImpulse("falcon9"),
+  });
+  // The mount reflects the normal component but preserves sideways travel.
+  advance(0.001);
+  const momentum = new Vector3();
+  physics.world.forEachRigidBody((body) => {
+    if (body.isDynamic() && strike.distanceTo(body.translation()) < 0.09)
+      momentum.addScaledVector(body.linvel(), body.mass());
+  });
+  expect(momentum.x).toBeLessThan(-0.4);
+  expect(momentum.z).toBeGreaterThan(0.6);
   advance(0.02);
   advance(0.04);
   expect(sound).toHaveBeenCalledTimes(3);

@@ -1,56 +1,98 @@
-import { FPS_OPTIONS } from "@/graphics/settings";
+import { useEffect, useState } from "react";
+import { audioManager } from "@/audio/AudioManager";
+import {
+  matchingPreset,
+  QUALITY_PRESETS,
+  GRAPHICS_DEFAULTS,
+  CLOUD_PRESETS,
+  STYLES,
+  CLOUD_HEIGHTS,
+  FPS_OPTIONS,
+  SHADOW_SIZES,
+  type GraphicsSettings,
+} from "@/graphics/settings";
 import { downloadJson } from "@/utils/downloadJson";
 import { useLastRun } from "@/benchmark/lastRun";
 import { benchmarkHeight, longFrameMs } from "@/benchmark/route";
-import { gameConfig, updateConfig } from "@/config";
-import { MAX_CLOUD_HEIGHT, MENU_FPS } from "@/constants/render";
+import { gameConfig, updateConfig, updateGraphics } from "@/config";
+import { MENU_FPS, SCENE_HEIGHTS } from "@/constants/render";
 import { useRenderResolution } from "@/hooks/useRenderResolution";
 import type { TimingCapture } from "@/components/Game/Diagnostics";
 import {
+  Accordion,
   Button,
   Eyebrow,
   Field,
   Select,
   type Option,
-  Separator,
-  Toggle,
-  ToggleGroup,
 } from "tk-design-system";
+import { SettingDetails, SettingsGroup } from "../SettingDetails";
 import { SettingSwitch } from "../SettingSwitch";
 import { SettingSlider } from "../SettingSlider";
 import styles from "../Settings.module.css";
 
-type ToggleKey =
-  | "reduceBackground"
-  | "crtEnabled"
-  | "ditherEnabled"
-  | "crtSmoothing"
-  | "showFps"
-  | "showPerf";
+// Make a conservative, one-step suggestion only for the setup that was
+// measured. A faster render rate alone cannot guarantee a higher tier.
+function Recommendation({
+  settings,
+  throughput,
+  target,
+}: {
+  settings?: GraphicsSettings;
+  throughput: number;
+  target: number;
+}) {
+  if (
+    !settings ||
+    !target ||
+    (Object.keys(GRAPHICS_DEFAULTS) as (keyof GraphicsSettings)[]).some(
+      (key) => settings[key] !== gameConfig[key],
+    )
+  )
+    return null;
+  if (throughput >= target * 0.95)
+    return (
+      <span className={styles.hint}>
+        Average frame rate reached the {target} FPS target or came within 5%.
+      </span>
+    );
+  const current = matchingPreset(QUALITY_PRESETS, settings);
+  const next =
+    current === "Ultra"
+      ? "High"
+      : current === "High"
+        ? "Balanced"
+        : current === "Balanced"
+          ? "Performance"
+          : current === "Performance"
+            ? "Battery"
+            : undefined;
+  return (
+    <div className={styles.paramRow}>
+      <span className={styles.hint}>
+        Average frame rate was below the {target} FPS target.{" "}
+        {next
+          ? `Try ${next} and test again.${next === "Battery" ? " Battery limits play to 30 FPS." : ""}`
+          : current === "Battery"
+            ? "Try a lower maximum resolution."
+            : "Try lowering shadows or cloud quality."}
+      </span>
+      {next && (
+        <Button size="sm" onClick={() => updateGraphics(QUALITY_PRESETS[next])}>
+          Apply {next}
+        </Button>
+      )}
+    </div>
+  );
+}
 
-const TOGGLES: { key: ToggleKey; label: string; sublabel?: string }[] = [
-  { key: "crtEnabled", label: "CRT Filter" },
-  {
-    key: "ditherEnabled",
-    label: "Dither",
-    sublabel: "PS1 15-bit color dithering",
-  },
-  { key: "crtSmoothing", label: "Smoothing", sublabel: "CRT texture filter" },
-  {
-    key: "reduceBackground",
-    label: "Reduce background rendering",
-    sublabel: "Limit the game to 30 FPS during chat and 5 FPS in hidden tabs.",
-  },
-  { key: "showFps", label: "Show FPS" },
-  {
-    key: "showPerf",
-    label: "Show Advanced Performance Data",
-    sublabel:
-      "GPU timers may show 0.000ms due to browser security restrictions",
-  },
-];
-
-function BenchmarkControl() {
+function BenchmarkControl({
+  sceneHeight,
+  outputHeight,
+}: {
+  sceneHeight: number;
+  outputHeight: number;
+}) {
   const last = useLastRun();
   return (
     <div className={styles.paramRow}>
@@ -65,14 +107,31 @@ function BenchmarkControl() {
         </Button>
       </div>
       <span className={styles.hint}>
-        Replays basketball, target practice and the physics lab twice to measure
-        frame delivery and uncapped FPS. Keep the new tab visible at a fixed
-        size.
+        Compare the standard 1440p run with your current resolution. Both replay
+        the same scenes at a fixed resolution without a frame limit. Keep the
+        new tab visible.
+      </span>
+      <Button
+        size="sm"
+        nativeButton={false}
+        render={
+          <a
+            href={`?benchmark=menu&scene=${sceneHeight}&output=${outputHeight}`}
+            target="_blank"
+            rel="noopener"
+          />
+        }
+      >
+        Test current settings
+      </Button>
+      <span className={styles.hint}>
+        {sceneHeight}p scene · {outputHeight}p output
       </span>
       {last && (
         <output className={styles.paramRow} aria-label="Last benchmark">
           <span className={styles.hint}>
-            Last run · {new Date(last.recordedAt).toLocaleString()}
+            Last run · {last.sceneHeight && `${last.sceneHeight}p · `}
+            {new Date(last.recordedAt).toLocaleString()}
           </span>
           {last.uncappedFps !== undefined && (
             <strong>
@@ -89,6 +148,18 @@ function BenchmarkControl() {
           </span>
         </output>
       )}
+      {last?.sceneHeight === sceneHeight &&
+        last.height === outputHeight &&
+        last.uncappedFps && (
+          <Recommendation
+            settings={last.settings}
+            throughput={last.uncappedFps}
+            target={Math.min(
+              gameConfig.targetFps,
+              gameConfig.frameLimit || Infinity,
+            )}
+          />
+        )}
     </div>
   );
 }
@@ -139,8 +210,16 @@ function TimingControl({ capture }: { capture?: TimingCapture }) {
             p99 {stats.frameMs.p99.toFixed(2)} ms
           </span>
           <span className={styles.hint}>
-            {stats.longFrames} of {stats.frames} frames over {longFrameMs} ms
+            {stats.longFrames} of {stats.frames} frames over {stats.longFrameMs}{" "}
+            ms
           </span>
+          {stats.durationMs >= 5000 && (
+            <Recommendation
+              settings={capture.graphics}
+              throughput={stats.fps}
+              target={capture.frameTarget}
+            />
+          )}
           {stats.betweenTickFrames > 0 && (
             <span className={styles.hint}>
               Camera frozen between ticks · {stats.frozenBetweenTicks} of{" "}
@@ -183,6 +262,7 @@ function Picker<T extends number | string>({
         onValueChange={(next) => {
           if (next !== null && next !== value) {
             onChange(next);
+            audioManager.playMenu();
           }
         }}
       />
@@ -190,6 +270,123 @@ function Picker<T extends number | string>({
   );
 }
 
+function Preset({
+  label,
+  presets,
+}: {
+  label: string;
+  presets: Record<string, Partial<GraphicsSettings>>;
+}) {
+  const current = matchingPreset(presets, gameConfig);
+  const items: Option<string>[] = Object.keys(presets).map((value) => ({
+    value,
+    label: value,
+  }));
+  if (current === "Custom")
+    items.push({ value: "Custom", label: "Custom", disabled: true });
+  return (
+    <Picker
+      label={label}
+      value={current}
+      items={items}
+      onChange={(name) => {
+        if (presets[name]) updateGraphics(presets[name]);
+      }}
+    />
+  );
+}
+
+type KeysOfType<T> = {
+  [K in keyof GraphicsSettings]: GraphicsSettings[K] extends T ? K : never;
+}[keyof GraphicsSettings];
+function Toggle({
+  name,
+  label,
+  hint,
+}: {
+  name: KeysOfType<boolean>;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <SettingSwitch
+      checked={gameConfig[name]}
+      aria-label={label}
+      onCheckedChange={(checked) => updateConfig(name, checked)}
+    >
+      <span className={styles.toggleLabelGroup}>
+        <span className={styles.toggleLabel}>{label}</span>
+        {hint && <span className={styles.hint}>{hint}</span>}
+      </span>
+    </SettingSwitch>
+  );
+}
+function Slider({
+  name,
+  label,
+  min = 0,
+  max = 1,
+  step = 0.05,
+  unit = "%",
+}: {
+  name: KeysOfType<number>;
+  label: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+}) {
+  const value = gameConfig[name];
+  return (
+    <SettingSlider
+      label={label}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(n) => updateConfig(name, n)}
+      readout={unit === "%" ? `${Math.round(value * 100)}%` : `${value}${unit}`}
+    />
+  );
+}
+function Fullscreen() {
+  const [full, setFull] = useState(!!document.fullscreenElement);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const sync = () => setFull(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  const supported =
+    document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
+  return (
+    <div className={styles.paramRow}>
+      <SettingSwitch
+        aria-label="Fullscreen"
+        checked={full}
+        disabled={!supported}
+        onCheckedChange={async (next) => {
+          setError(false);
+          try {
+            if (next) await document.documentElement.requestFullscreen();
+            else await document.exitFullscreen();
+          } catch {
+            setError(true);
+          }
+        }}
+      >
+        Fullscreen
+      </SettingSwitch>
+      {(!supported || error) && (
+        <span className={styles.hint} role="status">
+          {error
+            ? "Fullscreen request declined."
+            : "Fullscreen is unavailable in this browser."}
+        </span>
+      )}
+    </div>
+  );
+}
 function frameOptions(zero: string) {
   return FPS_OPTIONS.map((value) => ({
     value,
@@ -197,278 +394,386 @@ function frameOptions(zero: string) {
   }));
 }
 
-export function GraphicsTab({ capture }: { capture?: TimingCapture }) {
-  const { heights, native, sceneHeight, outputHeight, outputWidth } =
-    useRenderResolution();
-  const lastStep = Math.max(1, heights.length - 1);
-  const cloudHeight = Math.min(
-    MAX_CLOUD_HEIGHT,
-    Math.round(sceneHeight * gameConfig.cloudResolution),
-  );
-
+function Display({
+  resolution: r,
+}: {
+  resolution: ReturnType<typeof useRenderResolution>;
+}) {
+  const mode = gameConfig.resolutionMode;
+  const auto = mode === "auto";
+  const top = Math.max(1, r.heights.length - 1);
+  const floors = SCENE_HEIGHTS.filter((h) => h <= r.maximum);
+  const capped =
+    gameConfig.frameLimit &&
+    (!gameConfig.targetFps || gameConfig.frameLimit < gameConfig.targetFps);
   return (
-    <>
-      <div className={styles.section}>
-        <Eyebrow as="h3">Quality</Eyebrow>
-        <div className={styles.toggleRow}>
-          {(["Battery", "Balanced", "Full"] as const).map((label, i) => (
-            <Button
-              key={label}
-              size="sm"
-              onClick={() => {
-                updateConfig("sceneHeight", ([360, 480, 640] as const)[i]);
-                updateConfig("shadowSize", [0, 1024, 2048][i]);
-                updateConfig("ambientOcclusion", i !== 0);
-                updateConfig("showClouds", i !== 0);
-                updateConfig("cloudResolution", [0.25, 0.35, 0.5][i]);
-                updateConfig("cloudSteps", [16, 24, 42][i]);
-                updateConfig("renderHeight", [720, 960, 1280][i]);
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
+    <SettingsGroup title="Display & resolution">
+      <Picker
+        label="Resolution mode"
+        value={mode}
+        items={
+          [
+            { value: "auto", label: "Auto · dynamic resolution" },
+            { value: "native", label: "Native" },
+            { value: "scale", label: "Manual · percentage" },
+            { value: "fixed", label: "Fixed height" },
+          ] as const
+        }
+        onChange={(next) => updateConfig("resolutionMode", next)}
+      />
+      {(auto || mode === "fixed") && (
         <SettingSlider
-          label="Scene resolution"
+          label={auto ? "Maximum resolution" : "Scene resolution"}
           readout={
-            native
-              ? `Native · ${outputWidth} × ${sceneHeight}`
-              : `${sceneHeight}p`
+            gameConfig.sceneHeight === "native"
+              ? "Native"
+              : `${gameConfig.sceneHeight}p${gameConfig.sceneHeight > r.nativeHeight ? ` · using ${r.nativeHeight}p` : ""}`
           }
           min={0}
-          max={lastStep}
+          max={top}
           step={1}
-          disabled={heights.length === 1}
-          value={native ? lastStep : heights.indexOf(gameConfig.sceneHeight)}
-          onChange={(i) => updateConfig("sceneHeight", heights[i])}
+          disabled={r.heights.length === 1}
+          value={
+            r.maximum === r.nativeHeight
+              ? top
+              : r.heights.indexOf(gameConfig.sceneHeight)
+          }
+          onChange={(i) => updateConfig("sceneHeight", r.heights[i])}
         />
-        <SettingSlider
-          label="Shadow map"
-          readout={gameConfig.shadowSize || "Off"}
-          min={0}
-          max={2}
-          step={1}
-          value={[0, 1024, 2048].indexOf(gameConfig.shadowSize)}
-          onChange={(i) => updateConfig("shadowSize", [0, 1024, 2048][i])}
+      )}
+      {auto && (
+        <>
+          <SettingSlider
+            label="Minimum resolution"
+            readout={`${r.minimum}p`}
+            min={0}
+            max={Math.max(1, floors.length - 1)}
+            step={1}
+            disabled={floors.length <= 1}
+            value={Math.max(0, floors.indexOf(gameConfig.minHeight))}
+            onChange={(i) => updateConfig("minHeight", floors[i])}
+          />
+          <Picker
+            label="Target FPS"
+            value={gameConfig.targetFps}
+            items={frameOptions("Display refresh rate")}
+            onChange={(v) => updateConfig("targetFps", v)}
+          />
+          <span className={styles.hint}>
+            Auto adjusts during play.{" "}
+            {capped
+              ? `The frame limit caps the target at ${gameConfig.frameLimit} FPS.`
+              : "The target follows the display when its refresh rate is lower."}
+          </span>
+        </>
+      )}
+      {mode === "scale" && (
+        <Slider
+          label="Render scale"
+          name="renderScale"
+          min={25}
+          max={100}
+          step={5}
+          unit=" %"
         />
-        <SettingSwitch
-          checked={gameConfig.ambientOcclusion}
-          onCheckedChange={(next) => updateConfig("ambientOcclusion", next)}
-          aria-label="Ambient occlusion (AO)"
-        >
-          <span className={styles.toggleLabelGroup}>
-            <span className={styles.toggleLabel}>Ambient occlusion (AO)</span>
-            <span className={styles.hint}>
-              Adds soft shadows where surfaces meet
-            </span>
-          </span>
-        </SettingSwitch>
-        <BenchmarkControl />
-        <Eyebrow as="h3">Display</Eyebrow>
-        <Picker
-          label="Frame rate limit"
-          value={gameConfig.frameLimit}
-          items={frameOptions("Uncapped")}
-          onChange={(v) => updateConfig("frameLimit", v)}
-        />
-        <span className={styles.hint}>
-          The game runs at up to {MENU_FPS} FPS while the menu is open.
-        </span>
-        <TimingControl capture={capture} />
-        {TOGGLES.map(({ key, label, sublabel }) => (
-          <SettingSwitch
-            key={key}
-            checked={Boolean(gameConfig[key])}
-            onCheckedChange={(next) => updateConfig(key, next)}
-            aria-label={label}
-          >
-            <span className={styles.toggleLabelGroup}>
-              <span className={styles.toggleLabel}>{label}</span>
-              {sublabel && <span className={styles.hint}>{sublabel}</span>}
-            </span>
-          </SettingSwitch>
-        ))}
-      </div>
-
-      <Separator />
-
-      <div className={styles.section}>
-        <div className={styles.paramRow}>
-          <Eyebrow as="h3">CRT mask style</Eyebrow>
-          <ToggleGroup
-            value={[gameConfig.crtMaskStyle]}
-            disabled={!gameConfig.crtEnabled}
-            aria-label="CRT mask style"
-            onValueChange={([style]) => {
-              if (style === "aperture" || style === "slot")
-                updateConfig("crtMaskStyle", style);
-            }}
-          >
-            <Toggle value="aperture">Aperture Grille</Toggle>
-            <Toggle value="slot">Slot Mask</Toggle>
-          </ToggleGroup>
-          <span className={styles.hint}>
-            Trinitron vertical stripes or classic staggered slot mask
-          </span>
-        </div>
-
-        <div className={styles.paramRow}>
+      )}
+      <Picker
+        label="Frame rate limit"
+        value={gameConfig.frameLimit}
+        items={frameOptions("Uncapped")}
+        onChange={(v) => updateConfig("frameLimit", v)}
+      />
+      <span className={styles.hint}>
+        The game runs at up to {MENU_FPS} FPS while the menu is open.
+      </span>
+      <Slider
+        name="fov"
+        label="Vertical field of view"
+        min={50}
+        max={100}
+        step={1}
+        unit="°"
+      />
+      <Fullscreen />
+      <Toggle
+        name="reduceBackground"
+        label="Reduce background rendering"
+        hint="Limit the game to 30 FPS during chat and 5 FPS in hidden tabs."
+      />
+    </SettingsGroup>
+  );
+}
+const qualityLevels = [
+  { value: "off", label: "Off" },
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+] as const;
+function World({ height }: { height: number }) {
+  return (
+    <SettingsGroup title="World quality">
+      <Picker
+        label="Shadow map"
+        value={gameConfig.shadowSize}
+        items={SHADOW_SIZES.map((value) => ({
+          value,
+          label: value ? `${value} × ${value}` : "Off",
+        }))}
+        onChange={(v) => updateConfig("shadowSize", v)}
+      />
+      <Toggle
+        name="ambientOcclusion"
+        label="Ambient occlusion (AO)"
+        hint="Soft contact shadows where surfaces meet."
+      />
+      <Picker
+        label="Reflection quality"
+        value={gameConfig.reflections}
+        items={qualityLevels}
+        onChange={(v) => updateConfig("reflections", v)}
+      />
+      <span className={styles.hint}>
+        Low adds glass and water reflections. Medium adds floors. High includes
+        floor markings and pane distortion.
+      </span>
+      <Picker
+        label="Effects quality"
+        value={gameConfig.effects}
+        items={qualityLevels}
+        onChange={(v) => updateConfig("effects", v)}
+      />
+      <span className={styles.hint}>
+        Controls dust, sparks, smoke and splinters. Physical debris and hit
+        feedback stay active.
+      </span>
+      <Picker
+        label="Texture filtering"
+        value={gameConfig.anisotropy}
+        items={([1, 2, 4, 8, 16] as const).map((value) => ({
+          value,
+          label: value === 1 ? "Trilinear" : `Anisotropic · ${value}×`,
+        }))}
+        onChange={(v) => updateConfig("anisotropy", v)}
+      />
+      <Preset label="Cloud quality" presets={CLOUD_PRESETS} />
+      {gameConfig.showClouds && (
+        <SettingDetails title="Advanced clouds">
           <SettingSlider
-            label="Scanline Intensity"
-            readout={`${Math.round(gameConfig.crtScanlines * 100)}%`}
-            value={gameConfig.crtScanlines}
-            onChange={(v) => updateConfig("crtScanlines", v)}
+            label="Cloud resolution"
+            value={CLOUD_HEIGHTS.indexOf(gameConfig.cloudHeight)}
+            readout={`${gameConfig.cloudHeight}p${height < gameConfig.cloudHeight ? ` · using ${height}p` : ""}`}
             min={0}
-            max={1}
-            step={0.05}
-            disabled={!gameConfig.crtEnabled}
+            max={CLOUD_HEIGHTS.length - 1}
+            step={1}
+            onChange={(i) => updateConfig("cloudHeight", CLOUD_HEIGHTS[i])}
           />
-          <span className={styles.hint}>
-            Depth of the horizontal electron beam gaps
-          </span>
-        </div>
-
-        <div className={styles.paramRow}>
-          <SettingSlider
-            label="CRT Bloom / Glow"
-            readout={`${Math.round(gameConfig.crtBloom * 100)}%`}
-            value={gameConfig.crtBloom}
-            onChange={(v) => updateConfig("crtBloom", v)}
-            min={0}
-            max={1}
-            step={0.05}
-            disabled={!gameConfig.crtEnabled}
-          />
-          <span className={styles.hint}>
-            Emissive phosphor scatter and halation glow
-          </span>
-        </div>
-
-        <div className={styles.paramRow}>
-          <SettingSlider
-            label="RGB Convergence"
-            readout={`${Math.round(gameConfig.crtRgbShift * 100)}%`}
-            value={gameConfig.crtRgbShift}
-            onChange={(v) => updateConfig("crtRgbShift", v)}
-            min={0}
-            max={1}
-            step={0.05}
-            disabled={!gameConfig.crtEnabled}
-          />
-          <span className={styles.hint}>
-            Electron gun beam misalignment and chromatic fringe
-          </span>
-        </div>
-
-        <SettingSwitch
-          checked={gameConfig.crtFlicker}
-          disabled={!gameConfig.crtEnabled}
-          onCheckedChange={(next) => updateConfig("crtFlicker", next)}
-          aria-label="Cathode Flicker"
-        >
-          <span className={styles.toggleLabelGroup}>
-            <span className={styles.toggleLabel}>Cathode Flicker</span>
-            <span className={styles.hint}>Subtle 60Hz beam scan refresh</span>
-          </span>
-        </SettingSwitch>
-
-        {gameConfig.crtEnabled &&
-          (native ? (
-            <span className={styles.hint}>
-              CRT output matches the native scene resolution.
-            </span>
-          ) : (
-            <SettingSlider
-              label="CRT Output Resolution"
-              readout={`${outputWidth} × ${outputHeight}`}
-              value={gameConfig.renderHeight}
-              onChange={(v) => updateConfig("renderHeight", v)}
-              min={640}
-              max={2160}
-              step={80}
-            />
-          ))}
-      </div>
-
-      <Separator />
-
-      <div className={styles.section}>
-        <SettingSwitch
-          checked={gameConfig.showClouds}
-          onCheckedChange={(next) => updateConfig("showClouds", next)}
-          aria-label="Volumetric Clouds"
-        >
-          <span className={styles.toggleLabelGroup}>
-            <span className={styles.toggleLabel}>Volumetric Clouds</span>
-            <span className={styles.hint}>Raymarched 3D sky simulation</span>
-          </span>
-        </SettingSwitch>
-
-        <div className={styles.paramRow}>
-          <SettingSlider
-            label="Resolution"
-            readout={`${Math.round(gameConfig.cloudResolution * 100)}% · ${cloudHeight}p`}
-            value={gameConfig.cloudResolution}
-            onChange={(v) => updateConfig("cloudResolution", v)}
-            min={0.2}
-            max={1}
-            step={0.05}
-            disabled={!gameConfig.showClouds}
-          />
-          <span className={styles.hint}>
-            Biggest lever — cost scales with the square of this
-          </span>
-        </div>
-
-        <div className={styles.paramRow}>
-          <SettingSlider
-            label="Ray Steps"
-            readout={gameConfig.cloudSteps}
-            value={gameConfig.cloudSteps}
-            onChange={(v) => updateConfig("cloudSteps", v)}
+          <Slider
+            name="cloudSteps"
+            label="Ray steps"
             min={12}
             max={64}
             step={2}
-            disabled={!gameConfig.showClouds}
+            unit=""
           />
-          <span className={styles.hint}>
-            Samples through the cloud layer — low values band the edges
-          </span>
-        </div>
-
-        <div className={styles.paramRow}>
-          <SettingSlider
-            label="Shadow Steps"
-            readout={gameConfig.cloudLightSteps}
-            value={gameConfig.cloudLightSteps}
-            onChange={(v) => updateConfig("cloudLightSteps", v)}
+          <Slider
+            name="cloudLightSteps"
+            label="Shadow steps"
             min={1}
             max={8}
             step={1}
-            disabled={!gameConfig.showClouds}
+            unit=""
           />
-          <span className={styles.hint}>
-            Self-shadowing depth — low values flatten the clouds out
-          </span>
-        </div>
-
-        <div className={styles.paramRow}>
-          <SettingSlider
-            label="Detail"
-            readout={`${gameConfig.cloudDetail} oct`}
-            value={gameConfig.cloudDetail}
-            onChange={(v) => updateConfig("cloudDetail", v)}
+          <Slider
+            name="cloudDetail"
+            label="Edge detail"
             min={1}
             max={5}
             step={1}
-            disabled={!gameConfig.showClouds}
+            unit=" octaves"
           />
           <span className={styles.hint}>
-            Noise octaves eroding the silhouettes
+            Lower cloud resolution first to save GPU time. Add ray steps to
+            soften banding and shadow steps for more depth.
+          </span>
+        </SettingDetails>
+      )}
+    </SettingsGroup>
+  );
+}
+
+function ImageQuality() {
+  return (
+    <SettingsGroup title="Image quality">
+      <Picker
+        label="Anti-aliasing"
+        value={gameConfig.antiAliasing}
+        items={
+          [
+            { value: "off", label: "Off" },
+            { value: "fxaa", label: "FXAA · fast" },
+            { value: "msaa2", label: "MSAA 2×" },
+            { value: "hybrid", label: "MSAA 2× + FXAA · hybrid" },
+            { value: "msaa4", label: "MSAA 4× · quality" },
+          ] as const
+        }
+        onChange={(v) => updateConfig("antiAliasing", v)}
+      />
+      <span className={styles.hint}>
+        FXAA softens high-contrast edges. MSAA samples geometry edges and uses
+        the closest supported count, falling back to FXAA.
+      </span>
+      <Picker
+        label="Upscaling smoothing"
+        value={gameConfig.smoothing}
+        items={
+          [
+            { value: "nearest", label: "Nearest · pixelated" },
+            { value: "linear", label: "Bilinear · fast" },
+            { value: "bicubic", label: "Catmull-Rom · sharp" },
+          ] as const
+        }
+        onChange={(v) => updateConfig("smoothing", v)}
+      />
+      <span className={styles.hint}>
+        Applies when the scene is smaller than the output.
+      </span>
+      <Slider name="sharpness" label="Sharpness" />
+      <Slider name="brightness" label="Brightness" min={0.5} max={1.5} />
+      <Slider name="gamma" label="Gamma" min={0.7} max={1.5} unit="" />
+    </SettingsGroup>
+  );
+}
+
+function Retro({
+  resolution: r,
+}: {
+  resolution: ReturnType<typeof useRenderResolution>;
+}) {
+  const sizes: GraphicsSettings["renderHeight"][] = [
+    0,
+    ...SCENE_HEIGHTS.filter((h) => h >= r.sceneHeight && h < r.nativeHeight),
+  ];
+  if (!sizes.includes(gameConfig.renderHeight))
+    sizes.push(gameConfig.renderHeight);
+  return (
+    <SettingsGroup title="Retro effects">
+      <Toggle
+        name="ditherEnabled"
+        label="Dither"
+        hint="Quantize to 15-bit color at scene resolution."
+      />
+      <Toggle
+        name="crtEnabled"
+        label="CRT filter"
+        hint="Applies to the game world. Menus and HUD stay clear."
+      />
+      {gameConfig.crtEnabled && (
+        <SettingDetails title="CRT settings">
+          <Picker
+            label="CRT mask style"
+            value={gameConfig.crtMaskStyle}
+            items={
+              [
+                { value: "slot", label: "Slot mask" },
+                { value: "aperture", label: "Aperture grille" },
+              ] as const
+            }
+            onChange={(v) => updateConfig("crtMaskStyle", v)}
+          />
+          <Slider name="crtMaskStrength" label="Mask strength" />
+          <Slider name="crtScanlines" label="Scanline intensity" />
+          <Slider
+            name="crtPitch"
+            label="Scanline spacing"
+            min={2}
+            max={8}
+            step={1}
+            unit=" px"
+          />
+          <Slider name="crtBloom" label="Phosphor glow" />
+          <Slider name="crtRgbShift" label="RGB convergence" />
+          <Slider name="crtVignette" label="Vignette" />
+          <Toggle
+            name="crtFlicker"
+            label="Cathode flicker"
+            hint="Subtle 60 Hz modulation. Leave off if sensitive to flicker."
+          />
+          <Picker
+            label="CRT Output Resolution"
+            value={gameConfig.renderHeight}
+            items={sizes.map((value) => ({
+              value,
+              label: value ? `${value}p` : "Auto · match display",
+            }))}
+            onChange={(v) => updateConfig("renderHeight", v)}
+          />
+          <span className={styles.hint}>
+            Output stays between the scene and display resolutions. Now{" "}
+            {r.outputWidth} × {r.outputHeight}.
+          </span>
+        </SettingDetails>
+      )}
+    </SettingsGroup>
+  );
+}
+
+export function GraphicsTab({
+  capture,
+  sceneHeight,
+}: {
+  capture?: TimingCapture;
+  sceneHeight?: number;
+}) {
+  const r = useRenderResolution(sceneHeight);
+  return (
+    <>
+      <div className={styles.section}>
+        <Preset label="Quality preset" presets={QUALITY_PRESETS} />
+        <div className={styles.paramRow}>
+          <Preset label="Visual style" presets={STYLES} />
+          <span className={styles.hint}>
+            Clean keeps the original colors. Retro adds dithering. Classic adds
+            dithering and CRT.
           </span>
         </div>
+        <output aria-label="Current resolution" className={styles.hint}>
+          {r.native ? "Native" : "Scene"} · {r.sceneWidth} × {r.sceneHeight} ·{" "}
+          {Math.round((100 * r.sceneHeight) / r.nativeHeight)}%<br />
+          Output · {r.outputWidth} × {r.outputHeight}
+        </output>
       </div>
+      <Accordion.Root
+        multiple
+        defaultValue={["Display & resolution"]}
+        className={styles.graphicsGroups}
+      >
+        <Display resolution={r} />
+        <World height={r.sceneHeight} />
+        <ImageQuality />
+        <Retro resolution={r} />
+        <SettingsGroup title="Performance & diagnostics">
+          <Toggle name="showFps" label="Show FPS" />
+          <Toggle
+            name="showPerf"
+            label="Show advanced performance data"
+            hint="GPU timers depend on browser support."
+          />
+          <TimingControl capture={capture} />
+          <BenchmarkControl
+            sceneHeight={r.sceneHeight}
+            outputHeight={r.outputHeight}
+          />
+        </SettingsGroup>
+      </Accordion.Root>
+      <Button
+        type="button"
+        onClick={() => {
+          updateGraphics(GRAPHICS_DEFAULTS);
+          audioManager.playMenu();
+        }}
+      >
+        Restore graphics defaults
+      </Button>
     </>
   );
 }

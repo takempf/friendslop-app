@@ -4,7 +4,7 @@ import { concreteMaps, castConcrete } from "./concrete";
 import { floorFinish } from "./floors";
 import { glazing } from "./glass";
 import { metalEnvironment, roomProbe } from "./reflections";
-import { signal } from "./markings";
+import { courtLettering, signal } from "./markings";
 import { applySpill } from "./lighting";
 import { rooms, type Finish, type Room, type Zone } from "./layout";
 import { randomStream } from "./geometry";
@@ -245,8 +245,19 @@ export function makePalette() {
     court = find("court"),
     range = find("range"),
     lab = find("lab");
+  const logo = new THREE.TextureLoader().load("./friend-slop-3d.avif");
+  logo.colorSpace = THREE.SRGBColorSpace;
+  const lettering = courtLettering();
+  const courtProbe = roomProbe(court, wood);
   const probes = {
-    court: roomProbe(court, wood),
+    court: {
+      ...courtProbe,
+      uniforms: {
+        ...courtProbe.uniforms,
+        courtLogo: { value: logo },
+        courtLettering: { value: lettering },
+      },
+    },
     atrium: roomProbe(atrium, concrete.map),
     range: roomProbe(range, concrete.map),
     lab: roomProbe(lab, concrete.map),
@@ -305,7 +316,30 @@ export function makePalette() {
       material.defines = { ...material.defines, BOARD_SPILL: 1 };
     applySpill(material);
   }
+  const textures = [
+    wood,
+    veneer,
+    logo,
+    lettering,
+    weave,
+    rubber,
+    enamel,
+    aluminum,
+    concrete.map,
+    concrete.normalMap,
+    concrete.fluteMap,
+    concrete.boltMap,
+    obsidian,
+  ];
   return {
+    setAnisotropy(value: number) {
+      for (const texture of textures) {
+        if (texture.anisotropy === value) continue;
+        texture.anisotropy = value;
+        // TextureLoader marks the logo for upload when it finishes decoding.
+        if (texture.image) texture.needsUpdate = true;
+      }
+    },
     materials,
     environment,
     probes,
@@ -317,20 +351,7 @@ export function makePalette() {
         probe.uniforms.roomAtlas.value.dispose();
       }
       for (const material of Object.values(materials)) material.dispose();
-      for (const texture of [
-        wood,
-        veneer,
-        weave,
-        rubber,
-        enamel,
-        aluminum,
-        concrete.map,
-        concrete.normalMap,
-        concrete.fluteMap,
-        concrete.boltMap,
-        obsidian,
-      ])
-        texture.dispose();
+      for (const texture of textures) texture.dispose();
     },
   };
 }

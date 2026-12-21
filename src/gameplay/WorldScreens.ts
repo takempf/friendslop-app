@@ -54,6 +54,10 @@ export class WorldScreens {
     return this.view !== null;
   }
 
+  blur() {
+    this.entering = false;
+  }
+
   register(panel: WorldScreen) {
     this.panels.add(panel);
     return () => {

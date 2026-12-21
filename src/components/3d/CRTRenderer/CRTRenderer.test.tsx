@@ -62,6 +62,7 @@ it("keeps the scene and post targets pixel-for-pixel with a high-density canvas"
     expect(await render(640, false, false)).toEqual([
       [1024, 640],
       [1024, 640],
+      [4000, 2500],
     ]);
   } finally {
     Object.assign(gameConfig, {

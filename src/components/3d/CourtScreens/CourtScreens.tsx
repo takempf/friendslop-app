@@ -1,16 +1,19 @@
-import { useMemo, type RefObject } from "react";
+import { useContext, useMemo, type RefObject } from "react";
 import { useRapier } from "@react-three/rapier";
 import {
   BALL_COUNT,
   BOARD_THICKNESS,
   BOARD_WIDTH,
   COURT,
+  HOOPS,
   RACK_CENTERS,
   RACK_HEIGHT,
   RACK_LINTEL,
   RACK_WIDTH,
 } from "@/constants/basketball";
 import { useEquipment } from "@/gameplay/EquipmentContext";
+import { ChallengeContext, ROUND_SECONDS } from "@/games/basketball/challenge";
+import { ChallengeMarkers } from "@/games/basketball/ChallengeMarkers";
 import { useClaimEquipment } from "@/gameplay/useClaimEquipment";
 import { placeOnRack } from "@/gameplay/racks";
 import { useGameSync } from "@/sync/GameSyncProvider";
@@ -64,26 +67,44 @@ function rackIndicator(footer: HTMLElement, occupied: RefObject<number[]>) {
 
 export function CourtScreens() {
   const { rapier } = useRapier();
+  const game = useContext(ChallengeContext);
   const { remoteEntityStates } = useGameSync();
   const {
     bodyRefs,
     heldEntityRef,
+    heldPropRef,
+    screens,
     ownedEntityIds,
     entityGameData,
     rackSlots,
     lastThrowRef,
   } = useEquipment();
   const claim = useClaimEquipment();
-  const content = useMemo(
-    () => ({
+  const panels = useMemo(() => {
+    const blocked = () => !!heldPropRef.current || heldEntityRef.current >= 0;
+    return HOOPS.map((hoop) => ({
       title: "Court controls",
       action: "Reset ball racks",
       confirmation: "Racks reset",
       drawIcon: drawCourt,
       footer: (element: HTMLElement) => rackIndicator(element, rackSlots),
-    }),
-    [rackSlots],
-  );
+      extraAction: game
+        ? {
+            label() {
+              if (game.active) return "End challenge";
+              if (blocked()) return "Free your hands to play";
+              return `3-Point Challenge  ·  ${ROUND_SECONDS}s`;
+            },
+            run() {
+              if (game.active) game.cancel();
+              else if (!blocked()) game.begin(hoop);
+              else return;
+              screens.blur();
+            },
+          }
+        : undefined,
+    }));
+  }, [game, heldEntityRef, heldPropRef, rackSlots, screens]);
 
   function reset() {
     // EquipmentSync has resolved ownership before this input tick. A stale
@@ -104,16 +125,21 @@ export function CourtScreens() {
     }
   }
 
-  return RACK_CENTERS.map((rack) => (
-    <ControlScreen
-      key={rack}
-      position={[
-        rack + Math.sign(COURT.x - rack) * offset,
-        centerY,
-        COURT.entryZ + BOARD_THICKNESS / 2,
-      ]}
-      content={content}
-      onReset={reset}
-    />
-  ));
+  return (
+    <>
+      {game && <ChallengeMarkers game={game} />}
+      {RACK_CENTERS.map((rack, side) => (
+        <ControlScreen
+          key={rack}
+          position={[
+            rack + Math.sign(COURT.x - rack) * offset,
+            centerY,
+            COURT.entryZ + BOARD_THICKNESS / 2,
+          ]}
+          content={panels[side]}
+          onReset={reset}
+        />
+      ))}
+    </>
+  );
 }

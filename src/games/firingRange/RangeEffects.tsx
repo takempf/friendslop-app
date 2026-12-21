@@ -144,9 +144,12 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
             time + MAX_DISTANCE / WEAPONS[weapon].speed,
           );
         }
+        // The far target is 50 m downrange before accounting for lane offset.
+        const audibleDistance = item.explosion ? MAX_DISTANCE : 50;
         if (
           age <= 0.3 &&
-          item.origin.distanceToSquared(cameraPosition.current) <= 2500
+          item.origin.distanceToSquared(cameraPosition.current) <=
+            audibleDistance ** 2
         )
           audioManager.playWeaponSound(
             from,
@@ -174,6 +177,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
       IMPACT_SCOPE,
       ({
         id,
+        owner,
         time,
         to,
         kind,
@@ -195,9 +199,10 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         const item = effect(id);
         // Play once per confirmed impact, even when a frame spans several shots.
         if (item.impact) return;
+        const local = owner === range.myId;
         const validSurface = surface === undefined || isImpactSurface(surface);
         if (kind === "target" || kind === "bullseye") {
-          audioManager.playTargetHit(to, kind === "bullseye");
+          audioManager.playTargetHit(to, kind === "bullseye", local);
         } else if (
           validSurface &&
           cameraPosition.current.distanceToSquared(head.fromArray(to)) <=
@@ -206,7 +211,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           const material = surface ?? "concrete";
           if (kind === "melee")
             audioManager.playBump(to, bumpSound(material, "gun"), 0.85, 1);
-          else audioManager.playImpact(to, material);
+          else audioManager.playImpact(to, material, local);
         }
         item.stop = time;
         item.impact = new Vector3(...to);

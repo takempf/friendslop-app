@@ -1,9 +1,13 @@
 import { Vector3 } from "three";
 import { GRAVITY } from "@/constants/physics";
+import { RANGE } from "@/constants/range";
 import type { WeaponId } from "./weapons";
 import type { ImpactSurface } from "@/level/impactSurface";
 
-export const MAX_DISTANCE = 100;
+// Cover even a diagonal from the entrance to the far corner of the range.
+export const MAX_DISTANCE = Math.ceil(
+  Math.hypot(RANGE.entrance - RANGE.back, 2 * RANGE.halfWidth, RANGE.ceiling),
+);
 export type Contact = {
   surface?: ImpactSurface;
   prop?: number;

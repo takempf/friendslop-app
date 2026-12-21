@@ -16,6 +16,61 @@ function sheet(w: number, h: number) {
   return { map, ctx: canvas.getContext("2d")! };
 }
 
+// One row per distance, shared by the signs on the two side walls.
+export function distanceInk(metres: readonly number[]) {
+  const widths = metres.map((d) => String(d).length * 112 + 96);
+  const width = Math.max(...widths);
+  const height = 192;
+  const { map, ctx } = sheet(width, height * metres.length);
+  map.anisotropy = 1;
+  ctx.fillStyle = "#172534";
+  ctx.fillRect(0, 0, width, height * metres.length);
+  for (const [row, distance] of metres.entries()) {
+    ctx.fillStyle = "#fffdf3";
+    ctx.font = gameFont(184, 700);
+    ctx.textAlign = "center";
+    for (const [i, digit] of [...String(distance)].entries())
+      ctx.fillText(digit, 71 + i * 112, 153, 98);
+    ctx.fillStyle = "#ffc65e";
+    ctx.font = gameFont(76, 800);
+    ctx.textAlign = "left";
+    ctx.fillText("m", widths[row] - 84, 153);
+    ctx.fillRect(12, 169, widths[row] - 24, 9);
+    ctx.translate(0, height);
+  }
+  return { map, widths, width, height };
+}
+
+// Both baselines use the same lettering, rotated end for end on the floor.
+export function courtLettering() {
+  const { map, ctx } = sheet(2048, 320);
+  const text = "FRIENDSLOP";
+  ctx.font = gameFont(340, 900);
+  ctx.letterSpacing = "20px";
+  ctx.textAlign = "center";
+  const { actualBoundingBoxAscent: top, actualBoundingBoxDescent: bottom } =
+    ctx.measureText(text);
+  ctx.translate(1030, 154);
+  ctx.transform(1, 0, -0.1, 1, 0, 0);
+  ctx.scale(1, 252 / (top + bottom));
+  const baseline = (top - bottom) / 2;
+  // Center the gap between the N and D on the stanchion.
+  for (const [i, half] of [text.slice(0, 5), text.slice(5)].entries()) {
+    ctx.save();
+    ctx.translate(i ? 490 : -490, 0);
+    ctx.scale(970 / ctx.measureText(half).width, 1);
+    ctx.fillStyle = "#ff8024";
+    ctx.fillText(half, 8, baseline + 14);
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "#091e41";
+    ctx.strokeText(half, 0, baseline);
+    ctx.fillStyle = "#fffaf1";
+    ctx.fillText(half, 0, baseline);
+    ctx.restore();
+  }
+  return map;
+}
+
 // Ceramic UVs use the left half for the face, the right for the reverse.
 export function targetInk() {
   const { map, ctx } = sheet(1024, 512);

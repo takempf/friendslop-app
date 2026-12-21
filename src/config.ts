@@ -1,40 +1,17 @@
-import { FPS_OPTIONS } from "./graphics/settings";
 import {
-  SCENE_HEIGHTS,
-  type SceneHeight,
-  SHADOW_MAP_SIZE,
-} from "./constants/render";
+  GRAPHICS_DEFAULTS,
+  graphicsKey,
+  normalizeGraphics,
+  loadGraphics,
+  type GraphicsSettings,
+} from "./graphics/settings";
 // Mutable singleton read by game components every frame / throw.
 // Writes go through updateConfig; no React state needed on the read side.
 
 export const DUALSENSE_GYRO_MODES = ["aiming", "always", "disabled"] as const;
 export type DualSenseGyroMode = (typeof DUALSENSE_GYRO_MODES)[number];
 
-const CRT_MASK_STYLES = ["aperture", "slot"] as const;
-type CrtMaskStyle = (typeof CRT_MASK_STYLES)[number];
-
-type GameConfig = {
-  effects: "off" | "low" | "medium" | "high";
-  antiAliasing: "off" | "fxaa" | "hybrid" | "msaa2" | "msaa4";
-  sharpness: number;
-  brightness: number;
-  gamma: number;
-  crtMaskStrength: number;
-  crtPitch: number;
-  crtVignette: number;
-  crtEnabled: boolean;
-  /** PS1-style 15-bit color dithering */
-  ditherEnabled: boolean;
-  crtSmoothing: boolean;
-  crtMaskStyle: CrtMaskStyle;
-  /** Emissive phosphor bloom and halation strength (0.0 to 1.0) */
-  crtBloom: number;
-  /** Scanline beam gap depth (0.0 to 1.0) */
-  crtScanlines: number;
-  /** Electron gun beam convergence / chromatic aberration (0.0 to 1.0) */
-  crtRgbShift: number;
-  /** 60Hz cathode beam flicker */
-  crtFlicker: boolean;
+type GameConfig = GraphicsSettings & {
   minThrowSpeed: number;
   maxThrowSpeed: number;
   throwArcDeg: number;
@@ -42,25 +19,6 @@ type GameConfig = {
   backboardRestitution: number;
   rimRestitution: number;
   funnelStrength: number;
-  /** Target vertical render resolution in physical pixels. */
-  renderHeight: number;
-  frameLimit: (typeof FPS_OPTIONS)[number];
-  reduceBackground: boolean;
-  showFps: boolean;
-  sceneHeight: SceneHeight;
-  shadowSize: number;
-  ambientOcclusion: boolean;
-  diagnostics: boolean;
-  showPerf: boolean;
-  showClouds: boolean;
-  /** Cloud raymarch resolution, as a fraction of the render resolution. */
-  cloudResolution: number;
-  /** Samples along each view ray through the cloud layer. */
-  cloudSteps: number;
-  /** Samples along each shadow ray toward the sun. */
-  cloudLightSteps: number;
-  /** fbm octaves used to erode the cloud silhouettes. */
-  cloudDetail: number;
   /** Disable strafe lean and sprint FOV changes across all devices. */
   reduceCameraMotion: boolean;
   autoAimMouse: boolean;
@@ -110,28 +68,6 @@ type GameConfig = {
 
 // ── LocalStorage keys ────────────────────────────────────────────────────────
 const LS = {
-  crtEnabled: "friendslop_graphics_crtEnabled",
-  ditherEnabled: "friendslop_graphics_ditherEnabled",
-  crtSmoothing: "friendslop_graphics_crtSmoothing",
-  crtMaskStyle: "friendslop_graphics_crtMaskStyle",
-  crtBloom: "friendslop_graphics_crtBloom",
-  crtScanlines: "friendslop_graphics_crtScanlines",
-  crtRgbShift: "friendslop_graphics_crtRgbShift",
-  crtFlicker: "friendslop_graphics_crtFlicker",
-  frameLimit: "friendslop_graphics_frameLimit",
-  reduceBackground: "friendslop_graphics_reduceBackground",
-  showFps: "friendslop_graphics_showFps",
-  sceneHeight: "friendslop_graphics_sceneHeight",
-  shadowSize: "friendslop_graphics_shadowSize",
-  ambientOcclusion: "friendslop_graphics_ambientOcclusion",
-  diagnostics: "friendslop_graphics_diagnostics",
-  showPerf: "friendslop_graphics_showPerf",
-  showClouds: "friendslop_graphics_showClouds",
-  renderHeight: "friendslop_graphics_renderHeight",
-  cloudResolution: "friendslop_graphics_cloudResolution",
-  cloudSteps: "friendslop_graphics_cloudSteps",
-  cloudLightSteps: "friendslop_graphics_cloudLightSteps",
-  cloudDetail: "friendslop_graphics_cloudDetail",
   reduceCameraMotion: "friendslop_controls_reduceCameraMotion",
   autoAimMouse: "friendslop_controls_autoAimMouse",
   autoAimGamepad: "friendslop_controls_autoAimGamepad",
@@ -179,34 +115,10 @@ function lsEnum<T extends string>(
   return allowed.includes(v as T) ? (v as T) : fallback;
 }
 
-function loadSceneHeight(): SceneHeight {
-  const saved =
-    typeof localStorage === "undefined"
-      ? null
-      : localStorage.getItem(LS.sceneHeight);
-  if (saved === "native") return saved;
-  return SCENE_HEIGHTS.find((height) => String(height) === saved) ?? 640;
-}
-
-const defaultRenderHeight = 1280;
-
 export const gameConfig: GameConfig = {
-  effects: "medium",
-  antiAliasing: "fxaa",
-  sharpness: 0,
-  brightness: 1,
-  gamma: 1,
-  crtMaskStrength: 0.25,
-  crtPitch: 3,
-  crtVignette: 0.2,
-  crtEnabled: lsBool(LS.crtEnabled, true),
-  ditherEnabled: lsBool(LS.ditherEnabled, true),
-  crtSmoothing: lsBool(LS.crtSmoothing, true),
-  crtMaskStyle: lsEnum(LS.crtMaskStyle, CRT_MASK_STYLES, "slot"),
-  crtBloom: lsNum(LS.crtBloom, 0.7),
-  crtScanlines: lsNum(LS.crtScanlines, 0.28),
-  crtRgbShift: lsNum(LS.crtRgbShift, 0.25),
-  crtFlicker: lsBool(LS.crtFlicker, false),
+  ...loadGraphics(
+    typeof localStorage === "undefined" ? undefined : localStorage,
+  ),
   minThrowSpeed: 4.5, // m/s
   maxThrowSpeed: 15.0, // m/s
   throwArcDeg: 30, // degrees of upward arc bias added to throw
@@ -214,25 +126,6 @@ export const gameConfig: GameConfig = {
   backboardRestitution: 0.25,
   rimRestitution: 0.225,
   funnelStrength: 0.12, // fraction of lost speed redirected by the net's tension
-  renderHeight: lsNum(LS.renderHeight, defaultRenderHeight),
-  sceneHeight: loadSceneHeight(),
-  shadowSize: Number(
-    lsEnum(LS.shadowSize, ["0", "1024", "2048"], String(SHADOW_MAP_SIZE)),
-  ),
-  ambientOcclusion: lsBool(
-    LS.ambientOcclusion,
-    lsNum(LS.shadowSize, SHADOW_MAP_SIZE) !== 0,
-  ),
-  diagnostics: lsBool(LS.diagnostics, false),
-  frameLimit: FPS_OPTIONS.find((fps) => fps === lsNum(LS.frameLimit, 0)) ?? 0,
-  reduceBackground: lsBool(LS.reduceBackground, true),
-  showFps: lsBool(LS.showFps, false),
-  showPerf: lsBool(LS.showPerf, false),
-  showClouds: lsBool(LS.showClouds, true),
-  cloudResolution: lsNum(LS.cloudResolution, 0.5),
-  cloudSteps: lsNum(LS.cloudSteps, 42),
-  cloudLightSteps: lsNum(LS.cloudLightSteps, 5),
-  cloudDetail: lsNum(LS.cloudDetail, 5),
   reduceCameraMotion: lsBool(LS.reduceCameraMotion, false),
   autoAimMouse: lsBool(LS.autoAimMouse, false),
   autoAimGamepad: lsBool(LS.autoAimGamepad, true),
@@ -276,6 +169,10 @@ export const updateConfig = <K extends keyof GameConfig>(
   key: K,
   value: GameConfig[K],
 ) => {
+  if (Object.hasOwn(GRAPHICS_DEFAULTS, key)) {
+    updateGraphics({ [key]: value });
+    return;
+  }
   gameConfig[key] = value;
   // Persist settings
   if (typeof localStorage !== "undefined" && key in LS) {
@@ -283,3 +180,28 @@ export const updateConfig = <K extends keyof GameConfig>(
   }
   listeners.forEach((l) => l());
 };
+
+// One notification per edit, including presets. Persist the complete graphics
+// snapshot on first write so migrated options cannot resurface after reload.
+export function updateGraphics(patch: Partial<GraphicsSettings>) {
+  const settings = normalizeGraphics({ ...gameConfig, ...patch });
+  if (typeof localStorage !== "undefined") {
+    try {
+      const initialize =
+        localStorage.getItem(graphicsKey("resolutionMode")) === null;
+      for (const key of Object.keys(settings) as (keyof GraphicsSettings)[]) {
+        if (
+          initialize ||
+          gameConfig[key] !== settings[key] ||
+          Object.hasOwn(patch, key)
+        ) {
+          localStorage.setItem(graphicsKey(key), String(settings[key]));
+        }
+      }
+    } catch {
+      // A full storage quota should not block the current session.
+    }
+  }
+  Object.assign(gameConfig, settings);
+  listeners.forEach((l) => l());
+}

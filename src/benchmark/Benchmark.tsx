@@ -18,6 +18,7 @@ import "./PerformanceCharts.css";
 import styles from "./Benchmark.module.css";
 
 type Delivery = ReturnType<typeof report> & {
+  sceneHeight: number;
   width: number;
   height: number;
   mode: "display";
@@ -31,11 +32,15 @@ type Result = Delivery & {
 type Finish = (result: Result | string) => void;
 
 function Run({
+  sceneHeight,
+  outputHeight,
   finish,
   progress,
   delivery,
   onDelivery,
 }: {
+  sceneHeight: number;
+  outputHeight: number;
   delivery?: Delivery;
   onDelivery: (report: Delivery) => void;
   finish: Finish;
@@ -85,6 +90,7 @@ function Run({
           }
           onDelivery({
             ...stats,
+            sceneHeight,
             width,
             height,
             mode: "display",
@@ -122,8 +128,14 @@ function Run({
       document.removeEventListener("visibilitychange", abort);
       domElement.removeEventListener("webglcontextlost", abort);
     };
-  }, [get, finish, progress, delivery, onDelivery, run]);
-  return <BenchmarkScene run={run} />;
+  }, [get, finish, progress, delivery, onDelivery, run, sceneHeight]);
+  return (
+    <BenchmarkScene
+      run={run}
+      sceneHeight={sceneHeight}
+      outputHeight={outputHeight}
+    />
+  );
 }
 
 function WoodResults({ gameplay: g }: { gameplay: Replay["results"] }) {
@@ -194,21 +206,38 @@ function UncappedTable({ result }: { result: Result }) {
 }
 
 export default function Benchmark() {
+  const params = new URLSearchParams(window.location.search);
+  const scene = Number(params.get("scene")),
+    output = Number(params.get("output"));
+  const current =
+    Number.isSafeInteger(scene) &&
+    Number.isSafeInteger(output) &&
+    scene > 0 &&
+    output >= scene &&
+    output <=
+      Math.ceil(
+        Math.max(window.innerHeight, window.screen.height) *
+          (window.devicePixelRatio || 1),
+      );
+  const sceneHeight = current ? scene : benchmarkHeight;
+  const outputHeight = current ? output : benchmarkHeight;
   const [delivery, onDelivery] = useState<Delivery>();
   const [result, finish] = useState<Result | string>();
-  const output = useRef<HTMLOutputElement>(null);
+  const progressOutput = useRef<HTMLOutputElement>(null);
   const progress = useCallback((label: string) => {
-    if (output.current) output.current.textContent = label;
+    if (progressOutput.current) progressOutput.current.textContent = label;
   }, []);
   if (!result)
     return (
       <>
         <GameCanvas
-          dpr={(benchmarkHeight + 0.01) / window.innerHeight}
+          dpr={(outputHeight + 0.01) / window.innerHeight}
           frameloop="never"
         >
           {/* Each pass needs intact targets, fresh gear and an unbroken lab. */}
           <Run
+            outputHeight={outputHeight}
+            sceneHeight={sceneHeight}
             key={delivery ? "uncapped" : "display"}
             delivery={delivery}
             onDelivery={onDelivery}
@@ -218,8 +247,8 @@ export default function Benchmark() {
         </GameCanvas>
         <Reticle />
         <RangeHUD />
-        <output ref={output} className={styles.progress}>
-          Measuring delivery · {benchmarkHeight}p
+        <output ref={progressOutput} className={styles.progress}>
+          Measuring delivery · {sceneHeight}p scene · {outputHeight}p output
         </output>
       </>
     );
@@ -231,8 +260,8 @@ export default function Benchmark() {
             <h1>Summit benchmark</h1>
             {typeof result !== "string" && (
               <p>
-                {result.width} × {result.height} · {result.total.frames} frames
-                per pass · 120 FPS target
+                {result.sceneHeight}p scene · {result.width} × {result.height} ·{" "}
+                {result.total.frames} frames per pass · 120 FPS target
               </p>
             )}
           </div>

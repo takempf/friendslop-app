@@ -83,7 +83,7 @@ export function LaneButton({
   active: boolean;
 }) {
   const range = useRangeSession();
-  const { heldEntityRef } = useEquipment();
+  const { heldEntityRef, outline } = useEquipment();
   const id = `range:start:${lane}`;
   const position = trialButton(lane);
   const button = useRef<Mesh<typeof cap, MeshBasicMaterial>>(null);
@@ -99,9 +99,8 @@ export function LaneButton({
         : "START";
     if (text !== label) setLabel(text);
     const face = button.current!;
-    face.material.color.set(
-      busy ? "#c1c7c9" : aimState.targetId === id ? "#ffffff" : "#69f4bb",
-    );
+    face.material.color.set(busy ? "#c1c7c9" : "#69f4bb");
+    if (aimState.targetId === id) outline.addMesh(face);
     pressed.current = Math.max(0, pressed.current - dt);
     face.position.z = -0.02 - 0.014 * Math.min(1, pressed.current * 12);
   });

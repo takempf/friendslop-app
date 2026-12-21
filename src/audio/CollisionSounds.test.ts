@@ -139,6 +139,8 @@ it("uses the struck collider for bullet hits and bumps, with a hard default", ()
   step(1);
   for (const [finish, material] of [
     [undefined, "concrete"],
+    ["stone", "stone"],
+    ["obsidian", "obsidian"],
     ["court", "plywood"],
     ["rubber", "soft"],
     ["aluminum", "steel"],

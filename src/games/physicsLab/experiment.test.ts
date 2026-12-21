@@ -3,10 +3,12 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  PerspectiveCamera,
   Quaternion,
   Raycaster,
   Vector3,
 } from "three";
+import { facilityView } from "@/level/visibility";
 import {
   beforeAll,
   beforeEach,
@@ -1234,6 +1236,47 @@ it("comes to rest with a drum and a crate afloat", () => {
       .map((p) => p.model),
   ).toEqual([]);
 });
+it("compacts instances as the camera turns without losing their poses or attached marks", () => {
+  const view = createDisplay(lab, {
+    uniforms: {},
+    floor: null,
+  } as unknown as RoomProbe);
+  onTestFinished(() => view.dispose());
+  const drums = view.group.getObjectByName("props:drum") as InstancedMesh;
+  const marks = view.group.getObjectByName("props:wrapped-holes") as Mesh;
+  const chosen = lab.parts.filter((p) => p.model === "drum").at(-1)!;
+  const id = chosen.data.physicsProp;
+  lab.mark("test", new Vector3(0.3, 0, 0), new Vector3(1, 0, 0), id);
+  const count = world.bodies.len();
+  view.draw(lab, 1, -1);
+  const all = drums.count;
+  expect(marks.visible).toBe(true);
+  expect(marks.geometry.drawRange.count).toBeGreaterThan(0);
+  expect(view.group.getObjectByName("props:wrapped-breaks")!.visible).toBe(
+    false,
+  );
+  expect(view.group.getObjectByName("props:stone-breaks")!.visible).toBe(false);
+  const initial = marks.geometry.attributes.position.array.slice();
+  const actual = new Matrix4();
+  const camera = new PerspectiveCamera(20, 1, 0.1, 2600);
+  camera.position.set(6, 1.83, -42);
+  camera.lookAt(6, 2, -95);
+  view.draw(lab, 1, -1, facilityView(camera));
+  expect(drums.count).toBe(0);
+  expect(drums.visible).toBe(false);
+  camera.position.copy(chosen.position).add(new Vector3(2, 0, 0));
+  camera.lookAt(chosen.position);
+  view.draw(lab, 1, -1, facilityView(camera));
+  expect(drums.visible).toBe(true);
+  expect(drums.count).toBeLessThan(all);
+  drums.getMatrixAt(drums.count - 1, actual);
+  expect(
+    new Vector3().setFromMatrixPosition(actual).distanceTo(chosen.position),
+  ).toBeLessThan(0.0001);
+  expect(marks.geometry.attributes.position.array).toEqual(initial);
+  expect(world.bodies.len()).toBe(count);
+});
+
 it("wraps around the court lintel onto its underside without covering the light", () => {
   const view = createDisplay(lab, {
     uniforms: {},

@@ -7,17 +7,19 @@ import { fitsRack, rackClear } from "@/gameplay/racks";
 import { TARGET_KINDS, type TargetProvider } from "../types";
 
 // Aim at the empty bowl or cradle, below the pickup point of a seated item.
-const seats = Object.values(EQUIPMENT).map(({ id, kind, spawn }) => ({
-  id: "rack:" + id,
-  index: id,
-  kind: TARGET_KINDS.rack,
-  centerHitDistance: -1,
-  point: new Vector3(
-    spawn[0],
-    kind === "basketball" ? RACK_HEIGHT + 0.01 : 1,
-    spawn[2],
-  ),
-}));
+const seats = Object.values(EQUIPMENT)
+  .filter((item) => !item.automatic)
+  .map(({ id, kind, spawn }) => ({
+    id: "rack:" + id,
+    index: id,
+    kind: TARGET_KINDS.rack,
+    centerHitDistance: -1,
+    point: new Vector3(
+      spawn[0],
+      kind === "basketball" ? RACK_HEIGHT + 0.01 : 1,
+      spawn[2],
+    ),
+  }));
 
 export function rackProvider(
   {

@@ -65,6 +65,25 @@
   background: #fff;
 }
 
+.actions {
+  place-self: center;
+  display: grid;
+  gap: 8px;
+}
+
+.actions button {
+  width: 1112px;
+  height: 164px;
+}
+
+.actions .target:first-child button {
+  background: #ff8024;
+}
+
+.actions .target:first-child[data-hover] button {
+  background: #ffac62;
+}
+
 .display footer {
   justify-content: space-between;
   color: #d3d4d5;

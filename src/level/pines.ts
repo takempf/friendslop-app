@@ -1,4 +1,5 @@
 import {
+  Box3,
   BufferGeometry,
   Color,
   DoubleSide,
@@ -7,7 +8,9 @@ import {
   Matrix4,
   MeshLambertMaterial,
   Vector3,
+  type Camera,
 } from "three";
+import type { FacilityView } from "./visibility";
 import { landscapeHaze } from "./terrainFinish";
 import { randomStream } from "./geometry";
 import { pineAtlas, trunkX, varieties, whorls } from "./pineAtlas";
@@ -20,6 +23,7 @@ function pineGeometry(style: number, near: boolean) {
     uvs: number[] = [],
     normals: number[] = [],
     colors: number[] = [],
+    twigs: number[] = [],
     indices: number[] = [];
   const rand = randomStream(559 + style);
   function vertex(
@@ -98,6 +102,7 @@ function pineGeometry(style: number, near: boolean) {
       }
       // Irregular secondary growth rises through the main frond. Offset
       // each shoot around and along the stem to break up the silhouette.
+      const shoot = (twigs.length / 6) % 2 === 0 ? -1 : 1;
       for (const side of [-1, 1]) {
         const t = 0.14 + 0.44 * rand(),
           length = span * (0.37 + 0.35 * rand());
@@ -126,7 +131,10 @@ function pineGeometry(style: number, near: boolean) {
               shade * (0.47 + 0.81 * f + 0.15 * s),
             );
           }
-        patch(k, k + 1, k + 2, k + 3);
+        // Keep half the shoots on the main mesh, alternating sides
+        // up the trunk. Only the other half can fade out with distance.
+        const list = side === shoot ? twigs : indices;
+        list.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
       }
     });
   } else {
@@ -154,8 +162,8 @@ function pineGeometry(style: number, near: boolean) {
       new Float32BufferAttribute(array, name === "uv" ? 2 : 3),
     );
   }
-  g.setIndex(indices);
-  return g;
+  g.setIndex(indices.concat(twigs));
+  return { geometry: g, base: indices.length, shoots: twigs.length / 6 };
 }
 
 export interface Pine {
@@ -168,6 +176,7 @@ export interface Pine {
 export function plantPines(sites: Pine[]) {
   const random = randomStream(97);
   const meshes: InstancedMesh<BufferGeometry, MeshLambertMaterial>[] = [];
+  const updates: ((camera: Camera, view: FacilityView) => void)[] = [];
   const breeze = { value: 0 };
   const materials = [false, true].map((near) => {
     const leaves = new MeshLambertMaterial({
@@ -219,26 +228,94 @@ export function plantPines(sites: Pine[]) {
     const tint = new Color(0xc8e4ff)
       .lerp(new Color(0xffe8a8), random())
       .multiplyScalar(0.87 + 0.49 * random());
-    return { pose, near, tint, style: Math.floor(random() * varieties) };
+    return { pose, near, tint, style: Math.floor(random() * varieties), x, z };
   });
   for (const near of [false, true])
     for (let style = 0; style < varieties; style++) {
       const batch = poses.filter((p) => p.near === near && p.style === style);
       if (!batch.length) continue;
+      const { geometry, base, shoots } = pineGeometry(style, near);
       const trees = new InstancedMesh(
-        pineGeometry(style, near),
+        geometry,
         materials[Number(near)],
         batch.length,
       );
-      batch.forEach(({ pose, tint }, i) => {
+      // Individual crowns by the glass, small stands on the slopes.
+      // Keep one instanced draw per style even when several stands show.
+      geometry.computeBoundingBox();
+      const cells = new Map<
+        string,
+        { box: Box3; sites: typeof batch; visible: boolean }
+      >();
+      const box = new Box3();
+      batch.forEach((site, i) => {
+        const { pose, tint, x, z } = site;
         trees.setMatrixAt(i, pose);
         trees.setColorAt(i, tint);
+        const span = Math.hypot(x, z) > 300 ? 120 : 32;
+        const key = near
+          ? String(i)
+          : Math.floor(x / span) + "/" + Math.floor(z / span) + "/" + span;
+        let cell = cells.get(key);
+        if (!cell)
+          cells.set(
+            key,
+            (cell = { box: new Box3(), sites: [], visible: true }),
+          );
+        cell.sites.push(site);
+        cell.box.union(
+          box
+            .copy(geometry.boundingBox!)
+            .expandByScalar(0.012)
+            .applyMatrix4(pose),
+        );
+      });
+      trees.computeBoundingSphere();
+      trees.boundingSphere!.radius += 0.5;
+      updates.push((camera, view) => {
+        let dirty = false,
+          nearest = Infinity;
+        for (const cell of cells.values()) {
+          const visible = view.frustum.intersectsBox(cell.box);
+          if (cell.visible !== visible) dirty = true;
+          cell.visible = visible;
+          // A closer tree leaving the view must not change the detail
+          // of the other trees of this species.
+          if (near)
+            nearest = Math.min(
+              nearest,
+              cell.box.distanceToPoint(camera.position),
+            );
+        }
+        // Progressively thin just the small secondary shoots. The trunk
+        // and all silhouette-forming main boughs remain at every distance.
+        if (near) {
+          const fraction = Math.max(
+            0,
+            Math.min(1, (65 - nearest * view.distanceScale) / 32),
+          );
+          geometry.setDrawRange(0, base + 6 * Math.round(shoots * fraction));
+        }
+        if (!dirty) return;
+        trees.count = 0;
+        for (const cell of cells.values())
+          if (cell.visible)
+            for (const { pose, tint } of cell.sites) {
+              trees.setMatrixAt(trees.count, pose);
+              trees.setColorAt(trees.count++, tint);
+            }
+        trees.visible = trees.count > 0;
+        trees.instanceMatrix.needsUpdate = true;
+        trees.instanceColor!.needsUpdate = true;
       });
       meshes.push(trees);
     }
   return {
     meshes,
     breeze,
+    update(camera: Camera, view: FacilityView) {
+      for (const update of updates) update(camera, view);
+    },
     dispose() {
       for (const mesh of meshes) {
         mesh.dispose();

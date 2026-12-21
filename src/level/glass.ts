@@ -1,7 +1,11 @@
 import { ShaderMaterial, UniformsLib, UniformsUtils } from "three";
 import { floorPaint } from "./floorPaint";
 import { GLASS_DEPTH } from "./layout";
-import { roomProjection, type RoomProbe } from "./reflections";
+import {
+  reflectionQuality,
+  roomProjection,
+  type RoomProbe,
+} from "./reflections";
 
 export function glazing({ zone, uniforms, floor }: RoomProbe) {
   const paint = floorPaint[zone];
@@ -13,6 +17,7 @@ export function glazing({ zone, uniforms, floor }: RoomProbe) {
     uniforms: {
       ...UniformsUtils.clone(UniformsLib.fog),
       ...uniforms,
+      reflectionQuality,
       floorMap: { value: floor },
       floorRepeat: { value: floor.repeat },
     },
@@ -54,7 +59,13 @@ export function glazing({ zone, uniforms, floor }: RoomProbe) {
       }
 
       vec3 reflection(vec3 ray) {
+        if(reflectionQuality<1.) return vec3(.035,.05,.065);
         vec3 hit = roomHit(worldPosition,ray,0.012);
+        if(reflectionQuality<3.) {
+          if(hit.x>2./3. && hit.y>.5) return vec3(.12,.13,.14);
+          vec4 tile=textureLod(roomAtlas,hit.xy,reflectionQuality<2.?3.:1.5);
+          return mix(fogColor,tile.rgb,tile.a);
+        }
         // Limit the mip footprint at face boundaries and pane joints.
         vec2 footprint = fwidth(hit.xy)*vec2(textureSize(roomAtlas,0));
         float mip = clamp(log2(max(1.,max(footprint.x,footprint.y))),0.,1.5);
@@ -76,7 +87,7 @@ export function glazing({ zone, uniforms, floor }: RoomProbe) {
 
       void main(){
         vec3 view = normalize(worldPosition-cameraPosition);
-        vec3 normal = glassNormal();
+        vec3 normal = reflectionQuality>=3.?glassNormal():paneNormal;
         vec3 reflected = reflection(reflect(view,normal));
         float grazing = 1.-clamp(dot(-view,normal),0.,1.);
         float fresnel = 0.095+0.46*pow(grazing,4.);

@@ -5,6 +5,7 @@ import {
   BatchedMesh,
   Group,
   Object3D,
+  Points,
   Quaternion,
   Vector2,
   Vector3,
@@ -69,14 +70,24 @@ function deckContact(p: Chip) {
     p.position.y = height - 0.0008;
     body.setTranslation(p.position, false);
   }
+  const w = body.angvel();
+  const spin = Math.hypot(w.x, w.y, w.z);
+  // The long range deck can rock a flat chip from edge to edge. Sleep it
+  // once it lies flush at low speed. A later impact can still wake it.
+  if (
+    Math.abs(localUp.z) > 0.998 &&
+    Math.hypot(v.x, v.y, v.z) < 0.2 &&
+    spin < 1.5
+  ) {
+    body.sleep();
+    return;
+  }
   // Bound residual lift and end-over-end spin after the inelastic impact.
   if (v.y < -2 || v.y > 0.25) {
     v.y = Math.min(0.25, Math.max(0, v.y));
     body.setLinvel(v, false);
   }
   body.setAngularDamping(7);
-  const w = body.angvel();
-  const spin = Math.hypot(w.x, w.y, w.z);
   if (spin > 4) {
     const factor = 4 / spin;
     body.setAngvel(
@@ -108,6 +119,35 @@ class Debris {
     this.group.add(this.particles.flakes, this.particles.dust);
   }
 
+  // The first broken target uses a different shader from the intact faces.
+  // Warm it and the impact powder without creating a live debris burst.
+  prewarm() {
+    const group = new Group();
+    group.position.y = -10000;
+    const { dust } = this.particles;
+    const powder = new Points(dust.geometry, dust.material);
+    const batch = new BatchedMesh(
+      1,
+      this.face.attributes.position.count,
+      0,
+      this.material,
+    );
+    batch.perObjectFrustumCulled = false;
+    batch.addInstance(batch.addGeometry(this.face));
+    batch.frustumCulled = powder.frustumCulled = false;
+    batch.onAfterRender = () => {
+      batch.removeFromParent();
+      batch.dispose();
+    };
+    powder.onAfterRender = () => group.removeFromParent();
+    group.add(batch, powder);
+    this.group.add(group);
+    return () => {
+      group.removeFromParent();
+      if (batch.parent) batch.dispose();
+    };
+  }
+
   strike(
     rapier: typeof Rapier,
     world: Rapier.World,
@@ -129,13 +169,35 @@ class Debris {
         Math.imul(Math.round(origin.y * 1000), 131) ^
         Math.imul(Math.round(origin.z * 1000), 8191),
     );
-    this.particles.emit(origin, rotation, random, broken, contact?.incoming);
+    const incoming = contact?.incoming;
+    const shot =
+      Array.isArray(incoming) &&
+      incoming.length === 3 &&
+      incoming.every(Number.isFinite)
+        ? new Vector3(...incoming).normalize()
+        : undefined;
+    this.particles.emit(origin, rotation, random, broken, shot);
     if (!broken) return;
 
     const cells = fracture(radius, hit, random).map((cell) => ({
       ...cell,
       geometry: ceramicGeometry(radius, thickness, cell.polygon, cell.center),
     }));
+    // Older peers sent only a direction. Use a pistol-sized impulse there.
+    const strength = contact?.impulse ?? 6;
+    const impulse =
+      shot?.lengthSq() && Number.isFinite(strength)
+        ? Math.max(0, Math.min(strength, 15))
+        : 0;
+    const radialSpeed = Math.sqrt(impulse);
+    // Split one round between the pieces meeting at the crack junction.
+    // Steel backing absorbs most of the impulse and redirects the rest.
+    const count = cells.filter((cell) => cell.atHit).length;
+    const share = count ? ((backed ? 0.2 : 1) * impulse) / count : 0;
+    if (backed && shot) {
+      const normal = new Vector3(0, 0, 1).applyQuaternion(rotation);
+      if (shot.dot(normal) < 0) shot.reflect(normal);
+    }
     // Each burst owns its geometry for the full five seconds, including
     // when the entire target bank goes down in quick succession.
     const vertexCount = cells.reduce(
@@ -147,7 +209,7 @@ class Debris {
     mesh.sortObjects = false;
     mesh.visible = false;
     const chips: Chip[] = [];
-    for (const { polygon, center, area, geometry } of cells) {
+    for (const { polygon, center, area, geometry, atHit } of cells) {
       const hull = [];
       // A tapered fracture edge keeps a shard from balancing upright.
       for (const p of polygon) {
@@ -173,14 +235,14 @@ class Debris {
         .applyQuaternion(rotation)
         .add(point);
       const delta = center.clone().sub(hit);
-      // Concentrate the impulse near the strike. Large outer pieces mostly
-      // fall, small fragments spread faster. Backed skins shed outwards.
+      // Stronger rounds also open the cracks faster in the plane of the
+      // face. This extra spread falls off quickly outside the strike.
       const energy =
         1 /
         (1 + (2.5 * delta.length()) / radius + (9 * area) / (radius * radius));
       const spread = delta
         .normalize()
-        .multiplyScalar(energy * (1.5 + 2 * random()));
+        .multiplyScalar(energy * (1.5 + 2 * random() + energy * radialSpeed));
       const normal = (backed ? 1 : -1) * energy * (1.3 + 2.6 * random());
       const launch = new Vector3(
         spread.x,
@@ -212,6 +274,16 @@ class Debris {
           .setRestitutionCombineRule(rapier.CoefficientCombineRule.Min),
         body,
       );
+      if (atHit && shot && share > 0) {
+        // Apply at the world-space strike after Rapier knows the shard's
+        // mass and inertia. Limit the kick and spin of thin rim slivers.
+        const kick = shot
+          .clone()
+          .multiplyScalar(Math.min(share, body.mass() * 9));
+        body.applyImpulseAtPoint(kick, origin, true);
+        const turn = new Vector3().copy(body.angvel()).sub(angular);
+        body.setAngvel(turn.clampLength(0, 32).add(angular), false);
+      }
       chips.push({
         body,
         hull: vertices,
@@ -301,6 +373,7 @@ export function useCeramic(
 ) {
   const { rapier, world } = useRapier();
   const [debris] = useState(() => new Debris(radius, thickness, ink()));
+  useLayoutEffect(() => debris.prewarm(), [debris]);
   useLayoutEffect(() => () => debris.dispose(world), [debris, world]);
   usePhysicsAnimation(
     (dt) => debris.step(dt, world),

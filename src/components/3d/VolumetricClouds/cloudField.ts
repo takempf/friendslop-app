@@ -141,6 +141,7 @@ export const marchFrag = /* glsl */ `
     vec3 q=p*3.+vec3(0.,-skyTime.y*5.,0.);
     float gain=.39*fine;
     for(int i=1;i<FBM_OCTAVES;i++){
+      if(gain<.006) break;
       vec2 detail=field(q);
       float rim=mix(detail.g,1.-detail.g,smoothstep(.0,.24,d));
       d+=gain*(.54*rim+.46*detail.r-.51);
@@ -159,7 +160,7 @@ export const marchFrag = /* glsl */ `
       float t=(float(i)+1.)/float(LIGHT_STEPS);
       float reach=.3*t*t;
       vec3 q=p+key*(last+reach)*.5;
-      if(q.y>vSpan)break;
+      if(q.y>vSpan || optical>.14)break;
       optical+=max(0.,shape(q))*(reach-last);
       last=reach;
     }

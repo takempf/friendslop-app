@@ -28,24 +28,35 @@ cursor = len(gap)
 cues = {}
 
 
+def biquad(samples, b0, b1, b2, a1, a2):
+    out = np.empty_like(samples)
+    x1 = x2 = y1 = y2 = 0.0
+    for i, x in enumerate(samples):
+        y = b0*x + b1*x1 + b2*x2 - a1*y1 - a2*y2
+        out[i] = y
+        x2, x1, y2, y1 = x1, x, y1, y
+    return out
+
+
 def attack_db(mono):
     """Loudest 80 ms of K-weighted audio, in dBFS, before spatialization."""
     # BS.1770 shelf and high-pass at the bank's fixed 44.1 kHz. Measure a
     # short window so a long, quiet ring doesn't boost the initial strike.
-    def biquad(samples, b0, b1, b2, a1, a2):
-        out = np.empty_like(samples)
-        x1 = x2 = y1 = y2 = 0.0
-        for i, x in enumerate(samples):
-            y = b0*x + b1*x1 + b2*x2 - a1*y1 - a2*y2
-            out[i] = y
-            x2, x1, y2, y1 = x1, x, y1, y
-        return out
-
     shelf = biquad(mono, 1.53084123, -2.650979995, 1.16907908, -1.663655113, 0.712595428)
     weighted = biquad(shelf, 1, -2, 1, -1.989169674, 0.989199036)
     energy = np.r_[0.0, np.cumsum(weighted ** 2)]
     window = min(len(mono), round(rate * 0.08))
     return 10 * np.log10(np.max(energy[window:] - energy[:-window]) / window)
+
+
+def append(name, mono, peak=0.85):
+    global cursor
+    mono *= peak / np.abs(mono).max()
+    cues.setdefault(name, []).append([
+        round(cursor / rate, 7), round(len(mono) / rate, 7), round(attack_db(mono), 2)
+    ])
+    chunks.extend([mono, gap])
+    cursor += len(mono) + len(gap)
 
 
 impacts = root / "bench/results/impact-audio/sounds"
@@ -69,7 +80,6 @@ for name in original + extra + list(basketball):
         expected = 8 if name in ("pistol", "smg", "rifle") else 3
     if len(takes) != expected:
         parser.error(f"Expected {expected} takes for {name} in {folder}")
-    cues[name] = []
     for path in takes:
         samples, hz = sf.read(path, always_2d=True)
         if hz != rate or not len(samples) or not np.isfinite(samples).all():
@@ -88,15 +98,99 @@ for name in original + extra + list(basketball):
             mono += 0.12 * ring * np.exp(-t / 0.022)
             mono[0] = 0
             mono[-441:] *= np.linspace(1, 0, 441)
-        mono_peak = np.abs(mono).max()
-        if peak >= 1 or not mono_peak:
+        if peak >= 1 or not np.abs(mono).max():
             parser.error(f"Clipped or silent take in {path}")
-        mono *= peak / mono_peak
-        cues[name].append([
-            round(cursor / rate, 7), round(len(mono) / rate, 7), round(attack_db(mono), 2)
-        ])
-        chunks.extend([mono, gap])
-        cursor += len(mono) + len(gap)
+        append(name, mono, peak)
+        if name == "tink" and path == takes[0]:
+            tink = mono / peak
+
+
+# Rebuild the Summit reel effects dry. The game supplies the room response,
+# impact sounds and positioning for every event at playback time.
+rng = np.random.default_rng(122619)
+# Keep the added high band independent of the other cues' seeded noise.
+cracks = np.random.default_rng(122620)
+
+
+def times(duration):
+    return np.arange(round(duration * rate)) / rate
+
+
+def envelope(t, attack, decay):
+    return np.minimum(1, t / attack) * np.exp(-t / decay) * np.minimum(1, (t[-1] - t) / .008)
+
+
+def sine(cycles):
+    return np.sin(2 * np.pi * cycles)
+
+
+def noise(t, low, high, generator=rng):
+    # Second-order Butterworth prototype transformed to a bandpass. Each
+    # conjugate pole pair has zeros at DC and Nyquist. Normalize after both.
+    lo, hi = np.tan(np.pi * np.array([low, high]) / rate)
+    poles = np.roots([1, (hi - lo) * (1 - 1j) / np.sqrt(2), lo * hi])
+    samples = generator.standard_normal(len(t))
+    for pole in (1 + poles) / (1 - poles):
+        samples = biquad(samples, 1, 0, -1, -2 * pole.real, abs(pole)**2)
+    return samples / samples.std()
+
+
+def explosion():
+    t = times(2.22)
+    low = noise(t, 38, 155)
+    mid = noise(t, 155, 950)
+    high = noise(t, 950, 8500, cracks)
+
+    # A hard snap and a short tearing sound, then space for the boom.
+    crack = (1.6 * high + 1.25 * mid) * envelope(t, .0002, .009)
+    crack += .75 * mid * envelope(t, .001, .016)
+    crack += .46 * high * envelope(np.maximum(0, t - .011), .0003, .006)
+
+    # Let the pressure wave hit separately. Sweep 136 down to 46 Hz and
+    # keep some harmonics and midrange roar audible on small speakers.
+    u = np.maximum(0, t - .076)
+    phase = 46 * u + 5 * (1 - np.exp(-18 * u))
+    body = sine(phase) + .37 * sine(2 * phase) + .18 * sine(3 * phase)
+    boom = body * envelope(u, .004, .26)
+    boom += .90 * low * envelope(u, .009, .48)
+    boom += .65 * mid * envelope(u, .003, .26)
+    boom += .18 * high * envelope(u, .002, .12)
+    return np.tanh(1.65 * (crack + boom))
+
+
+def whoosh(peak):
+    t = times(peak + .3)
+    air = noise(t, 95, 1700) + .2 * noise(t, 2600, 12000)
+    return air * np.exp(-((t - peak) / .09)**2) * np.minimum(1, t / .008)
+
+
+def pluck(note, duration=.64):
+    t = times(duration)
+    phase = 440 * 2**((note - 69) / 12) * t
+    wave = sine(phase + .34 * sine(2 * phase) * np.exp(-12 * t))
+    wave += .35 * sine(2.002 * phase) + .19 * sine(3 * phase) + .14 * sine(4.009 * phase)
+    return wave * envelope(t, .005, .125)
+
+
+def basket():
+    cue = np.zeros_like(times(1.69))
+    swish = whoosh(.13)
+    cue[:len(swish)] += .14 * swish
+    for i, note in enumerate([77, 84, 89]):
+        tone = pluck(note)
+        for delay, level in [(0, 1), (.375, .24), (.75, .115)]:
+            start = round((.14 + i * .076 + delay) * rate)
+            cue[start:start + len(tone)] += .118 * level * tone
+    return cue
+
+
+for _ in range(3):
+    append("explosion", explosion())
+    append("throw", whoosh(.075))
+append("basket", basket())
+tick = pluck(84, .18)
+strike = np.interp(np.arange(len(tick)) * 1.96, np.arange(len(tink)), tink, right=0)
+append("menu", .057 * tick + .084 * strike)
 
 formatted = subprocess.check_output(
     [root / "node_modules/.bin/prettier", "--stdin-filepath", sheet],

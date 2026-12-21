@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { EventEmitter } from "node:events";
 import { it, expect, vi } from "vitest";
 import { YjsWebRtcAdapter } from "./YjsWebRtcAdapter";
 import { networkTime } from "./motion";
@@ -8,9 +9,20 @@ const transport = vi.hoisted(() => {
   const local: Record<string, unknown> = {};
   type Change = { added: number[]; updated: number[]; removed: number[] };
   let observe: (c: Change) => void;
+  const webrtcConns = new Map<string, { peer: EventEmitter }>();
+  type PeerChange = { added: string[]; removed: string[] };
+  let connections: (change: PeerChange) => void;
   return {
     states,
     local,
+    join(id: string, peer: EventEmitter) {
+      webrtcConns.set(id, { peer });
+      connections({ added: [id], removed: [] });
+    },
+    leave(id: string) {
+      webrtcConns.delete(id);
+      connections({ removed: [id], added: [] });
+    },
     change: (c: Partial<Change>) =>
       observe({ added: [], updated: [], removed: [], ...c }),
     provider: class {
@@ -24,7 +36,10 @@ const transport = vi.hoisted(() => {
           observe = fn;
         },
       };
-      on = vi.fn();
+      room = { peerId: "me", webrtcConns };
+      on(_: string, fn: typeof connections) {
+        connections = fn;
+      }
       destroy = vi.fn();
     },
   };
@@ -130,3 +145,63 @@ it("coalesces cues, skips join history, ignores unchanged peers and rejects expi
     transport.states.clear();
   }
 });
+
+it.each([true, false])(
+  "routes only inbound audio and ignores stale streams after reconnect (presence first %s)",
+  async (presenceFirst) => {
+    const sync = new YjsWebRtcAdapter();
+    const stream = () =>
+      ({ getAudioTracks: () => [{ kind: "audio" }] }) as MediaStream;
+    const local = stream(),
+      remote = stream();
+    const peer = Object.assign(new EventEmitter(), { streams: [local] });
+    const receive = vi.fn(),
+      remove = vi.fn();
+    sync.onPlayerStream = receive;
+    sync.onPlayerStreamRemove = remove;
+    const client = sync.myId + 1;
+    const presence = () => {
+      transport.states.set(client, {
+        playerState: { name: "Guest", webrtcId: "peer" },
+      });
+      transport.change({ added: [client] });
+    };
+    try {
+      await sync.connect("test", local);
+      if (presenceFirst) presence();
+      transport.join("peer", peer);
+      peer.emit("stream", local);
+      peer.emit("stream", { getAudioTracks: () => [] });
+      expect(receive).not.toHaveBeenCalled();
+      peer.emit("track", remote.getAudioTracks()[0], remote);
+      peer.emit("stream", remote);
+      if (!presenceFirst) {
+        expect(receive).not.toHaveBeenCalled();
+        presence();
+      }
+      expect(receive).toHaveBeenCalledExactlyOnceWith(client, remote);
+      expect(sync.getVoicePeers().get(client)).toBe(peer);
+      transport.leave("peer");
+      expect(remove).toHaveBeenCalledExactlyOnceWith(client);
+      const replacement = new EventEmitter();
+      transport.join("peer", replacement);
+      peer.emit("stream", stream());
+      expect(receive).toHaveBeenCalledOnce();
+      const next = stream();
+      replacement.emit("stream", next);
+      expect(receive).toHaveBeenCalledTimes(2);
+      expect(receive).toHaveBeenLastCalledWith(client, next);
+      transport.change({ removed: [client] });
+      presence();
+      expect(receive).toHaveBeenCalledTimes(3);
+      expect(receive).toHaveBeenLastCalledWith(client, next);
+      sync.disconnect();
+      replacement.emit("stream", stream());
+      expect(receive).toHaveBeenCalledTimes(3);
+    } finally {
+      transport.leave("peer");
+      sync.disconnect();
+      transport.states.clear();
+    }
+  },
+);

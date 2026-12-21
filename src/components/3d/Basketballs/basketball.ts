@@ -144,6 +144,15 @@ const skins = [
   },
 ];
 
+const competition = {
+  name: "3PT competition",
+  primary: "#1542a4",
+  secondary: "#f2f8ff",
+  trim: "#ffba38",
+  metal: 0.8,
+  roll: 0.08,
+};
+
 function coverMaterial(
   skin: (typeof skins)[number],
   grain: DataTexture,
@@ -191,13 +200,14 @@ export function createBasketballs(environment?: Texture) {
   sphere.deleteAttribute("uv");
   const geometry = mergeVertices(sphere);
   const grain = pebbleGrain();
-  const covers = skins.map((skin) => ({
+  const covers = [...skins, competition].map((skin) => ({
     material: coverMaterial(skin, grain, environment),
     rotation: [-0.24, 0, skin.roll] as [number, number, number],
   }));
   return {
     geometry,
-    cover: (id: number) => covers[id % covers.length],
+    cover: (id: number) => covers[id % skins.length],
+    competition: covers[skins.length],
     dispose() {
       geometry.dispose();
       for (const cover of covers) cover.material.dispose();

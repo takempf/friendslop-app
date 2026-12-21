@@ -33,9 +33,43 @@ function animationFrames() {
   };
 }
 
+it("advances the live Fiber clock in seconds, limits menu work and only adapts in play", async () => {
+  const mount = await createPhysicsScene();
+  const tick = animationFrames();
+  const height = vi.fn();
+  const { frameLimit } = gameConfig;
+  const driver = (playing: boolean) => (
+    <FrameDriver
+      playing={playing}
+      menuOpen={!playing}
+      minimum={360}
+      maximum={1080}
+      initialHeight={1080}
+      onHeight={height}
+    />
+  );
+  try {
+    const { clock, gl } = await mount(driver(false));
+    for (let n = 0; n <= 120; n++) tick(100 + (n * 1000) / 60);
+    expect(clock.elapsedTime).toBeCloseTo(2);
+    expect(gl.render).toHaveBeenCalledTimes(31);
+    expect(height).not.toHaveBeenCalled();
+    gameConfig.frameLimit = 60;
+    await mount(driver(true));
+    for (let n = 0; n <= 80; n++) tick(2200 + n * 25);
+    expect(clock.elapsedTime).toBeCloseTo(4.1);
+    expect(height).toHaveBeenCalledTimes(1);
+    expect(height.mock.calls[0][0]).toBeLessThan(1080);
+    expect(gameConfig.sceneHeight).toBe(1080);
+  } finally {
+    gameConfig.frameLimit = frameLimit;
+  }
+});
+
 it("caps only the menu at 15 FPS and resumes the latest play limit on the next refresh", async () => {
   const mount = await createPhysicsScene();
   const tick = animationFrames();
+  const height = vi.fn();
   const { frameLimit, reduceBackground } = gameConfig;
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   onTestFinished(() => {
@@ -45,7 +79,14 @@ it("caps only the menu at 15 FPS and resumes the latest play limit on the next r
   let refresh = 0;
   async function second(mode: "playing" | "menu" | "chat", fps: number) {
     const { gl } = await mount(
-      <FrameDriver playing={mode === "playing"} menuOpen={mode === "menu"} />,
+      <FrameDriver
+        playing={mode === "playing"}
+        menuOpen={mode === "menu"}
+        minimum={360}
+        maximum={1080}
+        initialHeight={1080}
+        onHeight={height}
+      />,
     );
     vi.mocked(gl.render).mockClear();
     tick((refresh++ * 1000) / 120);
@@ -132,7 +173,7 @@ it("handles a tap between menu frames and does not reopen on a held Start", asyn
   expect(button).toHaveBeenLastCalledWith(9);
 });
 
-it("keeps movement and captured aim current across menu and visibility changes", async () => {
+it("keeps movement and captured aim current across menu, resolution and visibility changes", async () => {
   const mount = await createPhysicsScene();
   const tick = animationFrames();
   const timeline = new InputTimeline<number>();
@@ -147,22 +188,32 @@ it("keeps movement and captured aim current across menu and visibility changes",
     useBeforePhysicsStep(() => commands.push(timeline.consume()));
     return null;
   }
-  const scene = (playing: boolean) => (
+  const height = vi.fn();
+  const scene = (playing: boolean, maximum: number) => (
     <>
-      <FrameDriver playing={playing} menuOpen={!playing} />
+      <FrameDriver
+        playing={playing}
+        menuOpen={!playing}
+        minimum={360}
+        maximum={maximum}
+        initialHeight={maximum}
+        onHeight={height}
+      />
       <Controls />
     </>
   );
-  await mount(scene(true));
+  await mount(scene(true, 1080));
   tick(1000);
   tick(1020);
   timeline.cancel();
-  await mount(scene(false));
+  await mount(scene(false, 1080));
   tick(1050);
+  await mount(scene(false, 720));
   tick(1100);
+  await mount(scene(false, 480));
   tick(1140);
   timeline.cancel();
-  await mount(scene(true));
+  await mount(scene(true, 480));
   tick(1170);
   frame.moveY = 1;
   frame.lookYaw = 0.35;

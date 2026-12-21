@@ -14,7 +14,6 @@ import { useEquipment } from "@/gameplay/EquipmentContext";
 import { useGameSync } from "@/sync/GameSyncProvider";
 import { aimState } from "@/targeting/aimState";
 import { gameFont } from "@/utils/gameFont";
-import { sharedOutlineMat, sharedStrokeMat } from "@/utils/outlineMaterial";
 import { led } from "../ledDisplay";
 
 const { width, height, depth } = RESET_BUTTON_SIZE;
@@ -47,7 +46,6 @@ function createLabelTexture() {
 
 const idle = new THREE.Color("#243344");
 const available = new THREE.Color(led.cyan);
-const selected = new THREE.Color(led.gold);
 const flash = new THREE.Color("#ffffff");
 
 // One mesh for the entire dotted run. Continue over the sill to the screen.
@@ -78,9 +76,9 @@ export function ResetButton({
 }: {
   board: (typeof SCOREBOARDS)[number];
 }) {
-  const { heldEntityRef, heldPropRef } = useEquipment();
+  const { heldEntityRef, heldPropRef, outline } = useEquipment();
   const { subscribeToReset } = useGameSync();
-  const outline = useRef<THREE.Group>(null);
+  const button = useRef<THREE.Mesh>(null);
   const dots = useRef<THREE.MeshBasicMaterial>(null);
   const feedback = useRef(0);
   const [label] = useState(createLabelTexture);
@@ -95,15 +93,14 @@ export function ResetButton({
   );
 
   useFrame(({ camera }, delta) => {
-    const focused = aimState.targetId === board.id;
     const ready =
       !aimState.isManualAiming &&
       heldEntityRef.current < 0 &&
       !heldPropRef.current &&
       board.button.distanceTo(camera.position) <= INTERACTION_RANGE;
-    if (outline.current) outline.current.visible = focused;
+    if (aimState.targetId === board.id) outline.addMesh(button.current);
     dots.current?.color
-      .copy(focused ? selected : ready ? available : idle)
+      .copy(ready ? available : idle)
       .lerp(flash, feedback.current);
     feedback.current = Math.max(0, feedback.current - delta * 2.5);
   });
@@ -113,24 +110,14 @@ export function ResetButton({
       <mesh geometry={line}>
         <meshBasicMaterial ref={dots} toneMapped={false} vertexColors />
       </mesh>
-      <group position={[0, 0, (depth - 0.025) / 2]}>
-        <mesh geometry={housing}>
-          <meshStandardMaterial
-            color="#1c2330"
-            roughness={0.43}
-            metalness={0.25}
-          />
-        </mesh>
-        <group ref={outline} visible={false}>
-          <mesh renderOrder={1} geometry={housing} material={sharedStrokeMat} />
-          <mesh
-            renderOrder={2}
-            geometry={housing}
-            material={sharedOutlineMat}
-          />
-        </group>
-      </group>
-      <mesh geometry={cap} position={[0, 0, depth - 0.02]}>
+      <mesh geometry={housing} position={[0, 0, (depth - 0.025) / 2]}>
+        <meshStandardMaterial
+          color="#1c2330"
+          roughness={0.43}
+          metalness={0.25}
+        />
+      </mesh>
+      <mesh ref={button} geometry={cap} position={[0, 0, depth - 0.02]}>
         <meshStandardMaterial
           color="#ed4816"
           emissive="#ae240a"

@@ -58,11 +58,12 @@ export function fracture(radius: number, hit: Vector2, random: () => number) {
   // Three equidistant nuclei put a crack junction exactly at the strike.
   // Fine splinters around that junction give way to broad perimeter pieces.
   scatter(hit, 3, 0.085, 0);
+  const junctionSites = sites.length;
   scatter(hit, 5, 0.24, 0.14);
   scatter(new Vector2(), radius > 0.5 ? 8 : 5, 0.57, 0.32);
 
   const cells = [];
-  for (const site of sites) {
+  for (const [index, site] of sites.entries()) {
     let polygon = disc;
     for (const other of sites) {
       if (site === other) continue;
@@ -83,6 +84,7 @@ export function fracture(radius: number, hit: Vector2, random: () => number) {
     if (twiceArea > 0.0004)
       cells.push({
         polygon,
+        atHit: index < junctionSites,
         center: center.divideScalar(3 * twiceArea),
         area: twiceArea / 2,
       });

@@ -1,7 +1,8 @@
+import { gameConfig } from "@/config";
+import { GRAPHICS_DEFAULTS } from "@/graphics/settings";
 import type { PerspectiveCamera } from "three";
 
-export const BASE_FOV = 70;
-const SPRINT_FOV = BASE_FOV * 1.15;
+export const BASE_FOV = GRAPHICS_DEFAULTS.fov;
 
 /** Apply one projection before targeting. Optical zoom takes precedence over sprint. */
 export function updateFieldOfView(
@@ -10,15 +11,16 @@ export function updateFieldOfView(
   sprinting: boolean,
   magnification: number,
 ) {
+  const base = gameConfig.fov;
   const zooming = magnification > 1;
   const target = zooming
     ? (360 / Math.PI) *
-      Math.atan(Math.tan((BASE_FOV * Math.PI) / 360) / magnification)
+      Math.atan(Math.tan((base * Math.PI) / 360) / magnification)
     : sprinting
-      ? SPRINT_FOV
-      : BASE_FOV;
+      ? base * 1.08
+      : base;
   if (camera.fov === target) return;
-  const rate = zooming || camera.fov < BASE_FOV ? 16 : 5;
+  const rate = zooming || camera.fov < base ? 16 : 5;
   const remaining = (camera.fov - target) * Math.exp(-rate * delta);
   camera.fov = Math.abs(remaining) < 0.001 ? target : target + remaining;
   camera.updateProjectionMatrix();

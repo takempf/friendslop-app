@@ -1,342 +1,208 @@
-import { shape, slot, WeaponMesh } from "./weaponMesh";
+import {
+  BufferAttribute,
+  BufferGeometry,
+  DataTexture,
+  Group,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  MathUtils,
+  Mesh,
+  MeshStandardMaterial,
+  type Texture,
+  Vector3,
+} from "three";
+import asset from "./vesper.bin?url&inline";
+import { WEAPONS } from "./weapons";
 
-export function cmp(kit: WeaponMesh) {
-  // Soft corners of the polymer shell roll into a narrower nose and tail.
-  kit.shell(
-    "shell",
-    [
-      [-256, 17, -6, 36, 8],
-      [-246, 24, -14, 43, 13],
-      [-227, 26, -16, 46, 15],
-      [75, 26, -16, 46, 15],
-      [92, 24, -14, 42, 13],
-      [101, 18, -10, 36, 9],
-    ],
-    ([, w, b, t, r]) => {
-      const inset = r * 0.29;
-      return [
-        [w - r, b],
-        [w - inset, b + inset],
-        [w, b + r],
-        [w, t - r],
-        [w - inset, t - inset],
-        [w - r, t],
-        [-w + r, t],
-        [-w + inset, t - inset],
-        [-w, t - r],
-        [-w, b + r],
-        [-w + inset, b + inset],
-        [-w + r, b],
-      ];
-    },
-  );
-  kit.turned("iron", 16, [
-    [-290, 6],
-    [-315, 6],
-    [-315, 12],
-    [-312, 15],
-    [-299, 15],
-    [-298, 13],
-    [-293, 13],
-    [-291, 15],
-    [-280, 15],
-    [-276, 11],
-    [-267, 11],
-    [-264, 19],
-    [-251, 19],
-  ]);
-  kit.turned("recess", 16, [
-    [-293, 0],
-    [-293, 7],
-  ]);
+const triggerPivot: [number, number, number] = [0, -0.034, -0.047];
 
-  // Grip-fed silhouette, continuous guard, recessed finger rest and swept heel.
-  const opening = shape([
-    [-64, -26],
-    [-54, -21],
-    [1, -21],
-    [9, -25],
-    [14, -47],
-    [14, -53, 9, -54],
-    [-46, -54],
-    [-54, -54, -58, -46],
-  ]);
-  kit.side(
-    "carbon",
-    shape(
-      [
-        [-240, -6],
-        [83, -6],
-        [76, -21, 54, -23],
-        [47, -25, 52, -39],
-        [75, -117],
-        [18, -123],
-        [15, -102],
-        [11, -60, 2, -60],
-        [-56, -60],
-        [-69, -59, -77, -43],
-        [-85, -34, -102, -34],
-        [-206, -34],
-        [-220, -36, -220, -48],
-        [-234, -48],
-        [-241, -30],
-      ],
-      [opening],
-    ),
-    35,
-    2,
-  );
-  kit.side(
-    "iron",
-    shape([
-      [-20, -21],
-      [-5, -21],
-      [-10, -38, -24, -44],
-      [-27, -43],
-      [-13, -30, -20, -21],
-    ]),
-    9,
-    1,
-  );
-  kit.side(
-    "recess",
-    shape([
-      [24, -114],
-      [67, -111],
-      [85, -177],
-      [39, -181],
-    ]),
-    30,
-    2,
-  );
-  kit.side(
-    "carbon",
-    shape([
-      [35, -175],
-      [85, -171],
-      [90, -181],
-      [39, -185],
-    ]),
-    35,
-    1,
-  );
-
-  const vents = [];
-  for (let z = -221; z < -115; z += 19)
-    vents.push(
-      shape([
-        [z, 5],
-        [z + 9, 5],
-        [z + 15, 24],
-        [z + 6, 24],
-      ]),
-    );
-  const surround = shape(
-    [
-      [-230, 0],
-      [-123, 0],
-      [-109, 13],
-      [-102, 28],
-      [-224, 28],
-      [-230, 20],
-    ],
-    vents,
-  );
-  const rail = shape(
-    [
-      [-100, 1],
-      [-82, 28],
-      [68, 28],
-      [76, 21],
-      [76, 4],
-      [69, 1],
-    ],
-    [slot(-61, 10, 93, 10), slot(46, 10, 16, 10)],
-  );
-  for (const s of [-1, 1]) {
-    kit.side("recess", slot(-224, 3, 116, 23, 3), 1, 0.2, s * 26);
-    kit.side("shell", surround, 3.4, 1, s * 27);
-    kit.side("recess", slot(-64, 8, 130, 14), 1, 0.2, s * 26);
-    kit.side("carbon", rail, 2.8, 0.8, s * 27);
-    kit.side("steel", slot(-49, 12, 60, 6), 1, 0.3, s * 26.6);
-    kit.side("paint", slot(49, 13, 10, 4), 1, 0.2, s * 26.6);
-    kit.pin(-79, 9, s * 28.6);
-    kit.side(
-      "rubber",
-      shape([
-        [27, -37],
-        [41, -41],
-        [60, -107],
-        [26, -111],
-        [19, -62],
-      ]),
-      6,
-      1.6,
-      s * 19,
-    );
-    kit.pin(36, -91, s * 22);
-    kit.side(
-      "rubber",
-      shape([
-        [-220, -17],
-        [-98, -17],
-        [-113, -30],
-        [-210, -30],
-      ]),
-      5,
-      1.5,
-      s * 19,
-    );
-    for (let z = -206; z < -118; z += 12)
-      kit.side("recess", slot(z, -27, 3, 7), 1, 0.2, s * 21.5);
+// Expand the Blender swatches once per shared kit. R stores height, G polish
+// variation around the original roughness, B the original metalness.
+function surfaceMap(swatches: Uint8Array) {
+  const width = 256,
+    rows = 96,
+    height = rows * (swatches.length / 2);
+  const pixels = new Uint8Array(width * height * 4);
+  let seed = 32;
+  function noise() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296 - 0.5;
   }
-  kit.side(
-    "steel",
-    shape([
-      [5, 11],
-      [20, 11],
-      [24, 16],
-      [19, 21],
-      [7, 21],
-    ]),
-    6,
-    0.7,
-    -28,
+  const columns = width / 32 + 1;
+  const polish = Float32Array.from(
+    { length: columns * (height / 16 + 1) },
+    noise,
   );
+  for (let y = 0; y < height; y++) {
+    const band = Math.floor(y / rows) * 2;
+    const rough = swatches[band],
+      metal = swatches[band + 1];
+    const brush = metal > 128 ? noise() : 0;
+    const grain = metal < 45 ? 72 : 32;
+    const row = Math.floor(y / 16) * columns;
+    const sample = (i: number) =>
+      MathUtils.lerp(polish[row + i], polish[row + i + columns], (y % 16) / 16);
+    let a = 0,
+      b = sample(0);
+    for (let x = 0; x < width; x++) {
+      // Short streaks run along the stock. A slow change in polish breaks
+      // up broad reflections without mottling the base colour.
+      if (x % 32 === 0) {
+        a = b;
+        b = sample(x / 32 + 1);
+      }
+      const wave = MathUtils.lerp(a, b, (x % 32) / 32);
+      const streak = brush * (0.6 + wave);
+      const fleck = noise();
+      const i = (y * width + x) * 4;
+      pixels[i] = 128 + grain * fleck + 22 * streak + 42 * wave;
+      pixels[i + 1] = MathUtils.clamp(
+        rough + 14 * fleck + 24 * streak + 23 * wave,
+        0,
+        255,
+      );
+      pixels[i + 2] = metal;
+      pixels[i + 3] = 255;
+    }
+  }
+  const map = new DataTexture(pixels, width, height);
+  map.generateMipmaps = true;
+  map.minFilter = LinearMipmapLinearFilter;
+  map.magFilter = LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
 
-  // The sight bridge is pierced all the way through. The rear aperture has
-  // a narrow painted stripe either side of the opening.
-  const slots = [];
-  for (let z = -175; z < -65; z += 26) slots.push(slot(z, 48, 17, 5, 2));
-  kit.side(
-    "iron",
-    shape(
-      [
-        [-216, 44],
-        [-207, 55],
-        [28, 55],
-        [52, 44],
-      ],
-      slots,
-    ),
-    25,
-    0.8,
-  );
-  kit.rear(
-    "shell",
-    shape(
-      [
-        [-21, 50],
-        [21, 50],
-        [21, 78],
-        [15, 85],
-        [-15, 85],
-        [-21, 78],
-      ],
-      [slot(-16, 59, 32, 21, 6)],
-    ),
-    19,
-    -21,
-    1.1,
-  );
-  kit.rear("steel", slot(-11, 52, 22, 3), 2, -11, 0.25);
-  for (const x of [-18, 18])
-    kit.rear("sight", slot(x - 1, 60, 2, 7), 1.2, -11, 0.15);
-  kit.rear(
-    "iron",
-    shape([
-      [-10, 54],
-      [10, 54],
-      [4, 61],
-      [2, 72],
-      [-2, 72],
-      [-4, 61],
-    ]),
-    11,
-    -196,
-    0.7,
-  );
-  kit.rear("paint", slot(-1.4, 65, 2.8, 6), 1, -190.25, 0.1);
+// scripts/export-vesper.py bakes the Blender modifiers, swatches and local
+// axes. Load synchronously so Rapier gets the final bounds on the first tick.
+export function cmpParts() {
+  const raw = atob(asset.slice(asset.indexOf(",") + 1));
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = raw.charCodeAt(i);
+  const data = new DataView(bytes.buffer);
+  const count = data.getUint32(0, true);
+  const swatches = new Uint8Array(count * 2);
+  const palette = new Float32Array(count * 3);
+  let offset = 4;
+  for (let i = 0; i < count; i++) {
+    for (let j = 0; j < 3; j++)
+      palette[i * 3 + j] = data.getFloat32(offset + j * 4, true);
+    swatches.set(bytes.subarray(offset + 12, offset + 14), i * 2);
+    offset += 14;
+  }
+  const finish = surfaceMap(swatches);
 
-  // Recessed return track down the spine, with a thumb pad on the tail.
-  kit.top("recess", slot(-7, -192, 14, 175, 3), 1, 55.5, 0.25);
-  kit.top("steel", slot(-2, -188, 4, 160), 1, 56, 0.25);
-  kit.top(
-    "carbon",
-    shape(
-      [
-        [-11, -9],
-        [11, -9],
-        [11, 22],
-        [7, 28],
-        [-7, 28],
-        [-11, 22],
-      ],
-      [slot(-6, 0, 12, 23, 3)],
-    ),
-    2,
-    55.6,
-    0.7,
-  );
-  kit.top("recess", slot(-5, 1, 10, 21, 2), 0.8, 55.5, 0.2);
-  kit.top("paint", slot(-3, 12, 6, 8, 1), 0.7, 56, 0.15);
-  kit.top(
-    "rubber",
-    shape([
-      [-11, 49],
-      [11, 49],
-      [11, 77],
-      [8, 82],
-      [-8, 82],
-      [-11, 77],
-    ]),
-    3,
-    46,
-    0.8,
-  );
-  for (const z of [55, 62, 69, 76])
-    kit.top("carbon", slot(-8, z, 16, 2.7), 1.8, 47.8, 0.4);
-  kit.rear("iron", slot(-14, 20, 28, 12, 3), 2, 101, 0.5);
-  kit.rear("steel", slot(-9, 23, 18, 5, 2), 1, 102, 0.3);
+  function readMesh() {
+    const vertices = data.getUint32(offset, true);
+    const indices = data.getUint32(offset + 4, true);
+    offset += 8;
+    const positions = new Float32Array(vertices * 3);
+    const normals = new Int8Array(vertices * 3);
+    const colors = new Float32Array(vertices * 3);
+    const uv = new Float32Array(vertices * 2);
+    for (let i = 0; i < vertices; i++, offset += 10) {
+      const swatch = bytes[offset + 9];
+      for (let j = 0; j < 3; j++) {
+        positions[i * 3 + j] = data.getInt16(offset + 2 * j, true) / 100000;
+        normals[i * 3 + j] = data.getInt8(offset + 6 + j);
+        colors[i * 3 + j] = palette[swatch * 3 + j];
+      }
+      // One oblique projection in the rest pose keeps the grain continuous
+      // around the vaulted cover and attached to the animated parts.
+      const x = positions[i * 3],
+        y = positions[i * 3 + 1],
+        z = positions[i * 3 + 2];
+      uv[i * 2] = 0.59 + 1.65 * z + 0.5 * x;
+      uv[i * 2 + 1] = (swatch + 0.65 + 2.55 * y - 3 * x) / count;
+    }
+    const mesh = new BufferGeometry();
+    mesh.setAttribute("position", new BufferAttribute(positions, 3));
+    mesh.setAttribute("normal", new BufferAttribute(normals, 3, true));
+    mesh.setAttribute("color", new BufferAttribute(colors, 3));
+    mesh.setAttribute("uv", new BufferAttribute(uv, 2));
+    mesh.setIndex(
+      new BufferAttribute(new Uint16Array(bytes.buffer, offset, indices), 1),
+    );
+    offset += indices * 2;
+    return mesh;
+  }
+  return {
+    finish,
+    body: readMesh(),
+    magazine: readMesh(),
+    bolt: readMesh(),
+    trigger: readMesh().translate(0, -triggerPivot[1], -triggerPivot[2]),
+    distant: readMesh(),
+  };
+}
 
-  // Recessed telescoping arm and contoured butt pad.
-  kit.side(
-    "iron",
-    shape(
-      [
-        [86, 21],
-        [224, 21],
-        [238, 9],
-        [231, -19],
-        [82, -9],
-      ],
-      [slot(116, 0, 90, 12)],
-    ),
-    24,
-    1.8,
+// Match the short return stroke and the pull and seat beats of GunPose.
+// Sample absolute times so a skipped frame can't leave a part behind.
+function cmpCycle(age: number) {
+  if (age < 0 || age >= WEAPONS.cmp150.interval) return 0;
+  return (
+    MathUtils.smoothstep(age, 0, 0.016) *
+    (1 - MathUtils.smoothstep(age, 0.021, 0.067))
   );
-  kit.side(
-    "shell",
-    shape([
-      [211, 17],
-      [225, 32],
-      [240, 33],
-      [255, -74],
-      [239, -82],
-      [224, -71],
-    ]),
-    37,
-    3,
-  );
-  kit.side(
-    "rubber",
-    shape([
-      [241, 34],
-      [251, 34],
-      [268, -75],
-      [257, -78],
-    ]),
-    42,
-    1.6,
-  );
+}
+
+function magazineTravel(age: number, out: Vector3) {
+  const t = age / WEAPONS.cmp150.reloadSeconds;
+  const pull =
+    MathUtils.smoothstep(t, 0.125, 0.33) *
+    (1 - MathUtils.smoothstep(t, 0.37, 0.58));
+  const y = -0.192 * pull;
+  return out.set(0, y, -0.355 * y);
+}
+
+// One set of transforms per pickup. Mesh buffers and finish swatches are
+// shared across the range and lab, including the single-draw distant mesh.
+export function cmpRig(
+  parts: ReturnType<typeof cmpParts>,
+  environment?: Texture,
+) {
+  const material = new MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 1,
+    roughnessMap: parts.finish,
+    metalnessMap: parts.finish,
+    bumpMap: parts.finish,
+    bumpScale: 0.11,
+    envMap: environment ?? null,
+  });
+  const group = new Group();
+  group.name = "Vesper K32";
+  function piece(name: string, geometry: BufferGeometry) {
+    const mesh = new Mesh(geometry, material);
+    mesh.name = name;
+    mesh.castShadow = true;
+    group.add(mesh);
+    return mesh;
+  }
+  const body = piece("Receiver", parts.body);
+  const magazine = piece("Magazine", parts.magazine);
+  const trigger = piece("Trigger", parts.trigger);
+  trigger.position.set(...triggerPivot);
+  const bolt = piece("Bolt", parts.bolt);
+  const meshPosition = new Vector3();
+  const pieces = [body, magazine, trigger, bolt];
+  return {
+    group,
+    pieces,
+    dispose: () => material.dispose(),
+    update(eye: Vector3, held: boolean, age: number, reloadAge: number) {
+      // Hysteresis keeps a resting pickup from flickering at the threshold.
+      const distance = group
+        .getWorldPosition(meshPosition)
+        .distanceToSquared(eye);
+      const near = held || distance < (magazine.visible ? 49 : 36);
+      body.geometry = near ? parts.body : parts.distant;
+      magazine.visible = trigger.visible = bolt.visible = near;
+      if (!near) return;
+      const cycle = cmpCycle(age);
+      bolt.position.z = 0.022 * cycle;
+      trigger.rotation.x = -0.216 * cycle;
+      magazineTravel(reloadAge, magazine.position);
+    },
+  };
 }

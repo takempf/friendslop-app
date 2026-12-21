@@ -1,3 +1,4 @@
+import { graphicsSnapshot } from "@/graphics/settings";
 import { distribution } from "@/utils/frameTiming";
 import { gameConfig } from "@/config";
 import { budgetMs, longFrameMs, scenes, type Segment } from "./route";
@@ -33,43 +34,9 @@ export function summarize(samples: Sample[]) {
   };
 }
 export function report(samples: Sample[], views: readonly Segment[] = scenes) {
-  const {
-    crtEnabled,
-    crtSmoothing,
-    ditherEnabled,
-    crtBloom,
-    crtMaskStyle,
-    crtScanlines,
-    crtRgbShift,
-    crtFlicker,
-    shadowSize,
-    ambientOcclusion,
-    showClouds,
-    cloudResolution,
-    cloudSteps,
-    cloudLightSteps,
-    cloudDetail,
-  } = gameConfig;
   return {
     recordedAt: new Date().toISOString(),
-    settings: {
-      effects: gameConfig.effects,
-      crtEnabled,
-      crtSmoothing,
-      ditherEnabled,
-      crtBloom,
-      crtMaskStyle,
-      crtScanlines,
-      crtRgbShift,
-      crtFlicker,
-      shadowSize,
-      ambientOcclusion,
-      showClouds,
-      cloudResolution,
-      cloudSteps,
-      cloudLightSteps,
-      cloudDetail,
-    },
+    settings: graphicsSnapshot(gameConfig),
     budgetMs,
     total: summarize(samples),
     segments: views.map((shot) => ({

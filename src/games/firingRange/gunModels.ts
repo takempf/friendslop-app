@@ -2,7 +2,7 @@ import { Vector3 } from "three";
 import { WeaponMesh } from "./weaponMesh";
 import { falcon, hammer, hammerPivot } from "./falcon";
 import { profile, slide } from "./falconSlide";
-import { cmp } from "./cmp";
+import { cmpParts } from "./cmp";
 import { dragon } from "./dragon";
 import type { WeaponId } from "./weapons";
 
@@ -27,9 +27,10 @@ export function hammerAngle(travel: number) {
 
 export function gunModel(weapon: WeaponId) {
   const kit = new WeaponMesh({ smoothEdges: weapon === "falcon9" });
-  const build = { falcon9: falcon, dragon, cmp150: cmp };
-  build[weapon](kit);
-  const body = kit.finish();
+  const machinePistol = weapon === "cmp150" ? cmpParts() : undefined;
+  if (weapon === "falcon9") falcon(kit);
+  if (weapon === "dragon") dragon(kit);
+  const body = machinePistol?.body ?? kit.finish();
   const moving = weapon === "falcon9" ? slide() : undefined;
   const spur = weapon === "falcon9" ? hammer() : undefined;
   body.computeBoundingBox();
@@ -44,7 +45,18 @@ export function gunModel(weapon: WeaponId) {
       spur.boundingBox!.clone().translate(new Vector3(...hammerPivot)),
     );
   }
+  if (machinePistol) {
+    // Only the protruding handle and magazine extend the resting envelope.
+    for (const part of [machinePistol.bolt, machinePistol.magazine]) {
+      part.computeBoundingBox();
+      bounds.union(part.boundingBox!);
+    }
+    // The charging handle only extends on the left. Keep the simplified
+    // collider centred on the grip as the prop rolls onto either side.
+    bounds.max.x = Math.max(bounds.max.x, -bounds.min.x);
+    bounds.min.x = -bounds.max.x;
+  }
   const center = bounds.getCenter(new Vector3()).toArray();
   const halfSize = bounds.getSize(new Vector3()).multiplyScalar(0.5).toArray();
-  return { body, slide: moving, hammer: spur, center, halfSize };
+  return { body, machinePistol, slide: moving, hammer: spur, center, halfSize };
 }

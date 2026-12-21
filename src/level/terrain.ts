@@ -7,11 +7,14 @@ import {
   LinearMipmapLinearFilter,
   Float32BufferAttribute,
   MathUtils,
+  type Camera,
 } from "three";
 import { POOL } from "@/constants/lab";
 import { rooms } from "./layout";
 import { randomStream } from "./geometry";
 import { plantPines, type Pine } from "./pines";
+import { terrainTiles } from "./terrainTiles";
+import type { FacilityView } from "./visibility";
 
 const { lerp, smoothstep } = MathUtils;
 export const WATER_Y = -68;
@@ -101,10 +104,10 @@ function relief(x: number, z: number, r: number) {
 // Spend the angular resolution on long, overlapping ridgelines. The
 // shoreline, foothills and two divides have independent heights and
 // setbacks, with a low saddle between each pair of crests.
+const steps = [5, 3, 8, 3, 7, 1];
 function mountains(positions: number[], indices: number[], sites: Pine[]) {
   const sectors = 640;
   const start = positions.length / 3;
-  const steps = [5, 3, 8, 3, 7, 1];
   const stride = 1 + steps.reduce((a, b) => a + b);
   for (let i = 0; i < sectors; i++) {
     const a = (2 * Math.PI * i) / sectors;
@@ -346,11 +349,16 @@ export function createLandscape() {
         }
     }
   const forest = plantPines(sites.concat(ridgeTrees));
+  const updateTerrain = terrainTiles(terrain, stride, steps);
   return {
     terrain,
     detail,
     forest: forest.meshes,
     breeze: forest.breeze,
+    update(camera: Camera, view: FacilityView) {
+      updateTerrain(camera, view);
+      forest.update(camera, view);
+    },
     dispose() {
       terrain.dispose();
       detail.dispose();

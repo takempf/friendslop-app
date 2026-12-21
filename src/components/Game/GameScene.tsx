@@ -4,6 +4,7 @@ import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { FiringRange } from "@/games/firingRange/FiringRange";
 import { Physics } from "@react-three/rapier";
 import { HilltopFacility } from "@/level/HilltopFacility";
+import { createArchitecture } from "@/level/architecture";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { RemotePlayers } from "@/components/3d/RemotePlayers/RemotePlayers";
 import { EquipmentSync } from "@/gameplay/EquipmentSync";
@@ -41,11 +42,16 @@ export function GameScene({
   };
 }) {
   const [palette] = useState(makePalette);
+  const [architecture] = useState(() => createArchitecture(palette));
+  useEffect(() => () => architecture.dispose(), [architecture]);
   const [sky] = useState(() => new Daylight());
   useEffect(() => () => palette.dispose(), [palette]);
+  const filtering = gameConfig.anisotropy;
+  useEffect(() => palette.setAnisotropy(filtering), [palette, filtering]);
   return (
     <>
       <PartlyCloudySky
+        casters={architecture.casters}
         sky={sky}
         time={benchmark?.skyTime}
         key={`sky-${generation}`}
@@ -62,6 +68,7 @@ export function GameScene({
             {!benchmark && <WorldAudio />}
             <TargetingManager />
             <HilltopFacility
+              architecture={architecture}
               liveScores={!benchmark}
               palette={palette}
               sky={sky}

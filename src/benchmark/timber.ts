@@ -52,6 +52,7 @@ export function timberView(time: number, eye: Vector3, focus: Vector3) {
   // Pull the sight down as recoil builds. The live weapon still handles
   // each impulse, tracking lag and ballistic contact.
   focus.y -= 0.25 * ease(boxTime, 0, 0.13);
+  focus.z -= 0.15 * ease(boxTime, 0.9, 2.1);
   // Cross one plank every two shots, leading the sight by 7 cm.
   const x = POOL.x - 2.35;
   const sweep = MathUtils.clamp(wallTime, 0, 2.105);
@@ -66,4 +67,13 @@ export function timberView(time: number, eye: Vector3, focus: Vector3) {
   focus.lerp(next.set(x, 0.16, -31.13), ease(wallTime, 2.57, 2.635));
   focus.lerp(next.set(x, 0.73, -31.46), ease(wallTime, 2.66, 2.75));
   focus.lerp(next.set(x, 0.6, -30), ease(wallTime, 3, 3.8));
+
+  // Lean into the climb as the arms tire, then ease off during each reload.
+  const age = wallTime >= 0 ? wallTime : boxTime;
+  const pull =
+    (0.13 * ease(age, 0.25, 1.15) + 0.04 * ease(age, 0.9, 2.1)) *
+    (1 - ease(age, 3, 3.8));
+  const distance = Math.hypot(focus.x - eye.x, focus.z - eye.z);
+  const pitch = Math.atan2(focus.y - eye.y, distance);
+  focus.y = eye.y + distance * Math.tan(pitch - pull);
 }
