@@ -8,8 +8,7 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
-import { gunModel } from "@/games/firingRange/weapons/gunModels";
-import { hammerPivot } from "@/games/firingRange/weapons/falcon";
+import { gunModel, hammerPivot } from "@/games/firingRange/weapons/gunModels";
 import { propGeometry } from "@/gameplay/props/models";
 import { createSilhouetteOutline } from "@/engine/rendering/silhouetteOutline";
 import { offscreen } from "./native";

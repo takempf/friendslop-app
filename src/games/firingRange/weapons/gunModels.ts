@@ -1,14 +1,19 @@
 import { Vector3 } from "three";
-import { WeaponMesh } from "./weaponMesh";
-import { falcon, hammer, hammerPivot } from "./falcon";
-import { profile, slide } from "./falconSlide";
+import { loadModel } from "@/engine/rendering/loadModel";
+import falconUrl from "@/assets/models/weapons/Falcon.glb?url";
+import dragonUrl from "@/assets/models/weapons/Dragon.glb?url";
 import { cmpParts } from "./cmp";
-import { dragon } from "./dragon";
 import type { WeaponId } from "@/gameplay/equipment/weapons";
 
-export const boreY = profile.bore / 1000;
+const [falcon, dragon] = await Promise.all([
+  loadModel(falconUrl, "Body", "Slide", "Hammer", "Distant"),
+  loadModel(dragonUrl, "Body", "Distant"),
+]);
+
+export const boreY = 0.016;
+export const hammerPivot: [number, number, number] = [0, -0.006, 0.0686];
 export const ejectionTime = 0.016;
-const stroke = profile.stroke / 1000;
+const stroke = 0.038;
 
 // Reach the rear stop within one 60 Hz frame, dwell briefly and spring
 // forward before the next trigger press can fire.
@@ -26,13 +31,16 @@ export function hammerAngle(travel: number) {
 }
 
 export function gunModel(weapon: WeaponId) {
-  const kit = new WeaponMesh({ smoothEdges: weapon === "falcon9" });
   const machinePistol = weapon === "cmp150" ? cmpParts() : undefined;
-  if (weapon === "falcon9") falcon(kit);
-  if (weapon === "dragon") dragon(kit);
-  const body = machinePistol?.body ?? kit.finish();
-  const moving = weapon === "falcon9" ? slide() : undefined;
-  const spur = weapon === "falcon9" ? hammer() : undefined;
+  const pistol = weapon === "falcon9";
+  const body = machinePistol?.body ?? (pistol ? falcon.Body : dragon.Body);
+  const distant = pistol
+    ? falcon.Distant
+    : weapon === "dragon"
+      ? dragon.Distant
+      : undefined;
+  const moving = pistol ? falcon.Slide : undefined;
+  const spur = pistol ? falcon.Hammer : undefined;
   body.computeBoundingBox();
   const bounds = body.boundingBox!.clone();
   if (moving) {
@@ -56,7 +64,20 @@ export function gunModel(weapon: WeaponId) {
     bounds.max.x = Math.max(bounds.max.x, -bounds.min.x);
     bounds.min.x = -bounds.max.x;
   }
+  // Decorative grip inlays do not change the width of the pickup collider.
+  if (!machinePistol) {
+    bounds.max.x = pistol ? 0.02 : 0.027;
+    bounds.min.x = -bounds.max.x;
+  }
   const center = bounds.getCenter(new Vector3()).toArray();
   const halfSize = bounds.getSize(new Vector3()).multiplyScalar(0.5).toArray();
-  return { body, machinePistol, slide: moving, hammer: spur, center, halfSize };
+  return {
+    body,
+    distant,
+    machinePistol,
+    slide: moving,
+    hammer: spur,
+    center,
+    halfSize,
+  };
 }

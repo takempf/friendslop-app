@@ -8,6 +8,7 @@
   ],
   "ignoreDependencies": [
     "tailwindcss",
+    "gltfpack",
     "cloudflare",
     "@emnapi/core",
     "@emnapi/runtime",

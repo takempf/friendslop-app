@@ -23,7 +23,7 @@ const forceBased = 1;
 
 // Heights are from the base of the stand. Both the rendered sockets and
 // the joint anchors use the same pivot, including on the suspended rig.
-export const limbs = {
+const limbs = {
   arm: { center: 2.17, pivot: 2.36 },
   forearm: { center: 1.78, pivot: 1.975 },
   leg: { center: 1.43, pivot: 1.66 },

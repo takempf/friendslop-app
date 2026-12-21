@@ -31,6 +31,8 @@ Pull requests run validation and the Pages build. Pushes to main validate before
 
 ## Local assets
 
+See the [model sources, previews and export instructions](art/README.md) for the Blender assets and the parts that stay procedural.
+
 The game loads the packed `src/assets/audio/range.wav` and its cue sheet. To rebuild them, place the approved court pack under `art/audio/basketball-audio/sounds/` and follow [the packing script](scripts/pack-range-sounds.py). The impact generator writes to `art/audio/impact-audio/`. These local authoring inputs live separately from disposable benchmark results. Keep recordings and comparison exports under the ignored `media/` folder.
 
 ## Voice checks

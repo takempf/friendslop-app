@@ -5,7 +5,7 @@ import {
   CuboidCollider,
   RigidBody,
 } from "@react-three/rapier";
-import { Mesh, MeshStandardMaterial, type Texture } from "three";
+import { Mesh, MeshStandardMaterial, Vector3, type Texture } from "three";
 import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
 import { EQUIPMENT, GUNS } from "@/gameplay/equipment/equipment";
 import {
@@ -15,9 +15,8 @@ import {
 import { impactTags } from "@/gameplay/impacts/impactSurface";
 import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
 import { createMuzzleLights, muzzleFlash } from "./muzzleFlash";
-import { gunModel, slideTravel, hammerAngle } from "./gunModels";
+import { gunModel, slideTravel, hammerAngle, hammerPivot } from "./gunModels";
 import { cmpRig } from "./cmp";
-import { hammerPivot } from "./falcon";
 import { finishMap } from "./weaponMesh";
 import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
 
@@ -61,6 +60,7 @@ function Gun({
     [model, environment],
   );
   useEffect(() => rig?.dispose, [rig]);
+  const [position] = useState(() => new Vector3());
   const body = useRef<Mesh>(null);
   const slide = useRef<Mesh>(null);
   const hammer = useRef<Mesh>(null);
@@ -85,6 +85,18 @@ function Gun({
         camera.position,
         heldEntityRef.current === id,
       );
+    if (body.current && model.distant) {
+      const mesh = body.current;
+      const distance = mesh
+        .getWorldPosition(position)
+        .distanceToSquared(camera.position);
+      const near =
+        heldEntityRef.current === id ||
+        distance < (mesh.geometry === model.body ? 49 : 36);
+      mesh.geometry = near ? model.body : model.distant;
+      if (slide.current) slide.current.visible = near;
+      if (hammer.current) hammer.current.visible = near;
+    }
     if (slide.current && hammer.current) {
       const travel = slideTravel(age);
       slide.current.position.z = travel;
@@ -116,8 +128,8 @@ function Gun({
         return;
       }
       outline.addMesh(body.current);
-      outline.addMesh(slide.current);
-      outline.addMesh(hammer.current);
+      if (slide.current?.visible) outline.addMesh(slide.current);
+      if (hammer.current?.visible) outline.addMesh(hammer.current);
     }
   });
   return (
@@ -223,6 +235,7 @@ export function Guns({ environment }: { environment?: Texture }) {
       cmp.distant.dispose();
       for (const model of [parts.falcon9, parts.dragon, parts.cmp150]) {
         model.body.dispose();
+        model.distant?.dispose();
         model.slide?.dispose();
         model.hammer?.dispose();
       }

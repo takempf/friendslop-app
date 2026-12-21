@@ -1,15 +1,11 @@
 import {
-  BufferGeometry,
-  Color,
   CylinderGeometry,
-  Float32BufferAttribute,
-  LatheGeometry,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  Vector2,
 } from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { loadModel } from "@/engine/rendering/loadModel";
+import url from "@/assets/models/characters/Courier.glb?url";
 import { applyPanelLighting } from "@/world/summit/lighting/lighting";
 import {
   reflectionQuality,
@@ -23,181 +19,12 @@ import { COURT } from "@/constants/basketball";
 import { getPlayerColor, getPlayerEmoji } from "@/utils/colors";
 import { getEmojiTexture } from "@/utils/emojiTexture";
 
-// Revolve the cladding inside the existing 0.3 m capsule. Profiles run
-// bottom to top. The third coordinate shades recesses between panels.
-function turn(rows: [number, number, number?][], tint = "#ffffff") {
-  const g = new LatheGeometry(
-    rows.map(([r, y]) => new Vector2(r, y)),
-    32,
-  );
-  return shade(g, tint, (i) => rows[i % rows.length][2] ?? 1);
-}
-
-function shade(
-  g: BufferGeometry,
-  tint: string,
-  gain: (index: number) => number = () => 1,
-) {
-  const color = new Color(tint);
-  const count = g.attributes.position.count;
-  const shades = new Float32BufferAttribute(new Float32Array(3 * count), 3);
-  for (let i = 0; i < count; i++) {
-    const s = gain(i);
-    shades.setXYZ(i, color.r * s, color.g * s, color.b * s);
-  }
-  return g.setAttribute("color", shades);
-}
-
-function bearing(side: number, r: number, d: number, x: number, color: string) {
-  return shade(
-    new CylinderGeometry(r, r, d, 24)
-      .rotateZ(Math.PI / 2)
-      .translate(side * x, 0.682, 0),
-    color,
-  );
-}
-
-// Shared geometry keeps the shell and all inset hardware to two opaque
-// draws per player. Only the painted surfaces pick up the player colour.
-const shell = mergeGeometries([
-  turn([
-    [0.218, -0.87, 0.5],
-    [0.239, -0.86, 0.68],
-    [0.263, -0.822],
-    [0.278, -0.77],
-    [0.28, -0.73],
-    [0.28, -0.697],
-    [0.276, -0.692, 0.7],
-    [0.26, -0.692, 0.5],
-  ]),
-  turn([
-    [0.26, -0.681, 0.42],
-    [0.277, -0.681, 0.7],
-    [0.28, -0.676],
-    [0.28, -0.62],
-    [0.27, -0.28],
-    [0.27, 0.086],
-    [0.286, 0.27],
-    [0.286, 0.353],
-    [0.28, 0.389],
-    [0.261, 0.41],
-    [0.228, 0.416, 0.55],
-  ]),
-  turn([
-    [0.219, 0.454, 0.46],
-    [0.254, 0.459, 0.8],
-    [0.28, 0.48],
-    [0.285, 0.5],
-    [0.28, 0.507, 0.85],
-  ]),
-  turn([
-    [0.274, 0.852, 0.74],
-    [0.279, 0.86],
-    [0.267, 0.884],
-    [0.233, 0.925],
-    [0.185, 0.959],
-    [0.114, 0.986],
-    [0.053, 0.997],
-    [0, 1],
-  ]),
-  ...[-1, 1].map((s) => bearing(s, 0.071, 0.012, 0.304, "#ffffff")),
-]);
-
-const trim: BufferGeometry[] = [
-  // Moulded bumper, isolation gasket, then an anodised collar.
-  turn(
-    [
-      [0, -0.998, 0.28],
-      [0.11, -0.998, 0.36],
-      [0.169, -0.957, 0.64],
-      [0.214, -0.904],
-      [0.236, -0.862],
-      [0.227, -0.855],
-    ],
-    "#252e39",
-  ),
-  turn(
-    [
-      [0.277, -0.702],
-      [0.277, -0.677],
-    ],
-    "#1c2330",
-  ),
-  turn(
-    [
-      [0.249, 0.4],
-      [0.249, 0.412],
-      [0.24, 0.417, 0.5],
-      [0.24, 0.46, 0.5],
-      [0.25, 0.463],
-    ],
-    "#151925",
-  ),
-  turn(
-    [
-      [0.244, 0.422],
-      [0.253, 0.426],
-      [0.253, 0.438],
-      [0.245, 0.442],
-    ],
-    "#b5c0c8",
-  ),
-  // Smoked wraparound display and thin bright edges on the two seals.
-  turn(
-    [
-      [0.277, 0.496],
-      [0.288, 0.506],
-      [0.294, 0.536],
-      [0.294, 0.826],
-      [0.288, 0.845],
-      [0.274, 0.862],
-    ],
-    "#101724",
-  ),
-  turn(
-    [
-      [0.285, 0.51],
-      [0.29, 0.514],
-      [0.29, 0.519],
-    ],
-    "#8298ac",
-  ),
-  turn(
-    [
-      [0.29, 0.839],
-      [0.29, 0.845],
-      [0.284, 0.85],
-    ],
-    "#8298ac",
-  ),
-];
-for (const s of [-1, 1]) {
-  trim.push(
-    bearing(s, 0.1, 0.019, 0.286, "#171e29"),
-    bearing(s, 0.086, 0.009, 0.298, "#9caab6"),
-  );
-}
-// Recessed horizontal speaker slots follow the front curvature.
-for (let i = 0; i < 5; i++) {
-  const y = 0.311 - 0.018 * i;
-  const arc = 0.67 - 0.045 * i;
-  trim.push(
-    shade(
-      new CylinderGeometry(
-        0.287,
-        0.287,
-        0.007,
-        12,
-        1,
-        true,
-        Math.PI - arc / 2,
-        arc,
-      ).translate(0, y, 0),
-      "#18212c",
-    ),
-  );
-}
-const hardware = mergeGeometries(trim);
+const { Shell: shell, Hardware: hardware } = await loadModel(
+  url,
+  "Shell",
+  "Hardware",
+);
+// The emoji stays on a separate curved screen and can change during play.
 const screen = new CylinderGeometry(
   0.296,
   0.296,

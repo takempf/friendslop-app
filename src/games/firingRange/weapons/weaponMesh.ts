@@ -2,12 +2,9 @@ import {
   BufferGeometry,
   CircleGeometry,
   DataTexture,
-  ExtrudeGeometry,
   Float32BufferAttribute,
   LatheGeometry,
   LinearFilter,
-  Shape,
-  ShapeUtils,
   Vector2,
 } from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -89,70 +86,11 @@ export function finishMap() {
   return map;
 }
 
-// Art coordinates are millimetres. Side outlines run from muzzle (-Z) to heel
-// (+Z). Four coordinates denote a quadratic control point and end point.
-type Outline = ([number, number] | [number, number, number, number])[];
-export function shape(points: Outline, holes: Shape[] = []) {
-  const path = new Shape();
-  path.moveTo(points[0][0], points[0][1]);
-  for (const p of points.slice(1))
-    if (p.length === 2) path.lineTo(...p);
-    else path.quadraticCurveTo(...p);
-  path.closePath();
-  path.holes = holes;
-  return path;
-}
-
-export function slot(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r = Math.min(w, h) * 0.45,
-) {
-  return shape([
-    [x + r, y],
-    [x + w - r, y],
-    [x + w, y, x + w, y + r],
-    [x + w, y + h - r],
-    [x + w, y + h, x + w - r, y + h],
-    [x + r, y + h],
-    [x, y + h, x, y + h - r],
-    [x, y + r],
-    [x, y, x + r, y],
-  ]);
-}
-
-// A single continuous skin across a series of bevelled cross sections.
-type Station = [
-  z: number,
-  halfWidth: number,
-  low: number,
-  high: number,
-  corner: number,
-];
-function section([, w, b, t, r]: Station) {
-  return [
-    [w - r, b],
-    [w, b + r],
-    [w, t - r],
-    [w - r, t],
-    [-w + r, t],
-    [-w, t - r],
-    [-w, b + r],
-    [-w + r, b],
-  ];
-}
-
+// The ejected brass is still a procedural surface of revolution.
 export class WeaponMesh {
   private batch = new Assembly();
-  private readonly smoothEdges: boolean;
 
-  constructor({ smoothEdges = false } = {}) {
-    this.smoothEdges = smoothEdges;
-  }
-
-  add(surface: Surface, geometry: BufferGeometry, wrappedU?: number[]) {
+  private add(surface: Surface, geometry: BufferGeometry) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
     const { position: p, normal: n } = g.attributes;
     const uv = new Float32BufferAttribute(new Float32Array(p.count * 2), 2);
@@ -164,148 +102,11 @@ export class WeaponMesh {
       for (let j = i; j < i + 3; j++) {
         const u = end ? p.getX(j) * 4 : p.getZ(j);
         const v = top ? p.getX(j) * 3 : p.getY(j);
-        if (wrappedU) {
-          uv.setXY(
-            j,
-            0.04 - p.getY(j) / 160,
-            (band + wrappedU[j]) / finishes.length,
-          );
-        } else if (surface === "silver") {
-          const x = end ? 190 + p.getX(j) * 2 : 154 + p.getZ(j);
-          // Wrap the metal continuously over the arch. Switching planar
-          // projections on individual triangles breaks the highlight.
-          const side = p.getX(j);
-          const y = end
-            ? 30 + p.getY(j)
-            : 48 +
-              Math.max(
-                -44,
-                Math.min(
-                  44,
-                  side + Math.sign(side) * Math.max(0, 21 - p.getY(j)),
-                ),
-              );
-          uv.setXY(j, x / 256, (band + y / 96) / finishes.length);
-        } else if (surface === "obsidian") {
-          // One oblique projection follows the guard from the front wall
-          // around to the floor without a texture seam at the bend.
-          const across = p.getX(j);
-          uv.setXY(
-            j,
-            0.5 + (p.getZ(j) + across) / 256,
-            (band + 0.86 + (p.getY(j) + across) / 192) / finishes.length,
-          );
-        } else {
-          uv.setXY(
-            j,
-            0.61 + u / 960,
-            (band + 0.67 + v / 350) / finishes.length,
-          );
-        }
+        uv.setXY(j, 0.61 + u / 960, (band + 0.67 + v / 350) / finishes.length);
       }
     }
     g.setAttribute("uv", uv);
     this.batch.part(surfaces[surface][0], g);
-  }
-
-  shell(
-    surface: Surface,
-    stations: Station[],
-    profile = section,
-    axis: "z" | "-y" = "z",
-  ) {
-    const positions: number[] = [],
-      indices: number[] = [],
-      caps: number[] = [];
-    stations.forEach((station, i) => {
-      const contour = profile(station);
-      const size = contour.length,
-        first = i * size;
-      contour.forEach(([x, y, z = station[0]], j) => {
-        positions.push(x, y, z);
-        if (!i) return;
-        const a = first + j,
-          b = first + ((j + 1) % size);
-        indices.push(a - size, b - size, b, a - size, b, a);
-      });
-      if (i === 0 || i === stations.length - 1) {
-        const cap = ShapeUtils.triangulateShape(
-          contour.map(([x, y]) => new Vector2(x, y)),
-          [],
-        );
-        for (const [a, b, c] of cap)
-          caps.push(first + a, first + (i ? b : c), first + (i ? c : b));
-      }
-    });
-    const skin = new BufferGeometry();
-    skin.setAttribute("position", new Float32BufferAttribute(positions, 3));
-    if (axis === "-y") {
-      // The grip is one continuous wrap. Isolate the end caps so their
-      // normals never bleed into the sloping shoulders of the grip.
-      skin.rotateX(Math.PI / 2);
-      skin.setIndex(indices);
-      skin.computeVertexNormals();
-      const size = positions.length / (3 * stations.length);
-      const wrapped = indices.map((i) => {
-        const { position: p } = skin.attributes;
-        const [, , lo, hi] = stations[Math.floor(i / size)];
-        const a = Math.atan2(Math.abs(p.getX(i)), p.getZ(i) - (lo + hi) / 2);
-        return 0.04 + (0.92 * a) / Math.PI;
-      });
-      this.add(surface, skin, wrapped);
-      skin.setIndex(caps);
-      skin.computeVertexNormals();
-      this.add(surface, skin);
-    } else {
-      skin.setIndex([...indices, ...caps]);
-      this.add(surface, toCreasedNormals(skin, 0.66));
-    }
-  }
-
-  // The path describes the flat face. The bevel grows around that path.
-  private extrude(path: Shape, depth: number, edge: number) {
-    const rounded = this.smoothEdges && edge >= 0.4;
-    const geometry = new ExtrudeGeometry(path, {
-      depth: depth - 2 * edge,
-      bevelEnabled: edge > 0,
-      bevelSize: edge,
-      bevelThickness: edge,
-      bevelSegments: rounded ? 3 : edge < 0.9 ? 1 : 2,
-      curveSegments: rounded ? 12 : edge < 0.9 ? 3 : 5,
-    }).translate(0, 0, edge - depth / 2);
-    if (!this.smoothEdges || !edge) return geometry;
-
-    // Smooth each part in millimetres, before merging coincident pieces.
-    // Keep the ends of the round-over tangent to the flat cap and wall.
-    const smooth = toCreasedNormals(geometry, 0.66);
-    const { position, normal } = smooth.attributes;
-    for (let i = 0; i < position.count; i++) {
-      const z = position.getZ(i);
-      if (Math.abs(z) >= depth / 2 - 1e-5) normal.setXYZ(i, 0, 0, Math.sign(z));
-      else if (Math.abs(z) <= depth / 2 - edge + 1e-5) normal.setZ(i, 0);
-    }
-    smooth.normalizeNormals();
-    return smooth;
-  }
-  side(surface: Surface, path: Shape, width: number, edge = 1, x = 0) {
-    this.add(
-      surface,
-      this.extrude(path, width, edge)
-        .rotateY(-Math.PI / 2)
-        .translate(x, 0, 0),
-    );
-  }
-  rear(surface: Surface, path: Shape, depth: number, z: number, edge = 0.5) {
-    this.add(surface, this.extrude(path, depth, edge).translate(0, 0, z));
-  }
-
-  top(surface: Surface, path: Shape, depth: number, y: number, edge = 0.5) {
-    this.add(
-      surface,
-      this.extrude(path, depth, edge)
-        .rotateX(Math.PI / 2)
-        .translate(0, y, 0),
-    );
   }
 
   turned(
@@ -351,17 +152,6 @@ export class WeaponMesh {
         .translate(x, y, 0),
     );
   }
-  // Recessed hubs have a rolled lip and a dark centre.
-  pin(z: number, y: number, x: number, r = 3) {
-    const path = new Shape();
-    path.absarc(z, y, r, 0, Math.PI * 2, false);
-    const socket = new Shape();
-    socket.absarc(z, y, r * 0.55, 0, Math.PI * 2, false);
-    path.holes.push(socket);
-    this.side("steel", path, 1.5, 0.24, x);
-    this.side("recess", socket, 1, 0.1, x);
-  }
-
   finish() {
     return this.batch.finish().scale(0.001, 0.001, 0.001);
   }

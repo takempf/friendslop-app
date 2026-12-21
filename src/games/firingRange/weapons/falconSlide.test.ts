@@ -1,13 +1,11 @@
 import { Mesh, Raycaster, Vector3, type BufferGeometry } from "three";
 import { expect, it } from "vitest";
-import { barrel, falconProfile, profile, slide } from "./falconSlide";
 import { gunModel } from "./gunModels";
-import { WeaponMesh } from "./weaponMesh";
 
 // The draw batch duplicates vertices for hard edges and different finishes.
 // Every geometric edge should still have two oppositely wound neighbours.
 function checkSkin(g: BufferGeometry) {
-  const { position, normal } = g.attributes;
+  const { position, normal } = (g.index ? g.toNonIndexed() : g).attributes;
   const edges = new Map<string, number>();
   const key = (v: Vector3) =>
     v
@@ -45,85 +43,80 @@ it("keeps the pistol body and hammer closed with outward-facing normals", () => 
   checkSkin(model.hammer!);
 });
 
-it.each([
-  profile,
-  falconProfile({
-    halfWidth: 15.5,
-    height: 32,
-    rise: 10,
-    bore: 17,
-    barrelRadius: 9.8,
-    guideRadius: 10.2,
-    guideRecess: 4.2,
-    portLength: 28,
-    portCenter: -22,
-    sill: 13,
-    muzzle: -155,
-  }),
-])(
-  "joins the slide walls, port and muzzle with a $portLength mm opening",
-  (d) => {
-    const shell = new Mesh(slide(d));
-    checkSkin(shell.geometry);
-    const kit = new WeaponMesh();
-    barrel(kit, d);
-    const fixed = new Mesh(kit.finish());
-    checkSkin(fixed.geometry);
-    const ray = new Raycaster();
-    const sideHit = (mesh: Mesh, y: number, z: number) => {
-      ray.set(new Vector3(0.05, y / 1000, z / 1000), new Vector3(-1, 0, 0));
-      return ray.intersectObject(mesh)[0];
-    };
-    const flank = (mesh: Mesh, y: number, z: number) =>
-      sideHit(mesh, y, z).point.x * 1000;
-    const middle = (d.sill + d.shoulder) / 2;
-    expect(flank(fixed, middle, d.portCenter)).toBeCloseTo(
-      d.halfWidth - d.wall - d.clearance,
+it("keeps the exported slide walls, port and muzzle continuous through the stroke", () => {
+  const d = {
+    nose: -138,
+    bore: 16,
+    barrelRadius: 9.3,
+    halfWidth: 13.6,
+    sill: 12.5,
+    shoulder: 20.8,
+    front: -46,
+    rear: -12,
+    portCenter: -29,
+    wall: 0.45,
+    clearance: 0.28,
+    stroke: 38,
+  };
+  const model = gunModel("falcon9");
+  const shell = new Mesh(model.slide);
+  const fixed = new Mesh(model.body);
+  checkSkin(shell.geometry);
+  const ray = new Raycaster();
+  const sideHit = (mesh: Mesh, y: number, z: number) => {
+    ray.set(new Vector3(0.05, y / 1000, z / 1000), new Vector3(-1, 0, 0));
+    return ray.intersectObject(mesh)[0];
+  };
+  const flank = (mesh: Mesh, y: number, z: number) =>
+    sideHit(mesh, y, z).point.x * 1000;
+  const middle = (d.sill + d.shoulder) / 2;
+  expect(flank(fixed, middle, d.portCenter)).toBeCloseTo(
+    d.halfWidth - d.wall - d.clearance,
+    4,
+  );
+  // The window must not leave a vertical highlight on the uncut
+  // metal below the sill or across the opposite side of the crown.
+  const crown = (z: number) => {
+    ray.set(
+      new Vector3(-d.halfWidth / 2000, 0.05, z / 1000),
+      new Vector3(0, -1, 0),
+    );
+    return ray.intersectObject(shell)[0].normal!;
+  };
+  const reference = crown(d.front - 1);
+  for (const z of [
+    d.front - 1,
+    d.front + 1,
+    d.portCenter,
+    d.rear - 1,
+    d.rear + 1,
+  ]) {
+    const wall = sideHit(shell, d.sill - 1, z);
+    expect(wall.point.x * 1000).toBeCloseTo(d.halfWidth, 4);
+    expect(wall.normal!.x).toBeCloseTo(1, 5);
+    // Blender packs split normals. Keep the variation below 0.01 degrees.
+    expect(crown(z).distanceTo(reference)).toBeLessThan(0.00017);
+    expect(flank(shell, middle, z)).toBeCloseTo(
+      z > d.front && z < d.rear ? -d.halfWidth + d.wall : d.halfWidth,
       4,
     );
-    // The window must not leave a vertical highlight on the uncut
-    // metal below the sill or across the opposite side of the crown.
-    const crown = (z: number) => {
-      ray.set(
-        new Vector3(-d.halfWidth / 2000, 0.05, z / 1000),
-        new Vector3(0, -1, 0),
-      );
-      return ray.intersectObject(shell)[0].normal!;
-    };
-    const reference = crown(d.front - 1);
-    for (const z of [
-      d.front - 1,
-      d.front + 1,
-      d.portCenter,
-      d.rear - 1,
-      d.rear + 1,
-    ]) {
-      const wall = sideHit(shell, d.sill - 1, z);
-      expect(wall.point.x * 1000).toBeCloseTo(d.halfWidth, 4);
-      expect(wall.normal!.x).toBeCloseTo(1, 5);
-      expect(crown(z).distanceTo(reference)).toBeLessThan(1e-5);
-      expect(flank(shell, middle, z)).toBeCloseTo(
-        z > d.front && z < d.rear ? -d.halfWidth + d.wall : d.halfWidth,
-        4,
-      );
-    }
-    for (const travel of [0, d.stroke / 2, d.stroke]) {
-      shell.position.z = travel / 1000;
-      shell.updateMatrixWorld();
-      ray.set(new Vector3(0, d.bore / 1000, -0.25), new Vector3(0, 0, 1));
-      expect(ray.intersectObject(shell)[0].point.z).toBeGreaterThan(0);
-      expect(ray.intersectObject(fixed)[0].point.z).toBeCloseTo(
-        (d.front - 0.5) / 1000,
-        5,
-      );
-      ray.set(
-        new Vector3((d.barrelRadius + 1) / 1000, d.bore / 1000, -0.25),
-        new Vector3(0, 0, 1),
-      );
-      expect(ray.intersectObject(shell)[0].point.z).toBeCloseTo(
-        (d.nose + travel) / 1000,
-        5,
-      );
-    }
-  },
-);
+  }
+  for (const travel of [0, d.stroke / 2, d.stroke]) {
+    shell.position.z = travel / 1000;
+    shell.updateMatrixWorld();
+    ray.set(new Vector3(0, d.bore / 1000, -0.25), new Vector3(0, 0, 1));
+    expect(ray.intersectObject(shell)[0].point.z).toBeGreaterThan(0);
+    expect(ray.intersectObject(fixed)[0].point.z).toBeCloseTo(
+      (d.front - 0.5) / 1000,
+      5,
+    );
+    ray.set(
+      new Vector3((d.barrelRadius + 1) / 1000, d.bore / 1000, -0.25),
+      new Vector3(0, 0, 1),
+    );
+    expect(ray.intersectObject(shell)[0].point.z).toBeCloseTo(
+      (d.nose + travel) / 1000,
+      5,
+    );
+  }
+});

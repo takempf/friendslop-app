@@ -9,12 +9,12 @@ import {
 import { GRAVITY, GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { flightPosition } from "@/games/firingRange/ballistics/ballistics";
-import { profile } from "./falconSlide";
 import { ejectionTime, slideTravel } from "./gunModels";
 import { recoilTravel } from "./gunPose";
 import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
 import { WeaponMesh } from "./weaponMesh";
 
+const release = new Vector3(0.011, 0.005, -0.029);
 export const casingCapacity = 48;
 
 // A rolled mouth, hollow interior, extractor groove and recessed primer.
@@ -116,13 +116,11 @@ export class Casings {
     if (pistol) {
       time += ejectionTime;
       const z =
-        profile.release.z +
-        slideTravel(ejectionTime) +
-        recoilTravel(def, ejectionTime);
+        release.z + slideTravel(ejectionTime) + recoilTravel(def, ejectionTime);
       point
         .addScaledVector(forward, def.muzzleZ - z)
-        .addScaledVector(right, profile.release.x)
-        .addScaledVector(up, profile.release.y);
+        .addScaledVector(right, release.x)
+        .addScaledVector(up, release.y);
       rotation = new Quaternion().setFromRotationMatrix(
         new Matrix4().makeBasis(right, up, forward.clone().negate()),
       );
