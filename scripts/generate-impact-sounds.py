@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKSHOP = ROOT.parent / "friendslop-audio"
-OUT = ROOT / "bench/results/impact-audio"
+OUT = ROOT / "art/audio/impact-audio"
 sys.path[:0] = [str(WORKSHOP), str(WORKSHOP / "v2")]
 
 import generate

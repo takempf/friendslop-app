@@ -29,6 +29,10 @@ Vite serves the game over HTTPS and proxies signaling requests to the local Clou
 
 Pull requests run validation and the Pages build. Pushes to main validate before deployment. Follow [AGENTS.md](AGENTS.md) and use CLI tests only. Separate claims about simulated inputs or peers from observations on real hardware.
 
+## Local assets
+
+The game loads the packed `src/audio/range.wav` and its cue sheet. To rebuild them, place the approved court pack under `art/audio/basketball-audio/sounds/` and follow [the packing script](scripts/pack-range-sounds.py). The impact generator writes to `art/audio/impact-audio/`. These local authoring inputs live separately from disposable benchmark results. Keep recordings and comparison exports under the ignored `media/` folder.
+
 ## Voice checks
 
 The regular tests cover microphone permissions and switching, mute, stream routing, reconnects and the diagnostics export. For a local audio test, run these commands after `npm ci`.

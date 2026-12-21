@@ -4,7 +4,7 @@
 ../friendslop-audio/.venv/bin/python scripts/pack-range-sounds.py ../friendslop-audio/v2/sounds
 
 For court sounds, extract the approved Basketball-SFX pack into
-bench/results/basketball-audio. The game build uses the packed files.
+art/audio/basketball-audio. The game build uses the packed files.
 """
 
 import argparse
@@ -59,8 +59,8 @@ def append(name, mono, peak=0.85):
     cursor += len(mono) + len(gap)
 
 
-impacts = root / "bench/results/impact-audio/sounds"
-court = root / "bench/results/basketball-audio/sounds"
+impacts = root / "art/audio/impact-audio/sounds"
+court = root / "art/audio/basketball-audio/sounds"
 basketball = {
     "floor": "bounce-A-maple.wav",
     "rim": "rim-A-clean-iron.wav",

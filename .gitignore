@@ -21,6 +21,7 @@ bench/results/
 .wrangler/
 
 # Editor directories and files
+/.claude/settings.local.json
 .vscode/*
 !.vscode/extensions.json
 .idea

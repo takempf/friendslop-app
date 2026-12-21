@@ -27,7 +27,7 @@ import {
   createBannerCloth,
   stepBannerCloth,
   drawBannerCloth,
-} from "@/components/3d/Banner/bannerCloth";
+} from "./test/bannerCloth";
 import {
   INPUT_PRIORITY,
   PHYSICS_STEP,
