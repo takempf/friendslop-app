@@ -42,6 +42,7 @@ export interface Box {
     radius: number;
   };
   flushZ?: -1 | 1;
+  formHeight?: number;
 }
 export type Piece = { finish: Finish } & (
   | Box

@@ -49,7 +49,7 @@ import { courtHeight } from "./court";
 import { createPanelLights } from "./panelLights";
 import { gates, rangeBase, rangePanel, rangeStrip } from "./fixtures";
 import { plates } from "./plates";
-import { batchRoom } from "./geometry";
+import { batchRoom, surfaceQuery } from "./geometry";
 import { bakeSpill } from "./lighting";
 import { createLandscape, WATER_Y } from "./terrain";
 import { Daylight, DAY_MS } from "./Daylight";
@@ -655,7 +655,53 @@ it("gives the atrium and court one inch of glass with matching solid walls", () 
   }
 });
 
-it("keeps the entry wall and obsidian flush along the whole near sideline", () => {
+it("aligns the court header and all four entry panels with the second concrete course", () => {
+  const { x, entryZ } = COURT;
+  const { clearance } = gates.court;
+  expect(clearance).toBe(GOAL_BAY.sill);
+  expect(
+    ray([x, 1, entryZ - 0.1], [x, 6, entryZ - 0.1])?.timeOfImpact,
+  ).toBeCloseTo(clearance - 1, 4);
+  const panels = court.pieces
+    .filter((piece) => "flutes" in piece)
+    .filter((piece) => piece.size[2] === 0);
+  expect(panels).toHaveLength(4);
+  const batches = batchRoom(court);
+  const concrete = new Mesh(
+    batches.find((b) => b.finish === "concrete")!.geometry,
+    new MeshBasicMaterial(),
+  );
+  const { form, position } = concrete.geometry.attributes;
+  for (const {
+    center: [u, y, z],
+    size: [width, height],
+    flutes,
+  } of panels) {
+    expect(y - height / 2).toBeCloseTo(clearance, 4);
+    expect(y + height / 2).toBeCloseTo(GOAL_BAY.head, 4);
+    expect(z).toBeCloseTo(entryZ - 0.2, 4);
+    expect(width / flutes).toBeCloseTo(GOAL_BAY.width / 44, 2);
+    for (const side of [1, -1]) {
+      const face = side === 1 ? entryZ : entryZ - COURT.entryWallDepth;
+      const [lower] = new Raycaster(
+        new Vector3(u, 1, face + side),
+        new Vector3(0, 0, -side),
+        0,
+        2,
+      ).intersectObject(concrete);
+      expect(lower.distance).toBeCloseTo(1, 4);
+      const i = lower.face!.a;
+      expect(position.getY(i) - form.getY(i) + 2 * form.getW(i)).toBeCloseTo(
+        clearance,
+        4,
+      );
+    }
+  }
+  concrete.material.dispose();
+  batches.forEach(({ geometry }) => geometry.dispose());
+});
+
+it("keeps the near sideline flush outside the recessed concrete panels", () => {
   const west = COURT.x - COURT.halfLength;
   const east = COURT.x + COURT.halfLength;
   const rackEdge = RACK_CENTERS[1] + 1;
@@ -670,7 +716,11 @@ it("keeps the entry wall and obsidian flush along the whole near sideline", () =
   ]) {
     for (const y of [0.3, 6, courtHeight - 0.3]) {
       const hit = ray([x, y, COURT.entryZ + 1], [x, y, COURT.entryZ - 1]);
-      expect(hit?.timeOfImpact).toBeCloseTo(1, 4);
+      const overRack = RACK_CENTERS.some(
+        (rack) => Math.abs(x - rack) <= RACK_WIDTH / 2,
+      );
+      const recessed = y > GOAL_BAY.sill && y < GOAL_BAY.head && !overRack;
+      expect(hit?.timeOfImpact).toBeCloseTo(recessed ? 1.2 : 1, 4);
       expect(hit?.collider.restitution()).toBeCloseTo(0.5);
     }
   }
@@ -797,20 +847,23 @@ it("centers both scoreboards in matching recessed bays with reachable resets bel
 });
 
 it("recesses every fluted face 20 cm and closes all four edges in rendering and physics", () => {
-  const material = new MeshBasicMaterial();
   for (const room of rooms) {
     const panels = room.pieces.filter((piece) => "flutes" in piece);
     if (!panels.length) continue;
-    const meshes = batchRoom(room).map(
-      ({ geometry }) => new Mesh(geometry, material),
-    );
-    for (const {
-      center: [, y, z],
-      size: [, h, w],
-      end,
-    } of panels) {
-      const wall =
-        room.zone === "court"
+    const surface = surfaceQuery([room], "all");
+    for (const { center, size, end } of panels) {
+      const side = size[2] === 0;
+      const y = center[1],
+        h = size[1];
+      const along = side ? center[0] : center[2];
+      const width = side ? size[0] : size[2];
+      const at = (depth: number, height: number, u: number): Point =>
+        side ? [u, height, depth] : [depth, height, u];
+      const wall = side
+        ? room.zone === "court"
+          ? COURT.entryZ
+          : LAB.z + end * (LAB.halfWidth - 0.2)
+        : room.zone === "court"
           ? COURT.x + end * COURT.halfLength
           : room.zone === "range"
             ? RANGE.x + end * (RANGE.halfWidth - 0.2)
@@ -818,44 +871,54 @@ it("recesses every fluted face 20 cm and closes all four edges in rendering and 
       function probe(origin: Point, direction: Point, distance: number) {
         const start = new Vector3(...origin);
         const dir = new Vector3(...direction);
-        const hit = new Raycaster(start, dir).intersectObjects(
-          meshes,
-          false,
-        )[0];
+        const hit = surface(new Raycaster(start, dir, 0, distance + 0.1))!;
         expect(hit.distance).toBeCloseTo(distance, 4);
         expect(
           ray(origin, start.addScaledVector(dir, distance + 0.1).toArray())
             ?.timeOfImpact,
         ).toBeCloseTo(distance, 4);
+        return hit.finish;
       }
-      probe([wall - end, y, z], [end, 0, 0], 1.2);
-      const inside: Point = [wall + end * 0.1, y, z];
+      const forward = at(end, 0, 0);
+      expect(probe(at(wall - end, y, along), forward, 1.2)).toBe("concrete");
+      const inside = at(wall + end * 0.1, y, along);
       for (const sign of [-1, 1]) {
         probe(inside, [0, sign, 0], h / 2);
         // The interior range piers cover the last 125 mm of each panel.
         const overlap =
           room.zone === "range" &&
-          z + sign * 6 > RANGE.back &&
-          z + sign * 6 < RANGE.entrance
+          along + sign * 6 > RANGE.back &&
+          along + sign * 6 < RANGE.entrance
             ? 0.125
             : 0;
-        probe(inside, [0, 0, sign], w / 2 - overlap);
+        probe(inside, at(0, 0, sign), width / 2 - overlap);
+        if (side && room.zone === "lab") {
+          const pier = along + sign * (width / 2 + 0.1);
+          const level = sign < 0 ? 1 : LAB.ceiling - 1;
+          expect(probe(at(wall - end, level, along), forward, 1)).toBe(
+            "concrete",
+          );
+          for (const v of [level, y])
+            expect(probe(at(wall - end, v, pier), forward, 1)).toBe("obsidian");
+        }
       }
     }
-    meshes.forEach(({ geometry }) => geometry.dispose());
   }
-  material.dispose();
 });
 
 it.each([
-  { zone: "court", count: 6, ribs: 44 },
-  { zone: "lab", count: 2, ribs: 48 },
-  { zone: "range", count: 12, ribs: 72 },
+  { zone: "court", count: 6, ribs: 44, axis: 0 },
+  { zone: "court", count: 4, ribs: null, axis: 2 },
+  { zone: "lab", count: 2, ribs: 48, axis: 0 },
+  { zone: "lab", count: 16, ribs: 34, axis: 2 },
+  { zone: "range", count: 12, ribs: 72, axis: 0 },
 ])(
-  "maps fluting onto flat panels in the $zone concrete mesh",
-  ({ zone, count, ribs }) => {
+  "maps fluting onto $count flat panels in the $zone concrete mesh",
+  ({ zone, count, ribs, axis }) => {
     const room = rooms.find((r) => r.zone === zone)!;
-    const panels = room.pieces.filter((piece) => "flutes" in piece);
+    const panels = room.pieces
+      .filter((piece) => "flutes" in piece)
+      .filter((piece) => piece.size[axis] === 0);
     expect(panels).toHaveLength(count);
     const meshes = batchRoom(room);
     const { geometry } = meshes.find((m) => m.finish === "concrete")!;
@@ -864,18 +927,22 @@ it.each([
     for (let i = 0; i < form.count; i++) {
       if (form.getZ(i) === 0 && form.getW(i) > 0) mapped.push(i);
     }
-    for (const { center, size, end } of panels) {
+    const along = 2 - axis;
+    for (const { center, size, end, flutes } of panels) {
       const vertices = mapped.filter(
         (i) =>
-          Math.abs(position.getX(i) - center[0]) < 0.00001 &&
-          Math.abs(position.getZ(i) - center[2]) <= size[2] / 2 + 0.001,
+          Math.abs(position.getComponent(i, axis) - center[axis]) < 0.00001 &&
+          Math.abs(position.getComponent(i, along) - center[along]) <=
+            size[along] / 2 + 0.001,
       );
       // Only the sparse lighting grid should remain.
-      expect(vertices.length).toBeLessThan(ribs);
+      expect(vertices.length).toBe(
+        (Math.ceil(size[along] / 1.5) + 1) * (Math.ceil(size[1] / 1.5) + 1),
+      );
       const repeats = vertices.map((i) => form.getX(i));
       expect(Math.min(...repeats)).toBeCloseTo(0, 4);
-      expect(Math.max(...repeats)).toBeCloseTo(ribs, 4);
-      for (const i of vertices) expect(normal.getX(i)).toBe(-end);
+      expect(Math.max(...repeats)).toBeCloseTo(ribs ?? flutes, 4);
+      for (const i of vertices) expect(normal.getComponent(i, axis)).toBe(-end);
     }
     meshes.forEach(({ geometry }) => geometry.dispose());
   },
@@ -957,7 +1024,15 @@ it("keeps the cast panels aligned to the large walls without tiling over the flu
     const { form, position, normal } = batches.find(
       (b) => b.finish === "concrete",
     )!.geometry.attributes;
-    const relief = room.pieces.find((piece) => "flutes" in piece);
+    const relief = room.pieces
+      .filter((piece) => "flutes" in piece)
+      .map(({ center, size: [w, h, d] }) =>
+        new Box3().setFromCenterAndSize(
+          new Vector3(...center),
+          new Vector3(w ? w - 0.2 : 0.002, h - 0.002, d ? d - 0.2 : 0.002),
+        ),
+      );
+    const point = new Vector3();
     let panels = 0;
     for (let i = 0; i < form.count; i++) {
       if (form.getZ(i) === 0) continue;
@@ -967,13 +1042,8 @@ it("keeps the cast panels aligned to the large walls without tiling over the flu
         Math.abs(normal.getY(i)) > 0.01
       )
         throw Error("Formwork on a narrow or nonvertical face");
-      if (
-        relief &&
-        Math.abs(position.getX(i) - relief.center[0]) <=
-          relief.size[0] / 2 + 0.001 &&
-        Math.abs(position.getY(i) - relief.center[1]) < relief.size[1] / 2 &&
-        Math.abs(position.getZ(i) - relief.center[2]) < relief.size[2] / 2 - 0.1
-      )
+      point.fromBufferAttribute(position, i);
+      if (relief.some((panel) => panel.containsPoint(point)))
         throw Error("Formwork bleeds into a ribbed wall");
       panels++;
     }

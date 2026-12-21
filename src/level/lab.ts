@@ -1,7 +1,7 @@
 import { LAB_STANDS } from "@/constants/weaponStands";
 import { weaponStands } from "./weaponStands";
 import { BoxGeometry } from "three";
-import { COURT } from "@/constants/basketball";
+import { COURT, GOAL_BAY, GOAL_PIER_WIDTH } from "@/constants/basketball";
 import {
   BARREL_RAMP,
   DROP_SLOTS,
@@ -12,7 +12,8 @@ import {
   POOL,
 } from "@/constants/lab";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { flutedBand } from "./fluting";
+import { courtHeight } from "./court";
+import { flutedBand, flutedWall } from "./fluting";
 import { controlDesk } from "./controlDesk";
 import type { Room } from "./layout";
 
@@ -89,41 +90,47 @@ function tank(room: Room) {
     room.trim("steel", [x + i, -0.004, z - 2], [0.018, 0.014, 1.96]);
 }
 
-function sides(room: Room, back: number, entrance: number, halfWidth: number) {
-  const { z, ceiling: h } = LAB;
-  const span = entrance - back;
-  for (const s of [-1, 1]) {
-    const edge = z + s * halfWidth;
+function sides(room: Room) {
+  const { z, ceiling: h, hall, entrance, back } = LAB;
+  const entryX = (hall + entrance) / 2;
+  const span = entrance - hall;
+  const scale = h / courtHeight;
+  for (const s of [-1, 1] as const) {
+    flutedWall(room, {
+      axis: "z",
+      face: z + s * (LAB.halfWidth - 0.2),
+      end: s,
+      mid: (back + hall) / 2,
+      span: hall - back,
+      bays: 8,
+      pier: GOAL_PIER_WIDTH,
+      sill: GOAL_BAY.sill * scale,
+      head: GOAL_BAY.head * scale,
+    });
+
     // The lab entrance shares a partition with the west ball alcove.
     // Keep the lab face in place and stop at the court's concrete backing.
+    const edge = z + s * LAB.entryHalfWidth;
     const inside = edge - s * 0.2;
     const outside =
-      s === 1 && entrance === LAB.entrance
-        ? COURT.entryZ - COURT.entryWallDepth
-        : edge + s * 0.2;
+      s === 1 ? COURT.entryZ - COURT.entryWallDepth : edge + s * 0.2;
     room.solid(
       "concrete",
-      [back + span / 2, h / 2, (inside + outside) / 2],
+      [entryX, h / 2, (inside + outside) / 2],
       [span, h, Math.abs(outside - inside)],
     );
-    room.trim(
-      "steel",
-      [back + span / 2, 0.055, edge - s * 0.217],
-      [span, 0.11, 0.045],
-    );
+    room.trim("steel", [entryX, 0.055, edge - s * 0.217], [span, 0.11, 0.045]);
     room.trim(
       "concrete",
-      [back + span / 2, h - 0.41, edge - s * 0.32],
+      [entryX, h - 0.41, edge - s * 0.32],
       [span, 0.82, 0.6],
     );
-    for (let x = back + 6; x < entrance; x += 6) {
-      room.solid("concrete", [x, h / 2, edge - s * 0.34], [0.43, h, 0.48]);
-      room.trim("steel", [x, 0.055, edge - s * 0.55], [0.44, 0.11, 0.08]);
-    }
+    room.solid("concrete", [entryX, h / 2, edge - s * 0.34], [0.43, h, 0.48]);
+    room.trim("steel", [entryX, 0.055, edge - s * 0.55], [0.44, 0.11, 0.08]);
   }
 }
 
-// Projecting concrete arms, with a shallow crown so a falling object
+// Projecting obsidian arms, with a shallow crown so a falling object
 // deflects to either side. Use the visible profile for collision as well.
 function pegWall(room: Room) {
   const { wall, length } = PEGS;
@@ -153,7 +160,7 @@ function pegWall(room: Room) {
     );
     return arm.clone().translate(wall + length / 2, y, z);
   });
-  room.solidMesh("concrete", mergeGeometries(arms), 0.6);
+  room.solidMesh("obsidian", mergeGeometries(arms), 0.6);
   // A short steel shoe under each projecting timber. Keep the brackets
   // behind the rolling lane so the load falls clear of a broken section.
   const ramp = BARREL_RAMP;
@@ -191,7 +198,6 @@ export function fitLab(room: Room) {
   const {
     back,
     hall,
-    entrance,
     ceiling: h,
     halfWidth,
     entryHalfWidth,
@@ -200,8 +206,7 @@ export function fitLab(room: Room) {
     pivot,
   } = LAB;
   tank(room);
-  sides(room, back, hall, halfWidth);
-  sides(room, hall, entrance, entryHalfWidth);
+  sides(room);
   room.solid("concrete", [back, h / 2, z], [0.48, h, 2 * halfWidth]);
   const wing = halfWidth - entryHalfWidth;
   const panelHeight = 5.4;

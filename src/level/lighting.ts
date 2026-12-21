@@ -5,7 +5,6 @@ import {
   type MeshStandardMaterial,
   type Vector3,
 } from "three";
-import { LAB } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import {
   COURT,
@@ -101,10 +100,8 @@ export function shadeConcrete(
   const origin = entrance
     ? RANGE.x + (Math.sign(cx - RANGE.x) * gates.range.width) / 2
     : (w > d ? cx : cz) - width / 2;
-  // Smaller square forms and a darker pour behind the pale peg array.
-  const dropWall = room.zone === "lab" && cx === LAB.back && cast;
-  const pitch = dropWall ? 2 : width / Math.max(1, Math.round(width / 3));
-  const rise = dropWall ? h / 8 : h / Math.max(1, Math.round(h / 2.45));
+  const pitch = width / Math.max(1, Math.round(width / 3));
+  const rise = box?.formHeight ?? h / Math.max(1, Math.round(h / 2.45));
   const { center, size } = room.floor;
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
@@ -121,7 +118,7 @@ export function shadeConcrete(
     if (fluted) {
       // With no form joints, x counts unwrapped repeats for mip filtering
       // and w distinguishes fluting from plain concrete.
-      form.setXYZW(i, (along / d + 0.5) * piece.flutes, 0, 0, piece.flutes);
+      form.setXYZW(i, (along / width + 0.5) * piece.flutes, 0, 0, piece.flutes);
     } else if (h > 1.9 && face > 0.99) {
       // Diffuse contact at floor returns, corners and recessed wall bays.
       const edge = width / 2 - Math.abs(along);
@@ -129,16 +126,11 @@ export function shadeConcrete(
         0.31 * falloff(y, 1.6) +
         0.25 * falloff(room.ceiling - y, 1.5) +
         0.16 * falloff(edge, 0.94);
-      if (
-        (room.zone === "range" && d > 20) ||
-        (room.zone === "lab" && w > 20)
-      ) {
-        const bay = room.zone === "lab" ? 6 : 12;
-        const pier = room.zone === "lab" ? 0.215 : 0.475;
+      if (room.zone === "range" && d > 20) {
         const offset = along + width / 2;
-        const nearest = Math.abs(offset - bay * Math.round(offset / bay));
-        light -= 0.31 * falloff(gap(nearest, pier), 1.2);
-        if (room.zone === "range") light *= 0.88 + 0.12 * falloff(y - 5, 3.5);
+        const nearest = Math.abs(offset - 12 * Math.round(offset / 12));
+        light -= 0.31 * falloff(gap(nearest, 0.475), 1.2);
+        light *= 0.88 + 0.12 * falloff(y - 5, 3.5);
       }
     }
     if (normal.getY(i) < -0.98 && y > room.ceiling - 0.5) {
@@ -148,7 +140,6 @@ export function shadeConcrete(
       );
       light *= 0.84 - 0.28 * falloff(inset, 1.8);
     }
-    if (dropWall) light *= 0.54;
     color.setXYZ(i, light, light, light);
   }
   geometry.setAttribute("form", form);

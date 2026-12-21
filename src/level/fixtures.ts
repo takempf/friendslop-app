@@ -1,5 +1,5 @@
 import { LAB } from "@/constants/lab";
-import { COURT } from "@/constants/basketball";
+import { COURT, GOAL_BAY } from "@/constants/basketball";
 import { RANGE } from "@/constants/range";
 import { courtHeight } from "./court";
 import type { Point, Room } from "./layout";
@@ -12,7 +12,7 @@ export const gates = {
     width: 7,
     depth: COURT.entryWallDepth,
     ceiling: courtHeight,
-    clearance: 5.5,
+    clearance: GOAL_BAY.sill,
     returnHeight: 0.92,
     height: 2.15,
     accent: "orange",

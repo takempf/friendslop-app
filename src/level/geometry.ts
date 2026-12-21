@@ -222,9 +222,12 @@ function shape(piece: Piece, detail: "near" | "far" | "probe") {
     }
     if ("flutes" in piece) {
       // The normal map supplies the ribs. Only subdivide for vertex lighting.
+      const width = Math.max(x, z);
+      const yaw =
+        x === 0 ? (-piece.end * Math.PI) / 2 : piece.end > 0 ? Math.PI : 0;
       return projectUVs(
-        new PlaneGeometry(z, y, Math.ceil(z / 1.5), Math.ceil(y / 1.5))
-          .rotateY((-piece.end * Math.PI) / 2)
+        new PlaneGeometry(width, y, Math.ceil(width / 1.5), Math.ceil(y / 1.5))
+          .rotateY(yaw)
           .translate(...piece.center),
       );
     }
@@ -380,7 +383,9 @@ function batchPieces(room: Room, pieces: Piece[], distant = false) {
     // Angle the grain to avoid stacked veins on tall panels and headers.
     if (
       piece.finish === "obsidian" &&
-      (room.zone === "court" || "roundedEdge" in piece)
+      (room.zone === "court" ||
+        "roundedEdge" in piece ||
+        ("center" in piece && piece.size[1] >= room.ceiling))
     ) {
       const uv = geometry.getAttribute("uv");
       if ("applyMatrix3" in uv) uv.applyMatrix3(stoneBias);
