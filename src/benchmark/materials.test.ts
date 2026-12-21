@@ -68,6 +68,7 @@ it.each(impactPanels)(
       expect(!!mark.glass).toBe(panel.surface === "glass");
       expect(mark.variant >= 0).toBe(stone);
       expect(mark.obsidian).toBe(panel.id === "obsidian");
+      expect(!!mark.woodPatch).toBe(panel.id === "wood");
       const base = holePose(hit.point, hit.normal, String(i));
       expect(mark.pose.getMaxScaleOnAxis()).toBeCloseTo(
         base.getMaxScaleOnAxis() * (panel.id === "obsidian" ? 0.66 : 1),
@@ -76,6 +77,21 @@ it.each(impactPanels)(
     }
   },
 );
+
+it("keeps the long splits aligned with the veneer on the range wall and court", () => {
+  const up = new Vector3(0, 1, 0);
+  const x = new Vector3(1, 0, 0);
+  for (const id of ["a", "b", "c", "d"]) {
+    const grain = (normal: Vector3) =>
+      up
+        .clone()
+        .transformDirection(
+          holePose(new Vector3(1, 2, 3), normal, id, "plywood"),
+        );
+    expect(Math.abs(grain(x).dot(up))).toBeCloseTo(1);
+    expect(Math.abs(grain(up).dot(x))).toBeCloseTo(1);
+  }
+});
 
 it.each(impactPanels)(
   "rejects missing or stale $label effects even when every shot hits",

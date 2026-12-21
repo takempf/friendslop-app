@@ -292,6 +292,7 @@ test("stone impact cost under sustained fire", async () => {
     environment.dispose();
     breaks.material.normalMap?.dispose();
     holes.material.map?.dispose();
+    holes.material.normalMap?.dispose();
     for (const mesh of [wall, breaks, holes]) {
       mesh.geometry.dispose();
       mesh.material.dispose();

@@ -224,7 +224,27 @@ test("renders stone relief, reflected dust and falling chips and splinters", asy
     expect(smoothGlass).toBeGreaterThan(2 * smoothStone);
     expect(obsidianRed).toBeLessThan(0.65 * concreteRed);
     expect(obsidianBlue).toBeGreaterThan(obsidianRed);
-    scene.remove(wall, breaks, holes);
+    scene.remove(wall, breaks);
+    // All four cuts expose warm wood in longer strips along the grain.
+    holes.visible = true;
+    const { recess, woodPatch } = holes.geometry.attributes;
+    recess.setX(0, 0);
+    recess.needsUpdate = true;
+    for (let tile = 1; tile <= 4; tile++) {
+      woodPatch.setX(0, tile);
+      woodPatch.needsUpdate = true;
+      const cut = draw();
+      let along = 0,
+        across = 0;
+      for (let i = 0; i < cut.length; i += 4) {
+        if (cut[i] - cut[i + 2] < 24) continue;
+        along = Math.max(along, Math.abs(Math.floor(i / 4 / size) - size / 2));
+        across = Math.max(across, Math.abs(((i / 4) % size) - size / 2));
+      }
+      expect(across).toBeGreaterThan(10);
+      expect(along).toBeGreaterThan(1.2 * across);
+    }
+    scene.remove(holes);
     // The bore is centred on the rim. Its outside half must stay clear.
     target.setMatrixAt(0, mark);
     target.geometry.attributes.targetCenter.setXYZ(0, -TARGET_RADIUS, 0, 0);
@@ -344,7 +364,8 @@ test("renders stone relief, reflected dust and falling chips and splinters", asy
     expect(totals(sample(0.08, wood, true)).red).toBe(0);
     const slivers = totals(sample(0.08, wood));
     expect(slivers.red).toBeGreaterThan(slivers.blue * 1.5);
-    expect(particles.geometry.drawRange.count).toBe(chips.count);
+    expect(particles.geometry.drawRange.count).toBe(wood.count * 6);
+    expect(wood.count * 6).toBeLessThan(chips.count);
     for (const material of [spray, dark, wood]) {
       sample(0.5, material);
       particles.geometry.setDrawRange(chips.start, chips.count);
@@ -357,6 +378,25 @@ test("renders stone relief, reflected dust and falling chips and splinters", asy
     // the direction and vertical spread of the jet.
     camera.position.set(4, 0, 0);
     camera.lookAt(origin);
+    // A head-on shot should leave some fibres by the wall while a few
+    // fly over a metre. A concurrent stone draw mustn't add more slivers.
+    const fibres = sample(
+      0.2,
+      impactSpray("wood", [0, 0, -1], [0, 0, 1], "plywood")!,
+    );
+    particles.geometry.setDrawRange(chips.start, chips.count);
+    expect(draw().every((v, i) => v === fibres[i])).toBe(true);
+    const pixelsPerMetre = (size * camera.projectionMatrix.elements[0]) / 8;
+    let near = 0,
+      far = 0;
+    for (let i = 0; i < fibres.length; i += 4) {
+      const distance = (size / 2 - ((i / 4) % size)) / pixelsPerMetre;
+      if (distance < 0.25) near += fibres[i];
+      if (distance > 1) far += fibres[i];
+    }
+    expect(near).toBeGreaterThan(100);
+    expect(far).toBeGreaterThan(100);
+
     function plume(t: number, degrees: number, id = "stone") {
       const angle = (degrees * Math.PI) / 180;
       const strike = impactSpray(
@@ -454,6 +494,7 @@ test("renders stone relief, reflected dust and falling chips and splinters", asy
     environment.dispose();
     breaks.material.normalMap?.dispose();
     holes.material.map?.dispose();
+    holes.material.normalMap?.dispose();
     target.material.map?.dispose();
     for (const mesh of [wall, breaks, holes, target]) {
       mesh.geometry.dispose();

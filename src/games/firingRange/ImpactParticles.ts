@@ -25,6 +25,7 @@ import { stoneImpact, type WeaponId } from "./weapons";
 const billows = 6;
 const plume = 10;
 const chips = 48;
+const splinters = 36;
 const standardParticles = 24;
 const particles = billows + plume + chips;
 const eyePoint = new Vector3();
@@ -62,7 +63,7 @@ export function impactSpray(
   const stone = isStone(surface);
   const wood = surface === "plywood";
   const lifetime = stone ? dustLifetime : wood ? debrisLifetime : 0.32;
-  const count = stone ? particles : wood ? chips : standardParticles;
+  const count = stone ? particles : wood ? splinters : standardParticles;
   // Both physical chunks and fine chips get smaller on glancing hits.
   const impact = stoneImpact(weapon);
   const incidence = normal.dot(reflected);
@@ -204,7 +205,8 @@ const vertexShader = /* glsl */ `
       return;
     }
     bool debris = stone || wood;
-    float limit = stone ? chipLimit*min(1.,.8*ejection.x) : chipLimit;
+    // A simultaneous stone hit expands the draw range for the whole batch.
+    float limit = stone ? chipLimit*min(1.,.8*ejection.x) : round(chipLimit*${splinters}./${chips}.);
     if (i >= (debris ? limit : ${standardParticles}.) || pointAge.w >= ${debrisLifetime}) return;
     vec3 r = random3(i);
     vec3 s = random3(i+73.);
@@ -233,9 +235,12 @@ const vertexShader = /* glsl */ `
       speed = (2.6+5.8*r.z)*ejection.x;
       drag = 3.4;
     } else if (wood) {
-      dir = .75*reflected + .2*n + radial*.9*sqrt(r.y);
-      speed = 2.6+4.8*r.z;
-      drag = 2.8;
+      // Sample the full range even on low settings. Most shavings lose
+      // momentum near the surface, a few carry well past the main spray.
+      float reach = (mod(i,6.)+r.z)/6.;
+      dir = .75*reflected + .2*n + radial*mix(1.2,.65,reach)*sqrt(r.y);
+      speed = 1.1+8.4*reach*reach;
+      drag = mix(4.8,2.,reach);
     } else if (glass) {
       dir = reflected + radial*.72*sqrt(r.y);
       speed = 1.6+5.2*r.z;
@@ -283,11 +288,13 @@ const vertexShader = /* glsl */ `
         extent = .006+.012*s.y+.001*rate;
         chip = mix(vec3(.08,.19,.23),vec3(1.25,1.4,1.5),turn*turn);
       } else if (wood) {
-        // Slivers tumble end over end as their outward velocity decays.
         shape = SPLINTER;
-        width = .005+.009*s.x;
-        extent = (.016+.034*s.x)*(.6+.4*abs(cos(17.*t+6.283*s.z)))+.002*rate;
-        chip = vec3(.87,.55,.25)*(.42+.78*r.z);
+        // Thin curls flash a pale split face, then turn nearly edge-on.
+        float roll = abs(cos(6.283*r.z+(12.+21.*s.x)*t));
+        float pitch = abs(sin(6.283*s.z+(10.+14.*r.y)*t));
+        width = (.0045+.009*s.x*s.x)*(.48+.52*roll);
+        extent = (.012+.033*s.y)*(.36+.64*pitch)+.001*rate;
+        chip = mix(vec3(.37,.15,.046),vec3(1.,.72,.35),roll)*(.57+.48*r.y);
       } else {
         shape = CHIP;
         width = stone ? (.0035+.0065*s.x*s.x)*ejection.y : .005*(.75+s.x);
@@ -335,10 +342,11 @@ const fragmentShader = /* glsl */ `
       coverage = 1.-smoothstep(.83,1.,edge);
       color += vec3(.45,.52,.56)*smoothstep(.48,.8,edge);
     } else if (shape == SPLINTER) {
-      float ridge = coord.x+.1*coord.y;
-      float edge = max(abs(ridge)/(.6-.31*coord.y),abs(coord.y+.21*coord.x));
-      coverage = 1.-smoothstep(.8,1.,edge);
-      color *= mix(.26,1.,smoothstep(-.14,.06,ridge));
+      float ridge = coord.x+.16*coord.y;
+      float edge = max(abs(ridge)/(.61-.32*coord.y),abs(coord.y-.35*coord.x));
+      edge += .19*smoothstep(.48,.9,-coord.y)*(1.-smoothstep(.03,.17,abs(ridge+.23)));
+      coverage = 1.-smoothstep(.78,1.,edge);
+      color *= mix(.36,1.,smoothstep(-.12,.06,ridge))+.28*(1.-smoothstep(.01,.14,abs(ridge)));
     } else {
       // Broken chips have a pointed edge and a darker split face.
       float ridge = coord.x-.2*coord.y;

@@ -24,6 +24,7 @@ import { boltBatch, propGeometry } from "./models";
 import { drumMaterials } from "./drum";
 import { BlastEffects } from "./BlastEffects";
 import { grainOffset } from "./plywood";
+import { shadeWoodImpact } from "./woodImpact";
 import { holeBatch } from "@/games/firingRange/bulletHoles";
 import { GlassMarks } from "@/games/firingRange/glassMarks";
 import { prewarmImpact } from "@/games/firingRange/prewarmImpact";
@@ -105,6 +106,7 @@ export function createDisplay(
   const group = new Group();
   propsWorld.wood.prewarm(group);
   const water = waterSurface(probe);
+  const holes = holeBatch(propsWorld.markLimit);
   const drums = drumMaterials();
   const blasts = new BlastEffects(
     propsWorld.parts.filter((p) => p.model === "explosive").length,
@@ -139,6 +141,7 @@ export function createDisplay(
       );
       mesh.name = "props:" + model;
       if (board || model === "crate") {
+        material.normalMap = holes.material.normalMap;
         // Shift the grain by stable prop ID, even when a neighbour leaves
         // the batch after taking damage.
         material.onBeforeCompile = (shader) => {
@@ -148,6 +151,7 @@ export function createDisplay(
               "#include <uv_vertex>",
               "#include <uv_vertex>\nvMapUv += grainOffset;",
             );
+          shadeWoodImpact(shader);
         };
         mesh.geometry.setAttribute(
           "grainOffset",
@@ -244,7 +248,6 @@ export function createDisplay(
       2 * propsWorld.parts.filter((p) => p.data.panels).length,
   );
   shadows.frustumCulled = false;
-  const holes = holeBatch(propsWorld.markLimit);
   const neutral = new Color(0xffffff);
   const obsidianRim = new Color(0x647999);
   holes.name = "props:bullet-holes";
@@ -255,6 +258,7 @@ export function createDisplay(
   for (const mesh of [holes, glass, breaks, wrapped.holes, wrapped.breaks])
     prewarmImpact(group, mesh);
   const recess = holes.geometry.getAttribute("recess");
+  const wood = holes.geometry.getAttribute("woodPatch");
   const patch = breaks.geometry.getAttribute("stonePatch");
   const fixed: (Matrix4 | undefined)[] = [];
   const fixedBreaks: (Matrix4 | undefined)[] = [];
@@ -293,11 +297,11 @@ export function createDisplay(
         continue;
       }
       const transform = prop === undefined ? undefined : poses[prop];
-      const { variant, obsidian } = local;
+      const { variant, obsidian, woodPatch } = local;
       const stone = variant >= 0;
       const tint = obsidian ? obsidianRim : neutral;
       if (local.wrap) {
-        wrapped.add(local.wrap, transform, variant, tint, obsidian);
+        wrapped.add(local.wrap, transform, variant, tint, obsidian, woodPatch);
         continue;
       }
       const pose = transform
@@ -323,6 +327,7 @@ export function createDisplay(
       fixed[index] = stationary;
       holes.setMatrixAt(index, pose);
       holes.setColorAt(index, tint);
+      wood.setX(index, woodPatch);
       recess.setX(index, stone ? breakDepth * fracture : 0);
       dirty = true;
     }
@@ -330,7 +335,10 @@ export function createDisplay(
     fixed.length = holes.count;
     fixedBreaks.length = breaks.count;
     if (dirty) {
-      holes.instanceMatrix.needsUpdate = recess.needsUpdate = true;
+      holes.instanceMatrix.needsUpdate =
+        recess.needsUpdate =
+        wood.needsUpdate =
+          true;
       holes.instanceColor!.needsUpdate = true;
     }
     if (breaksDirty)
@@ -486,6 +494,7 @@ export function createDisplay(
       }
       for (const mesh of batches.values()) mesh.dispose();
       holes.material.map?.dispose();
+      holes.material.normalMap?.dispose();
       breaks.material.normalMap?.dispose();
       holes.dispose();
       breaks.dispose();

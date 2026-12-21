@@ -25,7 +25,7 @@ import {
 } from "./crate";
 import { plywood, puncture } from "./plywood";
 import { props, type Model } from "./PropWorld";
-import { wallSheets } from "./walls";
+import { isLumber, wallSheets } from "./walls";
 import { limbs } from "./ragdoll";
 import { drumGeometry } from "./drum";
 
@@ -144,8 +144,8 @@ export function propGeometry(
         }
         add(box(w + 0.004, 0.004, d + 0.004, 0), amber, 0, h / 2);
       }
-      panels?.[0].hits.forEach(({ point, damage }, layer) =>
-        parts.push(puncture(face, point, damage, layer)),
+      panels?.[0].hits.forEach((hit, layer) =>
+        parts.push(puncture(face, hit, layer)),
       );
       break;
     }
@@ -154,8 +154,8 @@ export function propGeometry(
         if (singleFace !== undefined && i !== singleFace) continue;
         const panel = panels?.[i];
         if (panel && panel.damage >= sheetHealth) continue;
-        panel?.hits.forEach(({ point, damage }, layer) =>
-          parts.push(puncture(face, point, damage, layer)),
+        panel?.hits.forEach((hit, layer) =>
+          parts.push(puncture(face, hit, layer)),
         );
         parts.push(panelGeometry(face));
       }
@@ -242,6 +242,15 @@ export function propGeometry(
         add(box(0.129, 0.041, 0.146, 0.019), white, 0.1, -0.152);
       }
       break;
+    }
+  }
+  if (model === "crate" || isLumber(model)) {
+    for (const part of parts) {
+      if (!part.hasAttribute("woodPatch"))
+        part.setAttribute(
+          "woodPatch",
+          new Float32BufferAttribute(part.attributes.position.count, 1),
+        );
     }
   }
   const geometry = mergeGeometries(parts);

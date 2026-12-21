@@ -1,6 +1,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { Group, InstancedMesh, Matrix4, Vector3 } from "three";
 import { beforeAll, expect, it, onTestFinished, vi } from "vitest";
+import { gameConfig } from "@/config";
 import { PHYSICS_STEP } from "../frameOrder";
 import { crateFaces } from "./crate";
 import { FractureMesh } from "./FractureMesh";
@@ -42,7 +43,12 @@ function fixture() {
   return { world, debris, split, bodies };
 }
 
-it("sends fine splinters along the reflected shot when a sheet breaks", () => {
+it("sends a few long splinters past the short sprays along a reflected shot", () => {
+  const effects = gameConfig.effects;
+  gameConfig.effects = "high";
+  onTestFinished(() => {
+    gameConfig.effects = effects;
+  });
   const { debris, split } = fixture();
   split(1, new Vector3(1, 0, -1));
   debris.step(PHYSICS_STEP);
@@ -51,12 +57,15 @@ it("sends fine splinters along the reflected shot when a sheet breaks", () => {
   const pose = new Matrix4();
   const hit = new Vector3(10.14, 2.09, 0.38);
   const reflected = new Vector3(1, 0, 1).normalize();
-  expect(flakes.count).toBeGreaterThan(0);
+  expect(flakes.count).toBe(14);
+  const distances = [];
   for (let i = 0; i < flakes.count; i++) {
     flakes.getMatrixAt(i, pose);
     const travel = new Vector3().setFromMatrixPosition(pose).sub(hit);
+    distances.push(travel.length());
     expect(travel.normalize().dot(reflected)).toBeGreaterThan(0.96);
   }
+  expect(Math.max(...distances)).toBeGreaterThan(3 * Math.min(...distances));
 });
 
 it("warms invisible draws and reuses a split without stale contacts or poses", () => {

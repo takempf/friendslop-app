@@ -11,6 +11,7 @@ import {
   SRGBColorSpace,
   Vector3,
 } from "three";
+import { shadeWoodImpact, woodImpactMap } from "@/gameplay/props/woodImpact";
 import { grainField } from "@/level/concrete";
 import { randomStream } from "@/level/geometry";
 import { impactSeed, type ImpactSurface } from "@/level/impactSurface";
@@ -59,6 +60,7 @@ export function holeBatch(capacity: number, targetRadius?: number) {
   );
   const material = new MeshStandardMaterial({
     map: puncture(),
+    normalMap: targetRadius ? null : woodImpactMap(),
     alphaTest: 0.42,
     roughness: 0.98,
     polygonOffset: true,
@@ -74,6 +76,11 @@ export function holeBatch(capacity: number, targetRadius?: number) {
       new InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
     );
     material.defines = { ...material.defines, TARGET_RADIUS: targetRadius };
+  } else {
+    geometry.setAttribute(
+      "woodPatch",
+      new InstancedBufferAttribute(new Float32Array(capacity), 1),
+    );
   }
   // A bore in the floor of a break shifts with that floor as the eye moves.
   material.onBeforeCompile = (shader) => {
@@ -106,6 +113,7 @@ export function holeBatch(capacity: number, targetRadius?: number) {
           `#include <clipping_planes_fragment>
          if (dot(vTargetOffset,vTargetOffset)>TARGET_RADIUS*TARGET_RADIUS) discard;`,
         );
+    else shadeWoodImpact(shader);
   };
   const mesh = new InstancedMesh(geometry, material, capacity);
   mesh.count = 0;
@@ -128,9 +136,15 @@ export function holePose(
     0.82 +
     0.36 * randomStream(Math.imul(Math.round(angle * 1000), 0x9e3779b1))();
   const size = surface === "obsidian" ? variation * 0.66 : variation;
+  // The range veneer runs vertically, the maple court along world X.
+  const roll =
+    surface === "plywood"
+      ? (Math.abs(normal.y) > 0.9 ? Math.PI / 2 : 0) +
+        (Math.round(angle) % 2) * Math.PI
+      : angle;
   const q = new Quaternion()
     .setFromUnitVectors(forward, normal)
-    .multiply(new Quaternion().setFromAxisAngle(forward, angle));
+    .multiply(new Quaternion().setFromAxisAngle(forward, roll));
   return new Matrix4()
     .makeRotationFromQuaternion(q)
     .scale(new Vector3(size, size, size))

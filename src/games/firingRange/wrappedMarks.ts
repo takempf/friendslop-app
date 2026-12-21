@@ -12,6 +12,7 @@ import {
   type MeshStandardMaterial,
 } from "three";
 import { DecalGeometry } from "three/examples/jsm/geometries/DecalGeometry.js";
+import { shadeWoodImpact, woodPatch } from "@/gameplay/props/woodImpact";
 import { surfaceQuery } from "@/level/geometry";
 import { isStone, type ImpactSurface } from "@/level/impactSurface";
 import { rooms } from "@/level/layout";
@@ -62,7 +63,13 @@ export function fitMark(
   const variant = isStone(surface)
     ? Math.floor(Math.abs(point.x * 231 + point.y * 83 + point.z * 53)) % 4
     : -1;
-  return { pose, wrap, variant, obsidian: surface === "obsidian" };
+  return {
+    pose,
+    wrap,
+    variant,
+    obsidian: surface === "obsidian",
+    woodPatch: surface === "plywood" ? woodPatch(id) : 0,
+  };
 }
 
 function fold(
@@ -142,6 +149,7 @@ type Wrap = {
 type Entry = Wrap & {
   transform?: Matrix4;
   variant: number;
+  woodPatch: number;
   tint: Color;
   obsidian: boolean;
 };
@@ -153,6 +161,7 @@ function allocateVertices(g: BufferGeometry, capacity: number) {
     uv: 2,
     boreUv: 2,
     stonePatch: 2,
+    woodPatch: 1,
     color: 3,
   }))
     g.setAttribute(
@@ -181,6 +190,7 @@ export class WrappedMarks {
         "#include <uv_vertex>\nvMapUv = boreUv;",
       );
       shader.vertexShader = "attribute vec2 boreUv;\n" + shader.vertexShader;
+      shadeWoodImpact(shader);
     };
     this.holes = new Mesh(g, bore);
     this.breaks = new Mesh(g, breaks);
@@ -201,6 +211,7 @@ export class WrappedMarks {
     variant: number,
     tint: Color,
     obsidian: boolean,
+    woodPatch: number,
   ) {
     const old = this.entries[this.count];
     if (old?.cut !== cut) {
@@ -209,6 +220,7 @@ export class WrappedMarks {
         boreScale,
         transform: transform?.clone(),
         variant,
+        woodPatch,
         tint,
         obsidian,
       };
@@ -245,8 +257,15 @@ export class WrappedMarks {
     const p = new Vector3(),
       n = new Vector3();
     let j = 0;
-    for (const { cut, transform, variant, tint, obsidian, boreScale } of this
-      .entries) {
+    for (const {
+      cut,
+      transform,
+      variant,
+      tint,
+      obsidian,
+      boreScale,
+      woodPatch,
+    } of this.entries) {
       const src = cut.attributes;
       for (let i = 0; i < src.position.count; i++, j++) {
         p.fromBufferAttribute(src.position, i);
@@ -266,6 +285,7 @@ export class WrappedMarks {
           0.5 + (y - 0.5) * boreScale,
         );
         stonePatch.setXY(j, variant, obsidian ? 1 : 0);
+        g.attributes.woodPatch.setX(j, woodPatch);
         color.setXYZ(j, tint.r, tint.g, tint.b);
       }
     }

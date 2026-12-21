@@ -219,18 +219,21 @@ export class WoodDebris {
     // Only the fine fibres follow the reflection. The broken boards
     // still carry the impulse through the sheet.
     const reflected = shot.reflect(normal);
-    for (const v of spray) {
+    const sprayCount = cause === "shot" ? 14 : spray.length;
+    for (let i = 0; i < sprayCount; i++) {
+      const v = spray[i];
       v.set(random() - 0.5, random() - 0.5, random() - 0.5);
       if (cause === "shot") {
         v.multiplyScalar(0.24).add(reflected);
         v.addScaledVector(normal, -Math.min(0, v.dot(normal)));
-        v.setLength(2.6 + random() * 4.2);
+        const reach = ((i % 4) + random()) / 4;
+        v.setLength(1.6 + 6.8 * reach * reach);
       } else {
         v.multiplyScalar(3.8).addScaledVector(normal, 1.8 + random() * 3);
       }
       v.multiplyScalar(energy).add(linear);
     }
-    flakes.count = spray.length;
+    flakes.count = sprayCount;
     flakes.visible = false;
     this.group.add(boards, flakes);
     this.bursts.push(burst);
@@ -298,11 +301,19 @@ export class WoodDebris {
       const t = Math.max(0, age - (1 - alpha) * dt);
       flakes.visible = t < 0.42;
       if (!flakes.visible) continue;
-      for (const [i, v] of spray.entries()) {
+      for (let i = 0; i < flakes.count; i++) {
+        const v = spray[i];
         pose.position.copy(hit).addScaledVector(v, t);
         pose.position.y += 0.5 * GRAVITY * t * t;
-        pose.rotation.set(i + t * 18, i * 3, t * 25);
-        pose.scale.setScalar((0.4 + 0.15 * (i % 6)) * (1 - t / 0.42));
+        pose.rotation.set(
+          i + t * (12 + 4 * (i % 5)),
+          i * 3,
+          t * (i % 2 ? -22 : 25),
+        );
+        const width = 0.45 + 0.16 * (i % 5);
+        pose.scale
+          .set(width, 0.4 + 0.13 * (i % 6), width)
+          .multiplyScalar(1 - t / 0.42);
         pose.updateMatrix();
         flakes.setMatrixAt(i, pose.matrix);
       }

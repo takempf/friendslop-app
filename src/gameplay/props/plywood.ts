@@ -2,13 +2,12 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  Float32BufferAttribute,
   Quaternion,
   Vector2,
   Vector3,
 } from "three";
-import { randomStream } from "@/level/geometry";
-import type { Sheet } from "./crate";
+import { woodPatch } from "./woodImpact";
+import type { PanelState, Sheet } from "./crate";
 
 const stain = new Color(0xd4a26e);
 const inside = new Color(0xe0b788);
@@ -188,8 +187,7 @@ export function impactPlane(face: Sheet, local: Vector3) {
 // the grain. Clamp at the seam so damage never bleeds onto the next sheet.
 export function puncture(
   face: Sheet,
-  hit: Vector3,
-  damage: number,
+  { point: hit, damage, id }: PanelState["hits"][number],
   layer: number,
 ) {
   const at = hit.clone().applyQuaternion(face.rotation.clone().invert());
@@ -198,49 +196,22 @@ export function puncture(
     at.copy(hit).applyQuaternion(rotation.clone().invert());
   const side = at.z >= face.offset ? 1 : -1;
   const z = face.offset + side * (half + 0.0005 + layer * 0.00025);
-  const random = randomStream(
-    Math.round(at.x * 1000) ^ Math.round(at.y * 500000),
-  );
-  const radius = 0.017 + damage * 0.003;
-  const xyz: number[] = [],
-    rgb: number[] = [],
-    indices: number[] = [];
-  const hole = new Color(0x26150e);
-  function vertex(x: number, y: number, color: Color) {
-    xyz.push(
-      Math.max(-w, Math.min(w, at.x + x)),
-      Math.max(-h, Math.min(h, at.y + y)),
-      z,
-    );
-    rgb.push(color.r, color.g, color.b);
+  const span = 0.078 + damage * 0.01;
+  const g = plywoodBuffer(4);
+  const { position, color, uv } = g.attributes;
+  color.array.fill(1);
+  // Trim the UVs with the quad so the centre stays on the actual strike.
+  for (let i = 0; i < 4; i++) {
+    const x = Math.max(-w, Math.min(w, at.x + ((i & 1) - 0.5) * span));
+    const y = Math.max(-h, Math.min(h, at.y + ((i >> 1) - 0.5) * span));
+    position.setXYZ(i, x, y, z);
+    uv.setXY(i, 0.5 + (x - at.x) / span, 0.5 + (y - at.y) / span);
   }
-  vertex(0, 0, hole);
-  const n = 32;
-  for (let i = 0; i < n; i++) {
-    const angle = side * ((i * Math.PI * 2) / n);
-    const x = Math.cos(angle),
-      y = Math.sin(angle);
-    const r = radius * (0.72 + random() * 0.42);
-    const peel = r * (1.18 + random() * 0.8);
-    const split = i % (n / 2) === n / 4;
-    vertex(x * r, y * r, hole);
-    vertex(
-      x * peel,
-      y * peel * (split ? 2.2 : 1 + random()),
-      split ? hole : fibres,
-    );
-    const a = 1 + i * 2,
-      b = 1 + ((i + 1) % n) * 2;
-    indices.push(0, a, b, a, a + 1, b + 1, a, b + 1, b);
-  }
-  const g = new BufferGeometry();
-  g.setAttribute("position", new Float32BufferAttribute(xyz, 3));
-  g.setAttribute("color", new Float32BufferAttribute(rgb, 3));
   g.setAttribute(
-    "uv",
-    new BufferAttribute(new Float32Array((xyz.length / 3) * 2), 2),
+    "woodPatch",
+    new BufferAttribute(new Float32Array(4).fill(woodPatch(id)), 1),
   );
-  g.setIndex(indices);
+  g.setIndex(side > 0 ? [0, 1, 2, 2, 1, 3] : [0, 2, 1, 2, 3, 1]);
   g.computeVertexNormals();
   return g.applyQuaternion(rotation);
 }

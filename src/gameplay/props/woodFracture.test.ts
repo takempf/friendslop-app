@@ -1,7 +1,8 @@
 import { Texture, Vector3 } from "three";
 import { expect, it } from "vitest";
 import { crateFaces, crateHalf, thickness } from "./crate";
-import { plywood } from "./plywood";
+import { plywood, puncture } from "./plywood";
+import { woodPatch } from "./woodImpact";
 import { fractureSheet } from "./woodFracture";
 import { FractureMesh } from "./FractureMesh";
 
@@ -21,6 +22,34 @@ it("builds the hollow case from six continuous sheets with layered, beveled edge
     expect(front.size).toBe(5);
     expect(edges.size).toBeGreaterThanOrEqual(3);
     sheet.dispose();
+  }
+});
+
+it("clips torn fibres at a seam without shifting the bore on either side of a sheet", () => {
+  const face = crateFaces[0];
+  for (const side of [-1, 1]) {
+    const point = new Vector3(
+      crateHalf - 0.01,
+      0,
+      face.offset + (side * thickness) / 2,
+    );
+    const hit = { id: "edge", point, damage: 1 };
+    const {
+      position,
+      normal,
+      uv,
+      woodPatch: patch,
+    } = puncture(face, hit, 0).attributes;
+    for (let i = 0; i < position.count; i++) {
+      expect(normal.getZ(i)).toBe(side);
+      expect(patch.getX(i)).toBe(woodPatch(hit.id));
+      expect(position.getX(i)).toBeLessThanOrEqual(crateHalf + 1e-6);
+      const span = Math.abs(position.getY(i)) * 2;
+      expect(point.x + span * (uv.getX(i) - 0.5)).toBeCloseTo(
+        position.getX(i),
+        6,
+      );
+    }
   }
 });
 
