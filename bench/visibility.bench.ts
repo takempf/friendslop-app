@@ -1,6 +1,10 @@
 import { expect, test, vi } from "vitest";
 import {
+  BackSide,
   Mesh,
+  MeshDepthMaterial,
+  OrthographicCamera,
+  RGBADepthPacking,
   MeshNormalMaterial,
   PerspectiveCamera,
   Scene,
@@ -91,13 +95,37 @@ test("portal and box tests leave the first visible surface intact through every 
       (p) => p.mesh.visible && p.mesh.geometry === p.coarse,
     );
     expect(trim.length).toBeGreaterThan(0);
-    for (const p of trim) {
+    for (const p of trim)
       expect(p.coarse!.index!.count).toBeLessThan(p.geometry.index!.count);
-      expect(
-        building.casters.children.some(
-          (obj) => obj instanceof Mesh && obj.geometry === p.geometry,
-        ),
-      ).toBe(true);
+    // Even when the camera uses lower detail, compare the actual shadow
+    // depth against every full-resolution caster from three sun angles.
+    const original = new Scene();
+    const depth = new MeshDepthMaterial({
+      side: BackSide,
+      depthPacking: RGBADepthPacking,
+    });
+    for (const { geometry, finish } of building.pieces)
+      if (!["cool", "warm", "glass"].includes(finish))
+        original.add(new Mesh(geometry, depth));
+    expect(building.casters.children.length).toBeLessThan(
+      original.children.length,
+    );
+    building.casters.overrideMaterial = depth;
+    const sun = new OrthographicCamera(-55, 55, 35, -35, 1, 520);
+    try {
+      for (const x of [-90, 0, 90]) {
+        sun.position.set(x, 85, 61);
+        sun.lookAt(-10, 2, -20);
+        renderer.render(original, sun);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, full);
+        renderer.render(building.casters, sun);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, culled);
+        expect(full.some((v, i) => i % 4 !== 3 && v !== 0)).toBe(true);
+        expect(culled.every((v, i) => v === full[i])).toBe(true);
+      }
+    } finally {
+      building.casters.overrideMaterial = null;
+      depth.dispose();
     }
     camera.fov = 14;
     camera.updateProjectionMatrix();

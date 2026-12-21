@@ -1,11 +1,13 @@
 import {
   BackSide,
+  BufferGeometry,
   Mesh,
   MeshDepthMaterial,
   Scene,
   type Camera,
   type Material,
 } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { batchPieces } from "./geometry";
 import { rooms, type Piece, type Zone } from "@/world/summit/layout";
 import { gates } from "@/world/summit/fixtures/fixtures";
@@ -88,13 +90,21 @@ function batches() {
   });
 }
 
-// Static shadows use the full structure, independent of which meshes the
-// player can see. Only the vertex buffers are shared with the camera pass.
+// The sun sees the full structure regardless of the player's view. Merge
+// small fixtures by room for the depth pass. Large walls keep sharing their
+// camera buffers and can still be culled individually by the light camera.
 export function createArchitecture(
   palette: Pick<Palette, "materials" | "glass">,
 ) {
   const depth = new MeshDepthMaterial({ side: BackSide, colorWrite: false });
   const casters = new Scene();
+  const fixtures = new Map<Zone, BufferGeometry[]>();
+  const merged: BufferGeometry[] = [];
+  function cast(geometry: BufferGeometry) {
+    const caster = new Mesh(geometry, depth);
+    caster.matrixAutoUpdate = false;
+    casters.add(caster);
+  }
   const pieces = batches().map((batch) => {
     const { geometry, finish, zone } = batch;
     const material: Material =
@@ -104,12 +114,25 @@ export function createArchitecture(
     mesh.receiveShadow = finish !== "glass";
     mesh.matrixAutoUpdate = false;
     if (finish !== "glass" && finish !== "cool" && finish !== "warm") {
-      const caster = new Mesh(geometry, depth);
-      caster.matrixAutoUpdate = false;
-      casters.add(caster);
+      // Cap duplication at 4,000 triangles per input. Depth needs only
+      // positions and indices, so UV seams and finishes can share a draw.
+      if (geometry.index && geometry.index.count <= 12_000) {
+        const parts = fixtures.get(zone) ?? [];
+        const shape = new BufferGeometry();
+        shape.setAttribute("position", geometry.attributes.position);
+        shape.setIndex(geometry.index);
+        parts.push(shape);
+        fixtures.set(zone, parts);
+      } else cast(geometry);
     }
     return { ...batch, mesh };
   });
+  for (const parts of fixtures.values()) {
+    const geometry = mergeGeometries(parts);
+    geometry.computeBoundingSphere();
+    merged.push(geometry);
+    cast(geometry);
+  }
   return {
     casters,
     pieces,
@@ -127,6 +150,7 @@ export function createArchitecture(
     },
     dispose() {
       depth.dispose();
+      for (const geometry of merged) geometry.dispose();
       for (const { geometry, coarse } of pieces) {
         geometry.dispose();
         coarse?.dispose();

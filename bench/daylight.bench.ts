@@ -115,6 +115,8 @@ test("only unobstructed windows admit direct light, even without a shadow map", 
       // The lab and range can see through the open doors at grazing angles.
       expect(sample([-38, 2, -20], [1, 0.05, 0])).toBeGreaterThan(100);
       expect(sample([6, 1, -60], [0, 0.05, 1])).toBeGreaterThan(100);
+      // From farther downrange the same slope hits the 4.64 m court header.
+      expect(sample([6, 1, -90], [0, 0.05, 1])).toBe(0);
       // Window vs ceiling in the gallery and window vs end wall in the gym.
       expect(sample([6, 2, -20], [1, 0.15, 0])).toBeGreaterThan(100);
       expect(sample([6, 2, -20], [0.01, 1, 0])).toBe(0);
@@ -135,14 +137,18 @@ test("only unobstructed windows admit direct light, even without a shadow map", 
     }
     // A moving obstruction in a valid beam still casts an ordinary shadow,
     // even at the far end of the range, well outside the old depth limits.
+    // At the court entrance the beam must pass below the header.
+    const origin: Point = [6, 1, -90];
+    const beam: Point = [0, 0.04, 1];
+    expect(sample(origin, beam)).toBeGreaterThan(100);
     const caster = probe.clone();
     caster.castShadow = true;
     caster.scale.setScalar(10);
-    caster.position.set(6, 3, -50);
+    caster.position.fromArray(origin).addScaledVector(new Vector3(...beam), 40);
     scene.add(caster);
-    expect(sample([6, 1, -90], [0, 0.05, 1])).toBe(0);
+    expect(sample(origin, beam)).toBe(0);
     caster.position.x += 4;
-    expect(sample([6, 1, -90], [0, 0.05, 1])).toBeGreaterThan(100);
+    expect(sample(origin, beam)).toBeGreaterThan(100);
 
     // The sky changes at night. The ceiling panels in the enclosed wings
     // stay on, with the outdoor contribution fading near each entrance.
