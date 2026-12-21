@@ -28,7 +28,7 @@ import type { FacilityView } from "@/world/summit/architecture/visibility";
 import { props, type Model } from "./propBodies";
 import { type PropWorld } from "./PropWorld";
 import { crateFaces, crateHalf, thickness, type PanelState } from "./crate";
-import { boltBatch, propGeometry } from "./models";
+import { boltBatch, drumMesh, propGeometry } from "./models";
 import { drumMaterials } from "./drum";
 import { BlastEffects } from "./BlastEffects";
 import { grainOffset } from "./plywood";
@@ -129,6 +129,10 @@ export function createDisplay(
     Model,
     InstancedMesh<ReturnType<typeof propGeometry>, MeshStandardMaterial>
   >();
+  const distantDrums = new Map<
+    Model,
+    InstancedMesh<BufferGeometry, MeshStandardMaterial>
+  >();
   const slots = propsWorld.parts.map(({ model, board }) => {
     let mesh = batches.get(model);
     if (!mesh) {
@@ -153,6 +157,13 @@ export function createDisplay(
         propsWorld.parts.filter((p) => p.model === model).length,
       );
       mesh.name = "props:" + model;
+      if (model === "drum" || model === "explosive") {
+        const far = new InstancedMesh(drumMesh(true), material, mesh.count);
+        far.name = mesh.name + ":distant";
+        far.count = 0;
+        distantDrums.set(model, far);
+        group.add(far);
+      }
       if (board || model === "crate") {
         material.normalMap = holes.material.normalMap;
         // Shift the grain by stable prop ID, even when a neighbour leaves
@@ -177,6 +188,8 @@ export function createDisplay(
     }
     return mesh;
   });
+  const allBatches = [...batches.values(), ...distantDrums.values()];
+  const distant = new Set<number>();
   // Undamaged cases stay in the shared batch. Only rebuild an individual
   // shell on a hit, keeping its holes and fasteners attached as it moves.
   type Batch = (typeof slots)[number];
@@ -397,7 +410,7 @@ export function createDisplay(
     selected.geometry = null;
     shadows.count = 0;
     bolts.count = 0;
-    for (const mesh of batches.values()) mesh.count = 0;
+    for (const mesh of allBatches) mesh.count = 0;
     for (const p of state.bodies()) {
       const i = p.data.physicsProp;
       if (p.broken) {
@@ -408,7 +421,7 @@ export function createDisplay(
       pose.quaternion.slerpQuaternions(p.before, p.rotation, alpha);
       pose.scale.setScalar(1);
       pose.updateMatrix();
-      const mesh = p.data.panels
+      let mesh = p.data.panels
         ? woodMesh(i, p.model, p.data.panels, p.singleFace)
         : slots[i];
       if (mesh !== slots[i]) mesh.count = 0;
@@ -418,6 +431,13 @@ export function createDisplay(
         cable.position.lerpVectors(pos, pivot, 0.5);
         cable.scale.y = axis.length();
         cable.quaternion.setFromUnitVectors(up, axis.normalize());
+      }
+      const far = distantDrums.get(p.model);
+      if (far && view) {
+        if (view.detailDistance(pos) > (distant.has(i) ? 8 : 10)) {
+          distant.add(i);
+          mesh = far;
+        } else distant.delete(i);
       }
       const { geometry } = mesh;
       if (!geometry.boundingSphere) geometry.computeBoundingSphere();
@@ -497,7 +517,7 @@ export function createDisplay(
       if (state.part(id)) refresh(mesh);
       else clearDamage(id);
     }
-    for (const mesh of batches.values()) refresh(mesh);
+    for (const mesh of allBatches) refresh(mesh);
     refresh(bolts);
     drawMarks(state);
     shadows.visible = shadows.count > 0;
@@ -533,7 +553,9 @@ export function createDisplay(
         mesh.geometry.dispose();
         mesh.material.dispose();
       }
-      for (const mesh of batches.values()) mesh.dispose();
+      // Both distances share the same enamel material and texture maps.
+      for (const mesh of distantDrums.values()) mesh.geometry.dispose();
+      for (const mesh of allBatches) mesh.dispose();
       holes.material.map?.dispose();
       holes.material.normalMap?.dispose();
       breaks.material.normalMap?.dispose();

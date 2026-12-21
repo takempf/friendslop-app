@@ -9,7 +9,7 @@ import {
   sheetHealth,
 } from "./crate";
 import { lumber, type Member } from "./walls";
-import { type Buoyancy, float } from "./buoyancy";
+import { type Buoyancy, float, nearPool } from "./buoyancy";
 import { CRATE_COLLISION_GROUPS } from "@/constants/physics";
 import { type RagdollAnchor } from "@/constants/lab";
 import type { ImpactSurface } from "@/gameplay/impacts/impactSurface";
@@ -105,6 +105,9 @@ export function shareEdge(a: number, b: number) {
 
 export function floatProp(p: Part, dt: number) {
   const panels = p.data.panels;
+  // Reject dry crates before crossing into Rapier or transforming up to
+  // six sheet centres. A detached panel retains the old crate origin.
+  if (panels && !nearPool(p.position, crateHalf)) return false;
   if (!panels || p.body.numColliders() === panels.length)
     return float(p, props[p.model], dt);
   // Open shells flood. Apply buoyancy only to the remaining wood, at

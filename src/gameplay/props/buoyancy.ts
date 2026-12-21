@@ -16,6 +16,14 @@ export interface Buoyancy {
   lift: number;
 }
 
+export function nearPool(position: Vector3, margin = 0) {
+  return (
+    position.y < 0.8 + margin &&
+    Math.abs(position.x - POOL.x) < POOL.halfX + 2 + margin &&
+    Math.abs(position.z - POOL.z) < POOL.halfZ + 2 + margin
+  );
+}
+
 // Sample eight displaced volumes in body space. An immersed corner pushes
 // upward independently, producing a righting torque on tilted crates.
 export function float(
@@ -27,12 +35,7 @@ export function float(
   { size: [w, h, d], mass, lift }: Buoyancy,
   dt: number,
 ) {
-  if (
-    position.y >= 0.8 ||
-    Math.abs(position.x - POOL.x) >= POOL.halfX + 2 ||
-    Math.abs(position.z - POOL.z) >= POOL.halfZ + 2
-  )
-    return false;
+  if (!nearPool(position)) return false;
   const v = body.linvel(),
     spin = body.angvel(),
     com = body.worldCom();

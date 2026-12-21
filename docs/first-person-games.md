@@ -96,7 +96,7 @@ Use [basketball scoring](../src/games/basketball/scoring.ts) and [the correspond
 
 1. Define a prefab with a new wire ID. Register its kind and spawn in [equipment](../src/gameplay/equipment/equipment.ts). Keep allocated IDs stable. Reserve a new room version when older clients cannot interpret the new rules.
 2. Supply a held behavior and implement a typed module for [Simulation](../src/engine/simulation/Simulation.ts). Each system runs once per fixed tick for each locally owned entity of its kind. Inspect its previous and current positions, possession and authority. Replace the plain data object when state changes. Increment its numeric `revision` for a reliable checkpoint while held. Set `respawn` to return an item to its spawn. Keep renderer and transport handles out of this data.
-3. Register the behavior and module in [FirstPersonPlayer](../src/games/FirstPersonPlayer.tsx). Mount content under Physics in [Game](../src/app/Game.tsx). Register the body and visual with the equipment context. See [Basketballs](../src/games/basketball/ball/Basketballs.tsx) for an example.
+3. Register the behavior and module in [FirstPersonPlayer](../src/games/FirstPersonPlayer.tsx). Mount the activity in [GameScene](../src/app/GameScene.tsx) inside the physics provider. Register the body and visual with the equipment context. See [Basketballs](../src/games/basketball/ball/Basketballs.tsx) for an example.
 4. Test a [headless world](../src/engine/simulation/Simulation.test.ts) with another owner, a late join, duplicate snapshots, reset and teardown. Add a Rapier replay for physics-sensitive behavior. An activity requiring only the existing actions and snapshot fields can reuse the device adapters and transport.
 
 ### Input and frame order

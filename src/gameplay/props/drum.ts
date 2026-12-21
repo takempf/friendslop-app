@@ -26,7 +26,10 @@ type Add = (
   y?: number,
   z?: number,
 ) => void;
-export function drumGeometry(add: Add) {
+export function drumGeometry(add: Add, distant: boolean) {
+  // Keep the same roll diameter, lid depth and texture coordinates at
+  // distance. Only the subpixel bevels and plug threads drop out.
+  const segments = distant ? 28 : 56;
   const half = [
     [0.29, rib - 0.029],
     [0.291, rib - 0.02],
@@ -46,27 +49,36 @@ export function drumGeometry(add: Add) {
     [0.284, 0.451],
     [0.284, 0.441],
   ];
-  const profile = half.map(([r, y]) => new Vector2(r, y));
+  const rings = distant
+    ? [0, 2, 3, 4, 5, 7, 8, 11, 13, 14, 16].map((i) => half[i])
+    : half;
+  const profile = rings.map(([r, y]) => new Vector2(r, y));
   const shell = new LatheGeometry(
     [...profile.map((p) => new Vector2(p.x, -p.y)).reverse(), ...profile],
-    56,
+    segments,
   );
   const { position, uv } = shell.attributes;
   for (let i = 0; i < position.count; i++) uv.setY(i, sideV(position.getY(i)));
   add(shell, 0xffffff);
   for (const side of [-1, 1]) {
     const cap = new LatheGeometry(
-      [
-        new Vector2(0.284, 0.441),
-        new Vector2(0.281, 0.433),
-        new Vector2(0.276, 0.43),
-        new Vector2(0.256, 0.43),
-        new Vector2(0.25, 0.434),
-        new Vector2(0.243, 0.434),
-        new Vector2(0.237, 0.43),
-        new Vector2(0, 0.43),
-      ],
-      56,
+      distant
+        ? [
+            new Vector2(0.284, 0.441),
+            new Vector2(0.276, 0.43),
+            new Vector2(0, 0.43),
+          ]
+        : [
+            new Vector2(0.284, 0.441),
+            new Vector2(0.281, 0.433),
+            new Vector2(0.276, 0.43),
+            new Vector2(0.256, 0.43),
+            new Vector2(0.25, 0.434),
+            new Vector2(0.243, 0.434),
+            new Vector2(0.237, 0.43),
+            new Vector2(0, 0.43),
+          ],
+      segments,
     );
     if (side < 0) cap.rotateX(Math.PI);
     const { position, uv } = cap.attributes;
@@ -89,6 +101,10 @@ export function drumGeometry(add: Add) {
     [0.18, 0.039],
     [-0.195, 0.024],
   ]) {
+    if (distant) {
+      fitting(new CylinderGeometry(r, r * 1.2, 0.016, 8), 0x88867e, x, 0.438);
+      continue;
+    }
     fitting(
       new CylinderGeometry(r * 1.18, r * 1.35, 0.009, 24),
       0xb9bab6,

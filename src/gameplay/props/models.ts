@@ -25,20 +25,8 @@ import {
 import { plywood, puncture } from "./plywood";
 import { props, type Model } from "./propBodies";
 import { isLumber, wallSheets } from "./walls";
-import { loadModel } from "@/engine/rendering/loadModel";
-import dummyUrl from "@/assets/models/characters/Dummy.glb?url";
+import { dummy } from "@/assets/models/sceneModels";
 import { drumGeometry } from "./drum";
-
-const dummy = await loadModel(
-  dummyUrl,
-  "Head",
-  "Torso",
-  "Hip",
-  "Arm",
-  "Forearm",
-  "Leg",
-  "Shin",
-);
 
 const black = 0x22303a,
   steel = 0x99acb4,
@@ -77,6 +65,27 @@ export function boltBatch(count: number) {
   bolts.name = "props:bolts";
   return bolts;
 }
+
+function paint(g: BufferGeometry, hex: number) {
+  // Keep shared vertices on repeated hardware and the rounded edges.
+  const mesh = g.index ? g : mergeVertices(g);
+  const color = new Color(hex),
+    n = mesh.attributes.position.count;
+  const rgb = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) color.toArray(rgb, i * 3);
+  return mesh.setAttribute("color", new Float32BufferAttribute(rgb, 3));
+}
+
+export function drumMesh(distant: boolean) {
+  const parts: BufferGeometry[] = [];
+  drumGeometry(
+    (g, hex, x = 0, y = 0, z = 0) =>
+      parts.push(paint(g, hex).translate(x, y, z)),
+    distant,
+  );
+  return mergeGeometries(parts);
+}
+
 export function propGeometry(
   model: Model,
   panels?: PanelState[],
@@ -84,15 +93,6 @@ export function propGeometry(
 ) {
   const parts: BufferGeometry[] = [];
   const [w, h, d] = props[model].size;
-  function paint(g: BufferGeometry, hex: number) {
-    // Keep shared vertices on repeated hardware and the rounded edges.
-    const mesh = g.index ? g : mergeVertices(g);
-    const color = new Color(hex),
-      n = mesh.attributes.position.count;
-    const rgb = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) color.toArray(rgb, i * 3);
-    return mesh.setAttribute("color", new Float32BufferAttribute(rgb, 3));
-  }
   function add(g: BufferGeometry, hex: number, x = 0, y = 0, z = 0) {
     parts.push(paint(g, hex).translate(x, y, z));
   }
@@ -173,8 +173,7 @@ export function propGeometry(
       break;
     case "explosive":
     case "drum":
-      drumGeometry(add);
-      break;
+      return drumMesh(false);
     case "brick":
       // Two lifting sockets sit flush with the top of the precast block.
       add(box(w, h, d, 0.015), 0xfaf9f6);

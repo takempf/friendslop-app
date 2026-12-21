@@ -91,6 +91,30 @@ it.each(crateFaces.map((face, i) => ({ ...face, i })))(
   },
 );
 
+it("matches Three's face normals when reusing a large buffer for a smaller split", () => {
+  const mesh = new FractureMesh(new Texture());
+  const hit = new Vector3(0.02, 0.04, crateHalf);
+  mesh.fill(fractureSheet(crateFaces[0], hit));
+  const { geometry } = mesh;
+  const originalCount = geometry.drawRange.count;
+  mesh.fill(fractureSheet(crateFaces[0], hit, 0, "blast"));
+  expect(mesh.geometry).toBe(geometry);
+  expect(geometry.drawRange.count).toBeLessThan(originalCount);
+  const generated = geometry.attributes.normal.array.slice(
+    0,
+    geometry.drawRange.count * 3,
+  );
+  geometry.computeVertexNormals();
+  let error = 0;
+  for (let i = 0; i < generated.length; i++)
+    error = Math.max(
+      error,
+      Math.abs(generated[i] - geometry.attributes.normal.array[i]),
+    );
+  expect(error).toBeLessThan(1e-6);
+  mesh.dispose();
+});
+
 it("preserves sheet volume with fewer, broader pieces under blast pressure", () => {
   const face = crateFaces[0];
   const hit = new Vector3(0.06, -0.04, crateHalf);

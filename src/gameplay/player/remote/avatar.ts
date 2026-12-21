@@ -4,8 +4,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
 } from "three";
-import { loadModel } from "@/engine/rendering/loadModel";
-import url from "@/assets/models/characters/Courier.glb?url";
+import { courier } from "@/assets/models/sceneModels";
 import { applyPanelLighting } from "@/world/summit/lighting/lighting";
 import {
   reflectionQuality,
@@ -19,11 +18,6 @@ import { COURT } from "@/constants/basketball";
 import { getPlayerColor, getPlayerEmoji } from "@/utils/colors";
 import { getEmojiTexture } from "@/utils/emojiTexture";
 
-const { Shell: shell, Hardware: hardware } = await loadModel(
-  url,
-  "Shell",
-  "Hardware",
-);
 // The emoji stays on a separate curved screen and can change during play.
 const screen = new CylinderGeometry(
   0.296,
@@ -94,8 +88,8 @@ export function createAvatar(
       `,
       );
   };
-  const body = new Mesh(shell, paint);
-  const fittings = new Mesh(hardware, bezel);
+  const body = new Mesh(courier.Shell, paint);
+  const fittings = new Mesh(courier.Hardware, bezel);
   body.castShadow =
     body.receiveShadow =
     fittings.castShadow =

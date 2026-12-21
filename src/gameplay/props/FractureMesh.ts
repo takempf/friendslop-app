@@ -21,6 +21,28 @@ function buffer(vertices: number) {
   return g;
 }
 
+// Each triangle has three private vertices. Three's computeVertexNormals
+// clears and normalizes the full pooled capacity, including the unused tail.
+function updateNormals(geometry: BufferGeometry, count: number) {
+  const p = geometry.attributes.position.array;
+  const normal = geometry.attributes.normal.array;
+  for (let i = 0; i < count * 3; i += 9) {
+    const ax = p[i + 3] - p[i],
+      ay = p[i + 4] - p[i + 1],
+      az = p[i + 5] - p[i + 2];
+    const bx = p[i + 6] - p[i],
+      by = p[i + 7] - p[i + 1],
+      bz = p[i + 8] - p[i + 2];
+    const x = ay * bz - az * by,
+      y = az * bx - ax * bz,
+      z = ax * by - ay * bx;
+    const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    normal[i] = normal[i + 3] = normal[i + 6] = x * scale;
+    normal[i + 1] = normal[i + 4] = normal[i + 7] = y * scale;
+    normal[i + 2] = normal[i + 5] = normal[i + 8] = z * scale;
+  }
+}
+
 // Every vertex belongs to exactly one rigid piece. A small matrix palette
 // draws the entire split in one call even on devices without multi-draw.
 export class FractureMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
@@ -75,7 +97,7 @@ export class FractureMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
       geometry.attributes.piece.array.fill(index, start, start + plan.count);
       start += plan.count;
     }
-    geometry.computeVertexNormals();
+    updateNormals(geometry, count);
     geometry.setDrawRange(0, count);
     for (const attribute of Object.values(geometry.attributes)) {
       const attr = attribute as BufferAttribute;

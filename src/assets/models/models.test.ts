@@ -1,27 +1,11 @@
 import { expect, it } from "vitest";
-import { Vector3 } from "three";
-import { loadModel } from "@/engine/rendering/loadModel";
-import courier from "./characters/Courier.glb?url";
-import dummy from "./characters/Dummy.glb?url";
-import dragon from "./weapons/Dragon.glb?url";
-import falcon from "./weapons/Falcon.glb?url";
+import { Vector3, type BufferGeometry } from "three";
+import * as models from "./sceneModels";
 
-const models = [
-  { url: courier, parts: ["Shell", "Hardware"] },
-  {
-    url: dummy,
-    parts: ["Head", "Torso", "Hip", "Arm", "Forearm", "Leg", "Shin"],
-  },
-  { url: falcon, parts: ["Body", "Slide", "Hammer", "Distant"] },
-  { url: dragon, parts: ["Body", "Distant"] },
-];
-
-it.each(models)(
-  "exports opaque, indexed meshes with usable normals and finish UVs for $url",
-  async ({ url, parts }) => {
-    const geometry = await loadModel(url, ...parts);
-    for (const part of parts) {
-      const mesh = geometry[part];
+it.each(Object.entries(models))(
+  "exports opaque, indexed meshes with usable normals and finish UVs for %s",
+  (_name, geometry: Record<string, BufferGeometry>) => {
+    for (const [part, mesh] of Object.entries(geometry)) {
       expect(mesh.index!.count).toBeGreaterThan(0);
       const { normal, color, position, uv } = mesh.attributes;
       expect([normal.count, color.count, uv.count]).toEqual(

@@ -191,6 +191,10 @@ export class FacilityView {
     return this;
   }
 
+  detailDistance(point: Vector3) {
+    return this.eye.distanceTo(point) * this.distanceScale;
+  }
+
   seesBox(zone: Zone, box: Box3) {
     if (!this.rooms[zone] || !this.frustum.intersectsBox(box)) return false;
     if (zone === this.zone) return true;

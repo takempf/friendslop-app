@@ -233,6 +233,52 @@ it("seats each model on the rack and cycles only the firing pistol's slide and h
   }
 });
 
+it("draws one distant mesh and restores the moving parts at pickup", async () => {
+  let equipment!: ReturnType<typeof useEquipment>;
+  function Fixture() {
+    const api = useEquipment();
+    useEffect(() => {
+      equipment = api;
+    }, [api]);
+    return <Guns />;
+  }
+  const mount = await createPhysicsScene();
+  const { camera, advance } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider>
+        <Fixture />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  advance(0);
+  let time = 0;
+  for (const variant of ["falcon9", "dragon"] as const) {
+    const { id } = GUNS.find((gun) => gun.variant === variant)!;
+    const root = equipment.visualRefs.current[id]!;
+    const model = gunModel(variant);
+    function visible(distance: number, held = false) {
+      root.getWorldPosition(camera.position);
+      camera.position.z += distance;
+      equipment.heldEntityRef.current = held ? id : -1;
+      advance((time += 1 / 60));
+      const pieces: string[] = [];
+      root.traverseVisible((o) => {
+        if (o instanceof Mesh && o.material instanceof MeshStandardMaterial)
+          pieces.push(o.geometry.uuid);
+      });
+      return pieces;
+    }
+    const close = [model.body, model.slide, model.hammer].flatMap((g) =>
+      g ? [g.uuid] : [],
+    );
+    expect(visible(4)).toEqual(close);
+    expect(visible(6.5)).toEqual(close);
+    expect(visible(8)).toEqual([model.distant!.uuid]);
+    expect(visible(6.5)).toEqual([model.distant!.uuid]);
+    expect(visible(8, true)).toEqual(close);
+  }
+});
+
 it("keeps the gun alone at the bottom of the view across aspect ratios, sprint and zoom", async () => {
   let equipment!: ReturnType<typeof useEquipment>;
   let behavior!: ReturnType<typeof useGunBehavior>;

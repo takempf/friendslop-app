@@ -32,7 +32,7 @@ export function cacheDaylightShadows(
     building && light.castShadow
       ? staticShadows(building.renderer, light, building.casters)
       : null;
-  const casters: { id: number; matrix: Matrix4 }[] = [];
+  const casters: { id: number; geometry: number; matrix: Matrix4 }[] = [];
   let count = 0;
   function check(object: Object3D) {
     if (!(object instanceof Mesh)) return;
@@ -40,16 +40,22 @@ export function cacheDaylightShadows(
     applyWindowLight(object);
     if (!object.castShadow) return;
     const index = count++;
-    const entry = (casters[index] ??= { id: -1, matrix: new Matrix4() });
+    const entry = (casters[index] ??= {
+      id: -1,
+      geometry: -1,
+      matrix: new Matrix4(),
+    });
     // Skinned and instanced geometry can move independently of the object.
     if (
       "isSkinnedMesh" in object ||
       "isInstancedMesh" in object ||
       entry.id !== object.id ||
+      entry.geometry !== object.geometry.id ||
       changed(entry.matrix, object.matrixWorld)
     ) {
       shadow.needsUpdate = true;
       entry.id = object.id;
+      entry.geometry = object.geometry.id;
       entry.matrix.copy(object.matrixWorld);
     }
   }

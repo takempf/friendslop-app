@@ -1,14 +1,7 @@
 import { Vector3 } from "three";
-import { loadModel } from "@/engine/rendering/loadModel";
-import falconUrl from "@/assets/models/weapons/Falcon.glb?url";
-import dragonUrl from "@/assets/models/weapons/Dragon.glb?url";
+import { dragon, falcon } from "@/assets/models/sceneModels";
 import { cmpParts } from "./cmp";
 import type { WeaponId } from "@/gameplay/equipment/weapons";
-
-const [falcon, dragon] = await Promise.all([
-  loadModel(falconUrl, "Body", "Slide", "Hammer", "Distant"),
-  loadModel(dragonUrl, "Body", "Distant"),
-]);
 
 export const boreY = 0.016;
 export const hammerPivot: [number, number, number] = [0, -0.006, 0.0686];

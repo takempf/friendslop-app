@@ -1237,6 +1237,51 @@ it("comes to rest with a drum and a crate afloat", () => {
       .map((p) => p.model),
   ).toEqual([]);
 });
+it("batches distant drums and brings their detail back under optical zoom", () => {
+  const display = createDisplay(lab, {
+    uniforms: {},
+    floor: null,
+  } as unknown as RoomProbe);
+  onTestFinished(() => display.dispose());
+  const near = display.group.getObjectByName("props:drum") as InstancedMesh;
+  const far = display.group.getObjectByName(
+    "props:drum:distant",
+  ) as InstancedMesh;
+  expect(far.material).toBe(near.material);
+  expect(far.geometry.index!.count).toBeLessThan(
+    near.geometry.index!.count / 4,
+  );
+  near.geometry.computeBoundingBox();
+  far.geometry.computeBoundingBox();
+  expect(far.geometry.boundingBox).toEqual(near.geometry.boundingBox);
+  const drum = lab.parts.find((p) => p.model === "drum")!;
+  const camera = new PerspectiveCamera(70, 1, 0.1, 200);
+  const matrix = new Matrix4();
+  function visibleIn(batch: InstancedMesh) {
+    for (let i = 0; i < batch.count; i++) {
+      batch.getMatrixAt(i, matrix);
+      if (
+        new Vector3().setFromMatrixPosition(matrix).distanceTo(drum.position) <
+        0.0001
+      )
+        return true;
+    }
+    return false;
+  }
+  function draw(distance: number, fov = 70) {
+    camera.position.copy(drum.position).add(new Vector3(0, distance, 0.001));
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    camera.lookAt(drum.position);
+    display.draw(lab, 1, -1, facilityView(camera));
+    return [visibleIn(near), visibleIn(far)];
+  }
+  expect(draw(12)).toEqual([false, true]);
+  expect(draw(9)).toEqual([false, true]);
+  expect(draw(12, 20)).toEqual([true, false]);
+  expect(draw(9)).toEqual([true, false]);
+});
+
 it("compacts instances as the camera turns without losing their poses or attached marks", () => {
   const view = createDisplay(lab, {
     uniforms: {},

@@ -165,6 +165,16 @@ it("refreshes immediately for moving, hidden, reappearing or removed casters", (
   expect(frame()).toBe(false);
 });
 
+it("redraws a stationary caster when it switches detail level", () => {
+  const { frame, caster, cleanup } = setup();
+  expect(frame()).toBe(true);
+  expect(frame()).toBe(false);
+  caster.geometry = caster.geometry.clone();
+  expect(frame()).toBe(true);
+  expect(frame()).toBe(false);
+  cleanup();
+});
+
 it("ignores transform roundoff while accumulating slow movement from the last draw", () => {
   const { frame, parent, cleanup } = setup();
   expect(frame()).toBe(true);
