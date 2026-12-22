@@ -9,6 +9,8 @@ import { createPanelLights } from "./lighting/panelLights";
 import { HOOPS } from "@/constants/basketball";
 import { BasketballHoop } from "@/games/basketball/hoop/BasketballHoop";
 import { CourtScreens } from "@/games/basketball/displays/CourtScreens";
+import { WeatherScreen } from "@/games/basketball/displays/WeatherScreen";
+import { TimeScreen } from "@/games/basketball/displays/TimeScreen";
 import { Basketballs } from "@/games/basketball/ball/Basketballs";
 import { Scoreboard } from "@/games/basketball/displays/Scoreboard";
 import { ScoreTicker } from "@/games/basketball/displays/ScoreTicker";
@@ -97,6 +99,8 @@ export const HilltopFacility = memo(function HilltopFacility({
         <ScoreTicker live={liveScores} />
         <Scoreboard />
         <CourtScreens />
+        <WeatherScreen weather={sky.weather} />
+        <TimeScreen clock={sky.clock} />
       </RoomContents>
       {HOOPS.map((hoop) => (
         <BasketballHoop key={hoop.end} hoop={hoop} sky={sky} />

@@ -5,36 +5,27 @@ import {
   type BufferGeometry,
   type Camera,
 } from "three";
+import { columns, ventStart, ventColumns, rimStart, rimRows } from "./grid";
 import type { FacilityView } from "@/world/summit/architecture/visibility";
 
 // Keep one vertex buffer and one draw. Only rewrite the index prefix
 // when the visible set or ridge detail changes.
-export function terrainTiles(
-  geometry: BufferGeometry,
-  grid: number,
-  bands: number[],
-) {
+export function terrainTiles(geometry: BufferGeometry, anchors: Uint8Array) {
   const index = geometry.index!;
   const position = geometry.attributes.position;
-  const ringStart = grid * grid;
-  const rows = 1 + bands.reduce((a, b) => a + b, 0);
   const tiles = new Map<
     number,
     { box: Box3; full: number[]; distant: number[]; active: number[] | null }
   >();
   const p = new Vector3();
   const simplified = new Uint32Array(position.count);
-  const ridges = new Set([0]);
-  let offset = 0;
-  for (const width of bands) ridges.add((offset += width));
-  // Retain every ridge line, shore and tree anchor. Collapse only gentle
-  // sections between them. Both triangles along a tile boundary use the
-  // same remapping, even at the wrap from the last sector to the first.
+  // Preserve the shore, tree anchors and ridges. Only collapse alternate
+  // radial samples where the remaining line is within 70 cm of the surface.
   for (let i = 0; i < position.count; i++) {
     simplified[i] = i;
-    if (i < ringStart) continue;
-    const row = (i - ringStart) % rows;
-    if (row % 2 === 0 || ridges.has(row)) continue;
+    if (i < rimStart || anchors[i]) continue;
+    const row = (i - rimStart) % rimRows;
+    if (row % 2 === 0 || position.getY(i) < -60) continue;
     const error = Math.abs(
       position.getY(i) - (position.getY(i - 1) + position.getY(i + 1)) * 0.5,
     );
@@ -44,10 +35,14 @@ export function terrainTiles(
     const a = index.getX(i),
       b = index.getX(i + 1),
       c = index.getX(i + 2);
+    const width = a < ventStart ? columns : ventColumns;
+    const local = a < ventStart ? a : a - ventStart;
     const key =
-      a < ringStart
-        ? Math.floor((a % grid) / 16) + grid * Math.floor(a / grid / 16)
-        : -1 - Math.floor((a - ringStart) / (rows * 32));
+      a < rimStart
+        ? (a < ventStart ? 0 : ventStart) +
+          Math.floor((local % width) / 16) +
+          width * Math.floor(local / width / 16)
+        : -1 - Math.floor((a - rimStart) / (rimRows * 24));
     let tile = tiles.get(key);
     if (!tile)
       tiles.set(

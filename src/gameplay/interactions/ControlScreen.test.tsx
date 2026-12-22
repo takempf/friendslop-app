@@ -27,6 +27,9 @@ import { InputManager } from "@/engine/input/InputManager";
 import {
   BALL_COUNT,
   CHALLENGE_BALL_IDS,
+  BOARD_HEIGHT,
+  BOARD_WIDTH,
+  SCREEN_THICKNESS,
   COURT,
   HOOPS,
   RACK_CENTERS,
@@ -62,6 +65,11 @@ import {
 import { Basketballs } from "@/games/basketball/ball/Basketballs";
 import { BasketballHoop } from "@/games/basketball/hoop/BasketballHoop";
 import { CourtScreens } from "@/games/basketball/displays/CourtScreens";
+import { Weather } from "@/world/environment/weather/Weather";
+import { WeatherScreen } from "@/games/basketball/displays/WeatherScreen";
+import { TimeScreen } from "@/games/basketball/displays/TimeScreen";
+import { screenHousing } from "./boardHousing";
+import { DayClock } from "@/world/environment/sky/DayClock";
 
 extend({
   CylinderGeometry,
@@ -95,10 +103,23 @@ vi.mock("@/engine/networking/GameSyncProvider", () => ({
   }),
 }));
 
-async function setup(side = 0, lab = false) {
+async function setup(
+  side = 0,
+  lab = false,
+  clock?: DayClock,
+  weather?: Weather,
+) {
   // happy-dom has no layout or rasterizer. Supply the measured boxes
   // and a canvas stub, leaving the real DOM button, UVs and input path intact.
-  const ctx = new Proxy({}, { get: () => () => {} });
+  const ctx = new Proxy(
+    {},
+    {
+      get: (_, name) =>
+        name === "createLinearGradient"
+          ? () => ({ addColorStop() {} })
+          : () => {},
+    },
+  );
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
     ctx as ReturnType<HTMLCanvasElement["getContext"]>,
   );
@@ -167,6 +188,8 @@ async function setup(side = 0, lab = false) {
         ) : (
           <>
             <CourtScreens />
+            {clock && <TimeScreen clock={clock} />}
+            {weather && <WeatherScreen weather={weather} />}
             <BasketballHoop hoop={HOOPS[side]} />
             <Basketballs />
           </>
@@ -710,6 +733,136 @@ it.each([0, 1])(
     expect(api.heldEntityRef.current).toBe(held);
   },
 );
+
+it("keeps the control screen faces flat and the bevels smooth through the corners", () => {
+  const geometry = screenHousing();
+  onTestFinished(() => geometry.dispose());
+  geometry.computeBoundingBox();
+  const size = geometry.boundingBox!.getSize(new Vector3());
+  expect(size.x).toBeCloseTo(BOARD_WIDTH, 4);
+  expect(size.y).toBeCloseTo(BOARD_HEIGHT, 4);
+  expect(size.z).toBeCloseTo(0.025, 5);
+
+  const { position, normal } = geometry.attributes;
+  const n = new Vector3();
+  let flat = 0,
+    rounded = 0;
+  for (let i = 0; i < position.count; i++) {
+    n.fromBufferAttribute(normal, i);
+    expect(n.length()).toBeCloseTo(1, 5);
+    const z = position.getZ(i);
+    if (Math.abs(z) >= size.z / 2 - 1e-6) {
+      expect(n.z).toBeCloseTo(Math.sign(z), 5);
+      flat++;
+    } else if (Math.min(Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)) > 0.15) {
+      rounded++;
+    }
+  }
+  expect(flat).toBeGreaterThan(0);
+  expect(rounded).toBeGreaterThan(0);
+});
+
+it("mirrors the time panel on the left and shares weather changes from touch and trigger presses", async () => {
+  const weather = new Weather(8846, "clear");
+  weather.update(10000);
+  const clock = new DayClock();
+  const {
+    api: { screens },
+    scene,
+    camera,
+    step,
+  } = await setup(0, false, clock, weather);
+  const face = scene.getObjectByName("Weather")!;
+  const left = face.getWorldPosition(new Vector3());
+  const right = scene
+    .getObjectByName("Time of day")!
+    .getWorldPosition(new Vector3());
+  expect(left.x).toBeGreaterThan(COURT.x);
+  expect(left.x + right.x).toBeCloseTo(2 * COURT.x);
+  expect(left.y).toBeCloseTo(right.y);
+  expect(left.z).toBeCloseTo(right.z);
+  camera.position.copy(left);
+  camera.position.z -= 1.6;
+  camera.lookAt(left);
+  screens.pick(camera, 4 / 3, { active: false, x: 0, y: 0 }, () => false);
+  expect(screens.hovered?.face).toBe(face);
+  screens.capture({ action: "interact", down: true, time: 0 }, "keyboard")!();
+  step(0.35);
+  expect(screens.focused).toBe(true);
+  screens.pointer.set(0.61, 0.62);
+  const tap = screens.capture(
+    { action: "chargeThrow", down: true, time: 1 },
+    "touch",
+  )!;
+  screens.pointer.set(0.17, 0.35);
+  tap();
+  expect(weather.mode).toBe("storm");
+  const guest = new Weather();
+  guest.receive(sync.world.records("weather").get(0)!);
+  guest.update(15000);
+  weather.update(15000);
+  expect(guest.current).toEqual(weather.current);
+  expect(guest.current.rain).toBe(1);
+  screens.capture({ action: "fire", down: true, time: 2 }, "gamepad")!();
+  expect(weather.mode).toBe("auto");
+  expect(sync.world.records("weather").size).toBe(1);
+  expect(sync.world.records("time-of-day").size).toBe(0);
+  expect(clock.target).toBeNull();
+  sync.world.setRecord("weather", 0, guest.select("snow"));
+  expect(weather.mode).toBe("snow");
+});
+
+it("sets the room time with the slider on the second glass pane from the right", async () => {
+  const clock = new DayClock();
+  clock.update(0);
+  const { api, camera, scene, frame, step } = await setup(0, false, clock);
+  const { screens } = api;
+  const face = scene.getObjectByName("Time of day")!;
+  const center = face.getWorldPosition(new Vector3());
+  const paneWidth = (2 * COURT.halfLength) / COURT.windowPanes;
+  expect(center.x).toBeCloseTo(COURT.x - COURT.halfLength + 1.5 * paneWidth);
+  expect(BOARD_WIDTH).toBeLessThan(paneWidth);
+  const housing = face.parent!.getObjectByName(
+    "Control screen housing",
+  ) as Mesh;
+  housing.geometry.computeBoundingBox();
+  const bounds = housing.geometry.boundingBox!;
+  const back = housing.localToWorld(new Vector3(0, 0, bounds.min.z));
+  expect(back.z).toBeCloseTo(COURT.z + COURT.halfWidth, 5);
+  expect(center.z).toBeCloseTo(back.z - SCREEN_THICKNESS - 0.001, 5);
+  camera.position.set(center.x, center.y, center.z - 1.6);
+  camera.lookAt(center);
+  screens.pick(camera, 4 / 3, { active: false, x: 0, y: 0 }, () => false);
+  expect(screens.hovered?.face).toBe(face);
+  screens.capture({ action: "interact", down: true, time: 0 }, "keyboard")!();
+  step(0.35);
+  frame.buttons.fire = true;
+  step();
+  step();
+  frame.lookYaw = -0.38;
+  step();
+  expect(clock.target).toBeNull();
+  frame.buttons.fire = false;
+  step();
+  expect(clock.target).toBeCloseTo(18 * 60);
+  expect(clock.minutes).toBeCloseTo(6 * 60);
+  const changes = sync.world.records("time-of-day");
+  expect(changes.size).toBe(1);
+  const guest = new DayClock();
+  guest.receive(changes.get(0)!);
+  guest.update(1500);
+  expect(guest.minutes).toBeCloseTo(18 * 60);
+
+  // A touch tap can end before physics receives it. Use its original UV.
+  screens.pointer.set(0.5, 0.5);
+  const tap = screens.capture(
+    { action: "chargeThrow", down: true, time: 1 },
+    "touch",
+  )!;
+  screens.pointer.set(0.1, 0.5);
+  tap();
+  expect(clock.target).toBeCloseTo(12 * 60);
+});
 
 it("moves the cursor in focus without moving the player, then restores the eye and reticle", async () => {
   const { api, panel, button, camera, center, step, frame, dot, ring, prompt } =

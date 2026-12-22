@@ -11,6 +11,7 @@ import {
   type Camera,
 } from "three";
 import type { FacilityView } from "@/world/summit/architecture/visibility";
+import { Weather } from "../weather/Weather";
 import { landscapeHaze } from "./terrainFinish";
 import { randomStream } from "@/world/summit/architecture/geometry";
 import { pineAtlas, trunkX, varieties, whorls } from "./pineAtlas";
@@ -173,11 +174,10 @@ export interface Pine {
   height: number;
   near: boolean;
 }
-export function plantPines(sites: Pine[]) {
+export function plantPines(sites: Pine[], weather = new Weather()) {
   const random = randomStream(97);
   const meshes: InstancedMesh<BufferGeometry, MeshLambertMaterial>[] = [];
   const updates: ((camera: Camera, view: FacilityView) => void)[] = [];
-  const breeze = { value: 0 };
   const materials = [false, true].map((near) => {
     const leaves = new MeshLambertMaterial({
       map: pineAtlas(!near),
@@ -186,18 +186,20 @@ export function plantPines(sites: Pine[]) {
       vertexColors: true,
     });
     leaves.onBeforeCompile = (shader) => {
-      landscapeHaze(shader);
-      shader.uniforms.windTime = breeze;
+      landscapeHaze(shader, weather);
+      shader.uniforms.windMotion = { value: weather.motion };
       shader.vertexShader =
-        "uniform float windTime;\n" +
+        "uniform vec4 windMotion, surfaceWeather;\n" +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
           `
        #include <begin_vertex>
        vec2 root=instanceMatrix[3].xz;
-       float phase=dot(root,vec2(.28,.19))+windTime*1.64;
-       float gust=sin(phase)+.45*sin(2.19*phase+position.y*6.);
-       transformed.xz+=vec2(.004,.002)*position.y*position.y*gust;
+       float phase=dot(root,vec2(.28,.19))+windMotion.x*1.6689711;
+       float gust=sin(phase)+.45*sin(2.*phase+position.y*6.);
+       // Bend in world space, regardless of each instance's rotation.
+       vec2 wind=vec2(1.,.25)*mat2(normalize(instanceMatrix[0].xz),normalize(instanceMatrix[2].xz));
+       transformed.xz+=wind*(.001+.007*surfaceWeather.z)*position.y*position.y*(.55+gust);
      `,
         );
       // Preserve outward foliage normals on the back of a two-sided spray.
@@ -208,6 +210,8 @@ export function plantPines(sites: Pine[]) {
         vec4 spray=texture2D(map,vMapUv);
         float grooves=sin(102.*vMapUv.x + 3.*vMapUv.y);
         vec4 bark=vec4(vec3(.11,.072,.047)*(.9+.18*grooves),1.);
+        float snow=surfaceWeather.y*smoothstep(.18,.73,spray.g+.23*grooves);
+        spray.rgb=mix(spray.rgb,vec3(.71,.79,.84),snow*.68);
         diffuseColor *= vMapUv.y<0. ? bark : spray;
       `,
         )
@@ -266,7 +270,7 @@ export function plantPines(sites: Pine[]) {
         cell.box.union(
           box
             .copy(geometry.boundingBox!)
-            .expandByScalar(0.012)
+            .expandByScalar(0.02)
             .applyMatrix4(pose),
         );
       });
@@ -312,7 +316,6 @@ export function plantPines(sites: Pine[]) {
     }
   return {
     meshes,
-    breeze,
     update(camera: Camera, view: FacilityView) {
       for (const update of updates) update(camera, view);
     },

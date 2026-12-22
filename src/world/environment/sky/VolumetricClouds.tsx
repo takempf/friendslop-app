@@ -90,6 +90,8 @@ function createResources(sky: Daylight, hdr: boolean): CloudResources {
       sun: sky.uniforms.sun,
       moon: sky.uniforms.moon,
       skyTime: sky.uniforms.skyTime,
+      deck: { value: sky.weather.clouds },
+      weatherSky: sky.uniforms.weatherSky,
       cloudLight: { value: sky.cloudLight },
       cloudAmbient: { value: sky.cloudAmbient },
     },
@@ -219,6 +221,8 @@ export function VolumetricClouds({
     } = resources;
 
     let lastMarch = -Infinity;
+    let lastCover = -1;
+    let lastPhase = -1;
     // eslint-disable-next-line react-hooks/immutability
     compositeMesh.onBeforeRender = (
       renderer: WebGLRenderer,
@@ -251,12 +255,16 @@ export function VolumetricClouds({
         compositeMaterial.uniforms.uTexelSize.value.set(1 / width, 1 / height);
       } else if (
         now - lastMarch < 62.5 &&
+        Math.abs(lastCover - sky.weather.clouds.x) < 0.025 &&
+        Math.abs(lastPhase - sky.uniforms.skyTime.value.x) < 0.01 &&
         uCameraWorld.value.equals(camera.matrixWorld) &&
         uInvProjection.value.equals(camera.projectionMatrixInverse)
       ) {
         return;
       }
       lastMarch = now;
+      lastCover = sky.weather.clouds.x;
+      lastPhase = sky.uniforms.skyTime.value.x;
       uInvProjection.value.copy(camera.projectionMatrixInverse);
       uCameraWorld.value.copy(camera.matrixWorld);
 
@@ -268,7 +276,7 @@ export function VolumetricClouds({
     return (): void => {
       compositeMesh.onBeforeRender = (): void => {};
     };
-  }, [resources, targetHeight]);
+  }, [resources, targetHeight, sky]);
 
   return <primitive object={resources.compositeMesh} />;
 }

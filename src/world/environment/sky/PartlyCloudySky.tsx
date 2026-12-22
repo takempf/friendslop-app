@@ -1,4 +1,11 @@
-import { useState, useEffect, useLayoutEffect, useRef, type JSX } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type JSX,
+} from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   BackSide,
@@ -24,22 +31,31 @@ export function PartlyCloudySky({
   sky,
   casters,
   moonSurface,
+  sunMask = false,
   time = Date.now,
 }: {
   sky: Daylight;
   casters: Scene;
   moonSurface: Texture;
+  sunMask?: boolean;
   time?: () => number;
 }): JSX.Element {
-  const [uniforms] = useState(() => ({
-    ...sky.uniforms,
-    moonSurface: { value: moonSurface },
-  }));
+  const uniforms = useMemo(
+    () => ({
+      ...sky.uniforms,
+      moonSurface: { value: moonSurface },
+      sunMask: { value: sunMask },
+    }),
+    [sky, moonSurface, sunMask],
+  );
   const [target] = useState(() => new Object3D());
   const keyLight = useRef<DirectionalLight>(null);
   const fill = useRef<HemisphereLight>(null);
   useFrame(() => {
-    sky.update(time());
+    sky.update(
+      time(),
+      gameConfig.stormLightning && gameConfig.effects !== "off",
+    );
     if (keyLight.current) {
       const light = keyLight.current;
       light.position
@@ -84,7 +100,7 @@ export function PartlyCloudySky({
         shadow-mapSize-height={size || 1024}
       />
 
-      <Landscape>
+      <Landscape sky={sky}>
         <mesh frustumCulled={false} renderOrder={100}>
           <boxGeometry />
           <shaderMaterial

@@ -2,7 +2,7 @@ import { useContext, useMemo, type RefObject } from "react";
 import { useRapier } from "@react-three/rapier";
 import {
   BALL_COUNT,
-  BOARD_THICKNESS,
+  SCREEN_THICKNESS,
   BOARD_WIDTH,
   COURT,
   HOOPS,
@@ -137,7 +137,7 @@ export function CourtScreens() {
           position={[
             rack + Math.sign(COURT.x - rack) * offset,
             centerY,
-            COURT.entryZ + BOARD_THICKNESS / 2,
+            COURT.entryZ + SCREEN_THICKNESS / 2,
           ]}
           content={panels[side]}
           onReset={reset}

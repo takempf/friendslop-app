@@ -1,5 +1,6 @@
 import { resolveOcclusion } from "./occlusionShader";
 import { resolveDust } from "@/engine/rendering/impactDust";
+import { glareFragment } from "./sunGlare";
 
 export const ditherVert = /* glsl */ `
   varying vec2 vUv;
@@ -28,6 +29,7 @@ export const fragDither = /* glsl */ `
   const vec3 LUMA = vec3(0.299, 0.587, 0.114);
   ${resolveOcclusion}
   ${resolveDust}
+  ${glareFragment}
 
   // --- FXAA ---
   const float FXAA_SPAN_MAX   = 8.0;
@@ -92,6 +94,7 @@ export const fragDither = /* glsl */ `
       color = shadeContacts(color, vUv);
     #endif
     if (dustTexel.x > 0.) color = blendDust(color, vUv);
+    color += sunGlare();
     if (ditherEnabled > 0.5) {
       // Quantize at the scene's pixel grid before enlargement. Keep the
       // intermediate in linear light for reconstruction and phosphor glow.

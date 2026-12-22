@@ -1,3 +1,8 @@
+import {
+  solarBloom,
+  sunRadius,
+} from "@/engine/rendering/postprocessing/sunGlare";
+
 // Camera-centred box at far depth. Opaque terrain rejects sky fragments early.
 export const skyVertex = /* glsl */ `
   varying vec3 vRay;
@@ -8,12 +13,26 @@ export const skyVertex = /* glsl */ `
   }
 `;
 
+export const sheetLightning = /* glsl */ `
+  vec3 sheetLight(vec3 dir, vec4 weather) {
+    // A distant patch of lit cloud. No exposure change or light on the court.
+    vec2 delta=dir.xy-vec2(weather.w,.27);
+    float falloff=max(0.,1.-5.*dot(delta,delta))*smoothstep(.0,.25,dir.y);
+    return vec3(.13,.17,.25)*weather.z*falloff*falloff;
+  }
+`;
+
 // Adapted from the cerrito-3d dome and sky. Evaluate scattering only on
 // visible rays, in linear light, before Three applies the scene colour space.
 export const skyFragment = /* glsl */ `
   uniform vec3 sun, moon, horizon, sunlight;
   uniform sampler2D moonSurface;
+  uniform bool sunMask;
+  uniform vec4 weatherSky;
+  uniform mat4 projectionMatrix;
   varying vec3 vRay;
+  ${solarBloom}
+  ${sheetLightning}
 
   vec3 atmosphere(vec3 dir,float day) {
     float y=max(dir.y,0.);
@@ -78,14 +97,28 @@ export const skyFragment = /* glsl */ `
     vec3 dir=normalize(vRay);
     float day=smoothstep(-.14,.14,sun.y);
     vec3 light=atmosphere(dir,day);
-    float r=length(dir-sun)/.011;
+    float r=length(dir-sun)/${sunRadius};
     float edge=max(.001,.5*fwidth(r));
     float limb=.52+.48*sqrt(max(0.,1.-r*r));
     float disc=1.-smoothstep(1.-edge,1.+edge,r);
     float halo=exp(-.105*r)*(1.-smoothstep(28.,45.,r));
-    light+=sunlight*smoothstep(-.018,.014,sun.y)*(2.1/(1.+r*r)+.72*halo+10.*disc*limb);
+    float rise=smoothstep(0.,.08,sun.y);
+    light+=sunlight*smoothstep(-.018,.014,sun.y)*(3.5/(1.+r*r)+.86*halo+14.*disc*limb);
+    // Direct-to-canvas settings have no scene texture. Keep the same glare
+    // on visible sky fragments and leave canvas alpha fully opaque.
+    if (!sunMask && rise>0. && r<70.) {
+      vec2 p=(mat3(viewMatrix)*(dir-sun)).xy;
+      p*=r/max(.00001,length(p)) * max(1.,projectionMatrix[1][1]*.5);
+      light+=solarBloom(p)*smoothstep(.055,.14,sun.y);
+    }
     light+=lunarDisc(dir,day)*smoothstep(0.,.024,dir.y);
-    gl_FragColor=vec4(light,1.);
+    // A diffuse sky remains behind the march, including on low settings.
+    float overcast=weatherSky.x;
+    vec3 deck=horizon*mix(1.,.42,smoothstep(.0,.75,dir.y));
+    float gap=1.-overcast;
+    light=mix(deck,light,gap);
+    light+=sheetLight(dir,weatherSky);
+    gl_FragColor=vec4(light,sunMask ? 1.-disc*rise*gap : 1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));

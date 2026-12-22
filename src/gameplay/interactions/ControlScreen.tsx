@@ -13,14 +13,16 @@ import {
 } from "three";
 import {
   BOARD_HEIGHT,
-  BOARD_THICKNESS,
+  SCREEN_THICKNESS,
   BOARD_WIDTH,
 } from "@/constants/basketball";
 import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
 import { impactRef } from "@/gameplay/impacts/impactSurface";
-import { board, extrusion, roundedRect } from "./boardHousing";
+import { roundedRect, screenHousing } from "./boardHousing";
 import { createControlDisplay, type ControlContent } from "./display";
+import type { WorldScreen } from "./WorldScreens";
 
+const housing = screenHousing();
 const width = BOARD_WIDTH - 0.08;
 const height = BOARD_HEIGHT - 0.08;
 
@@ -58,11 +60,29 @@ function makeFace(map: Texture) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.arrow = { value: arrow };
     shader.uniforms.cursor = { value: cursor };
+    // Reflect the unnormalized view vector at the flat panel, then blur
+    // the room down to the broad light of the ceiling. The display stays
+    // self-lit underneath the coating, including the cursor.
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec4 vReflection;",
+      )
+      .replace(
+        "#include <project_vertex>",
+        `
+        #include <project_vertex>
+        vec3 ray = (modelMatrix * vec4(transformed, 1.)).xyz - cameraPosition;
+        vec3 panelNormal = normalize(modelMatrix[2].xyz);
+        vReflection = vec4(reflect(ray, panelNormal), -dot(ray, panelNormal));
+      `,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `
       #include <common>
+      varying vec4 vReflection;
       uniform sampler2D arrow;
       uniform vec3 cursor;
     `,
@@ -77,11 +97,16 @@ function makeFace(map: Texture) {
         vec4 ink = texture2D(arrow, uv);
         if (all(lessThan(abs(uv - .5), vec2(.5)))) diffuseColor.rgb = mix(diffuseColor.rgb, ink.rgb, ink.a);
       }
+      vec4 reflected = vReflection / length(vReflection.xyz);
+      float grazing = 1. - clamp(reflected.w, 0., 1.);
+      float ceiling = smoothstep(-.3, .6, reflected.y);
+      float sheen = (.003 + .014 * ceiling) * (1. + 4. * grazing * grazing);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.83, .91, 1.), sheen);
     `,
       );
   };
   const face = new Mesh(geometry, material);
-  face.position.z = BOARD_THICKNESS / 2 + 0.002;
+  face.position.z = SCREEN_THICKNESS / 2 + 0.001;
   return {
     face,
     cursor,
@@ -93,6 +118,13 @@ function makeFace(map: Texture) {
   };
 }
 
+type ScreenDisplay = ReturnType<typeof createControlDisplay> &
+  Pick<WorldScreen, "press">;
+type CustomContent = {
+  title: string;
+  createDisplay: () => ScreenDisplay;
+};
+
 export function ControlScreen({
   position,
   yaw = 0,
@@ -103,21 +135,31 @@ export function ControlScreen({
   position: [number, number, number];
   yaw?: number;
   tilt?: number;
-  content: ControlContent;
-  onReset: () => void;
-}) {
+} & (
+  | { content: ControlContent; onReset: () => void }
+  | { content: CustomContent; onReset?: never }
+)) {
   const { screens } = useEquipment();
-  const reset = useEffectEvent(onReset);
+  const reset = useEffectEvent(() => onReset?.());
   const mount = useRef<Group>(null);
   const update = useRef<((dt: number) => void) | null>(null);
 
   useLayoutEffect(() => {
-    const display = createControlDisplay(content, () => reset());
+    const display: ScreenDisplay =
+      "createDisplay" in content
+        ? content.createDisplay()
+        : createControlDisplay(content, () => reset());
     const { face, cursor, dispose } = makeFace(display.map);
     face.name = content.title;
     mount.current!.add(face);
     face.updateWorldMatrix(true, false);
-    const panel = { face, width, height, buttonAt: display.buttonAt };
+    const panel = {
+      face,
+      width,
+      height,
+      buttonAt: display.buttonAt,
+      press: display.press,
+    };
     const unregister = screens.register(panel);
     update.current = (dt) => {
       const pointer = screens.hovered === panel ? screens.pointer : null;
@@ -149,17 +191,16 @@ export function ControlScreen({
     >
       <CuboidCollider
         ref={impactRef("enamel")}
-        args={[BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BOARD_THICKNESS / 2]}
+        args={[BOARD_WIDTH / 2, BOARD_HEIGHT / 2, SCREEN_THICKNESS / 2]}
         restitution={0.5}
       />
       <group ref={mount}>
         <mesh
           name="Control screen housing"
-          position-z={-extrusion.depth / 2}
+          geometry={housing}
           castShadow
           receiveShadow
         >
-          <extrudeGeometry args={[board, extrusion]} />
           <meshStandardMaterial
             color="#424954"
             roughness={0.36}

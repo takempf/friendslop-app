@@ -25,6 +25,7 @@ export interface WorldScreen {
   width: number;
   height: number;
   buttonAt: (pointer: Vector2) => HTMLButtonElement | null;
+  press?: (point: Vector2, action: "fire" | "chargeThrow") => void;
 }
 
 export class WorldScreens {
@@ -112,6 +113,12 @@ export class WorldScreens {
     if (action === "fire" || (action === "chargeThrow" && device === "touch")) {
       const button = panel.buttonAt(this.pointer);
       if (button) return () => button.click();
+      if (panel.press) {
+        const point = this.pointer.clone();
+        return () => {
+          if (this.panels.has(panel)) panel.press?.(point, action);
+        };
+      }
     }
   }
 

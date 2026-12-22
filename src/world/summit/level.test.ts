@@ -56,6 +56,8 @@ import { plates } from "./plates";
 import { batchRoom, surfaceQuery } from "./architecture/geometry";
 import { bakeSpill } from "./lighting/lighting";
 import { createLandscape, WATER_Y } from "@/world/environment/terrain/terrain";
+import { gameCamera } from "@/app/camera";
+import { Weather } from "@/world/environment/weather/Weather";
 import { Daylight, DAY_MS } from "@/world/environment/sky/Daylight";
 
 let world: RAPIER.World;
@@ -1159,7 +1161,7 @@ it("bakes distinct light spill into the white atrium floor by each gate", () => 
   meshes.forEach(({ geometry }) => geometry.dispose());
 });
 
-it("places the valley below the summit and the forest outside the shell", () => {
+it("keeps the caldera in camera range and the forest outside the shell", () => {
   const view = createLandscape();
   const position = view.terrain.attributes.position;
   let below = 0,
@@ -1171,7 +1173,8 @@ it("places the valley below the summit and the forest outside the shell", () => 
       z = position.getZ(i);
     if (y < WATER_Y) below++;
     const distance = Math.hypot(x - 6, z + 16);
-    if (y > 8) nearestPeak = Math.min(nearestPeak, distance);
+    // The main island has hills of its own, up to 39 m above the court.
+    if (y > 45) nearestPeak = Math.min(nearestPeak, distance);
     farthest = Math.max(farthest, Math.hypot(distance, y));
     if (
       y >= 0 &&
@@ -1184,9 +1187,9 @@ it("places the valley below the summit and the forest outside the shell", () => 
       throw Error("Terrain intersects building");
   }
   expect(below).toBeGreaterThan(0);
-  expect(nearestPeak).toBeGreaterThan(800);
-  expect(nearestPeak).toBeLessThan(1100);
-  expect(farthest).toBeGreaterThan(1500);
+  expect(nearestPeak).toBeGreaterThan(1000);
+  expect(nearestPeak).toBeLessThan(1300);
+  expect(farthest).toBeGreaterThan(2100);
   // Include the view from the opposite end of any room, even when
   // looking directly across the summit. GameCanvas projects this distance.
   const offset = Math.max(
@@ -1198,7 +1201,7 @@ it("places the valley below the summit and the forest outside the shell", () => 
       ),
     ),
   );
-  expect(farthest + offset).toBeLessThan(2000);
+  expect(farthest + offset).toBeLessThan(gameCamera.far);
   // Smooth shared normals and a triangle budget that includes all instances.
   const normals = view.terrain.attributes.normal;
   let minUp = 1;
@@ -1218,7 +1221,8 @@ it("places the valley below the summit and the forest outside the shell", () => 
   for (const trees of view.forest)
     for (let i = 0; i < trees.count; i++) {
       trees.getMatrixAt(i, transform);
-      const [x, , z] = transform.elements.slice(12);
+      const [x, y, z] = transform.elements.slice(12);
+      if (y <= WATER_Y) throw Error("Submerged tree");
       const distance = Math.hypot(x - 6, z + 16);
       if (distance > 300) farTrees.push(distance);
       if (
@@ -1230,15 +1234,15 @@ it("places the valley below the summit and the forest outside the shell", () => 
       )
         throw Error("Tree intersects building");
     }
-  // The opposite wooded ridge should be about a kilometre from the summit.
-  expect(farTrees.length).toBeGreaterThan(300);
-  expect(Math.min(...farTrees)).toBeGreaterThan(900);
-  expect(Math.max(...farTrees)).toBeLessThan(1100);
+  // Forest reaches both the satellite island and the surrounding rim.
+  expect(farTrees.filter((d) => d < 720).length).toBeGreaterThan(1000);
+  expect(farTrees.filter((d) => d > 1000).length).toBeGreaterThan(1000);
+  expect(Math.max(...farTrees) + offset).toBeLessThan(gameCamera.far);
   view.dispose();
 });
 it("repeats the same solar orbit and fog for late joins while preserving indoor fill at night", () => {
-  const sky = new Daylight(),
-    late = new Daylight();
+  const sky = new Daylight(new Weather(8846, "clear")),
+    late = new Daylight(new Weather(8846, "clear"));
   sky.update(DAY_MS / 4);
   const noon = sky.ambient;
   const haze = sky.fog.color.clone();
@@ -1257,8 +1261,8 @@ it("repeats the same solar orbit and fog for late joins while preserving indoor 
   expect(late.uniforms.horizon.value.equals(sky.fog.color)).toBe(true);
 });
 
-it("tracks the illuminated moon at night and repeats moon and wind together", () => {
-  const sky = new Daylight();
+it("tracks the illuminated moon at night and repeats its orbit", () => {
+  const sky = new Daylight(new Weather(8846, "clear"));
   const night = 0.75 * DAY_MS;
   sky.update(night);
   const moon = sky.moon.clone();

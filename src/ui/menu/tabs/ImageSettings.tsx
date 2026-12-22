@@ -52,9 +52,14 @@ export function World({ height }: { height: number }) {
         onChange={(v) => updateConfig("effects", v)}
       />
       <span className={styles.hint}>
-        Controls dust, sparks, smoke and splinters. Physical debris and hit
-        feedback stay active.
+        Controls rain, snow, dust, sparks, smoke and splinters. Physical debris
+        and hit feedback stay active.
       </span>
+      <Toggle
+        name="stormLightning"
+        label="Storm lightning"
+        hint="Occasionally light up distant clouds during storms."
+      />
       <Picker
         label="Texture filtering"
         value={gameConfig.anisotropy}

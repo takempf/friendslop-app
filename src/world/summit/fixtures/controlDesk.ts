@@ -1,7 +1,7 @@
 import { BufferGeometry, ExtrudeGeometry, Float32BufferAttribute } from "three";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { roundedRect } from "@/gameplay/interactions/boardHousing";
-import { BOARD_THICKNESS, BOARD_WIDTH } from "@/constants/basketball";
+import { SCREEN_THICKNESS, BOARD_WIDTH } from "@/constants/basketball";
 import { LAB } from "@/constants/lab";
 import type { Point, Room } from "@/world/summit/layout";
 
@@ -126,7 +126,7 @@ export function controlDesk(room: Room, [x, y, z]: Point) {
 
   // Seat the pivot 1 cm into the back of the tilted enclosure.
   const radius = 0.08;
-  const offset = BOARD_THICKNESS / 2 + radius - 0.01;
+  const offset = SCREEN_THICKNESS / 2 + radius - 0.01;
   const pivotX = -Math.cos(LAB.screenTilt) * offset;
   const pivotY = y - Math.sin(LAB.screenTilt) * offset;
   room.solidMesh(

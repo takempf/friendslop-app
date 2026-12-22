@@ -1,6 +1,8 @@
 import { Color, FogExp2, MathUtils, Vector2, Vector3 } from "three";
+import { Weather } from "../weather/Weather";
+import { DAY_MS, DayClock } from "./DayClock";
 
-export const DAY_MS = 16 * 60 * 1000;
+export { DAY_MS };
 const cycle = 12 * DAY_MS;
 const tau = Math.PI * 2;
 const { smoothstep } = MathUtils;
@@ -19,29 +21,41 @@ const skyLight = new Color("#d6e8ff"),
 /** A shared game clock drives the atmosphere, luminaires and cloud motion.
  * Keep GPU time small even after a long session. */
 export class Daylight {
+  readonly weather: Weather;
+  readonly clock = new DayClock();
   readonly sun = new Vector3();
   readonly moon = new Vector3();
   readonly lightDirection = new Vector3();
   readonly lightColor = new Color();
   readonly cloudLight = new Color();
+  readonly rainLight = new Color();
   readonly cloudAmbient = new Color();
   readonly ambientColor = new Color();
   // The shared atmosphere stays present at night and with clouds disabled.
   readonly fog = new FogExp2(0, 0.00066);
-  readonly uniforms = {
-    sun: { value: this.sun },
-    moon: { value: this.moon },
-    horizon: { value: this.fog.color },
-    sunlight: { value: new Color() },
-    // A vector keeps the same reference when R3F copies uniform descriptors.
-    skyTime: { value: new Vector2() },
-  };
+  readonly uniforms;
+  constructor(weather = new Weather()) {
+    this.weather = weather;
+    this.uniforms = {
+      weatherSky: { value: weather.sky },
+      sun: { value: this.sun },
+      moon: { value: this.moon },
+      horizon: { value: this.fog.color },
+      sunlight: { value: new Color() },
+      // A vector keeps the same reference when R3F copies uniform descriptors.
+      skyTime: { value: new Vector2() },
+    };
+  }
   intensity = 0;
   ambient = 0;
   night = 0;
 
-  update(epochMs: number) {
-    const angle = ((epochMs % DAY_MS) * tau) / DAY_MS;
+  update(epochMs: number, lightning = true) {
+    this.weather.update(epochMs, lightning);
+    const solarTime = this.clock.update(epochMs);
+    const angle = ((solarTime % DAY_MS) * tau) / DAY_MS;
+    // A time change moves both orbits. Wind, star twinkle and the lunar
+    // phase keep their usual pace during the transition.
     const phase = (epochMs % cycle) / cycle;
     this.uniforms.skyTime.value.set(angle, phase);
     this.sun
@@ -76,8 +90,8 @@ export class Daylight {
     this.lightColor.copy(
       elevation > 0 ? this.uniforms.sunlight.value : moonlight,
     );
-    this.intensity =
-      direct * 2.4 + silver * 0.34 * (1 - smoothstep(elevation, -0.11, 0));
+    const moonStrength = silver * (1 - smoothstep(elevation, -0.11, 0));
+    this.intensity = direct * 2.4 + moonStrength * 0.34;
     this.ambientColor
       .copy(moonlight)
       .lerp(skyLight, day)
@@ -90,6 +104,27 @@ export class Daylight {
       moonlight,
       silver * 0.15 * (1 - smoothstep(elevation, -0.22, -0.12)),
     );
+    const { x: overcast, y: storm } = this.weather.sky;
+    const { snow } = this.weather.current;
+    // Keep the indoor fog density and panel lighting independent of the
+    // ground layer. Even with the march disabled, glass reflects this sky.
+    this.intensity *= 1 - 0.94 * overcast - 0.055 * storm;
+    this.ambient *= 1 + day * (0.065 * overcast - 0.26 * storm + 0.11 * snow);
+    this.ambientColor.lerp(skyLight, day * overcast * 0.8);
+    this.fog.color
+      .lerp(nightHaze, overcast * (1 - day) * 0.6)
+      .lerp(dayHaze, overcast * day * 0.84)
+      .multiplyScalar(1 - 0.27 * overcast - 0.43 * storm + 0.44 * snow);
+    // A broad patch of brighter cloud remains around the source even when
+    // the disc is hidden. Precompute its colour and strength once per frame.
+    const sheen =
+      elevation > 0
+        ? 1.6 * smoothstep(elevation, 0, 0.125)
+        : 0.65 * moonStrength;
+    this.rainLight
+      .copy(this.lightColor)
+      .multiplyScalar(sheen * (1 - 0.35 * overcast - 0.29 * storm));
+    this.cloudLight.multiplyScalar(1 - 0.73 * overcast - 0.23 * storm);
     this.cloudAmbient.copy(this.fog.color).multiplyScalar(0.17 + day * 0.28);
   }
 }

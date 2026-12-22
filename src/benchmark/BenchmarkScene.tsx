@@ -13,6 +13,7 @@ import {
   type RapierRigidBody,
 } from "@react-three/rapier";
 import { Vector3 } from "three";
+import type { Weather } from "@/world/environment/weather/Weather";
 import { GameScene } from "@/app/GameScene";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import type { PlayerController } from "@/gameplay/player/PlayerController";
@@ -96,10 +97,12 @@ function ReplayPlayer({
 
 export function BenchmarkScene({
   run,
+  weather,
   sceneHeight = benchmarkHeight,
   outputHeight = benchmarkHeight,
 }: {
   run: Replay;
+  weather?: Weather;
   sceneHeight?: number;
   outputHeight?: number;
 }) {
@@ -112,6 +115,7 @@ export function BenchmarkScene({
           outputHeight={outputHeight}
           benchmark={{
             now: run.now,
+            weather,
             skyTime: run.skyTime,
             props: run.props,
             player: <FirstPersonPlayer active controller={ReplayPlayer} />,

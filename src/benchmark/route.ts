@@ -16,7 +16,7 @@ import { materialBurst, materialView } from "./materials";
 import { timber, timberView } from "./timber";
 
 export { budgetMs, longFrameMs } from "@/utils/frameTiming";
-const startTime = DAY_MS * 0.18;
+export const startTime = DAY_MS * 0.18;
 export const benchmarkHeight = 1440;
 export const defaultFrames = 240;
 export const warmupFrames = 24;

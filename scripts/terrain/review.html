@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Summit · Caldera studies</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f5f3eb;
+        color: #163b3d;
+        font:
+          16px/1.45 system-ui,
+          sans-serif;
+      }
+      header {
+        background: #102b32;
+        color: #fff;
+        padding: 23px max(4vw, calc((100vw - 1490px) / 2));
+      }
+      h1 {
+        margin: 5px 0;
+        font-size: clamp(26px, 3vw, 42px);
+        line-height: 1.15;
+        letter-spacing: -0.04em;
+      }
+      header span {
+        color: #a1d8c7;
+        text-transform: uppercase;
+        letter-spacing: 0.13em;
+        font-size: 0.78rem;
+        font-weight: 700;
+      }
+      p {
+        margin: 8px 0;
+      }
+      main {
+        max-width: 1560px;
+        margin: auto;
+        padding: 16px 3vw;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 6px 0 12px;
+      }
+      button,
+      select {
+        font: inherit;
+        font-weight: 600;
+        background: transparent;
+        color: inherit;
+        border: 1px solid #8ea59a;
+        padding: 7px 12px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      button[aria-pressed="true"],
+      button:hover {
+        background: #116c64;
+        color: #fff;
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #e3794d;
+      }
+      #pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 24px;
+      }
+      .study {
+        min-width: 0;
+      }
+      select {
+        width: 100%;
+        font-size: 1.2rem;
+        border: 0;
+        border-bottom: 2px solid #729b8e;
+        border-radius: 0;
+        margin: 6px 0 12px;
+        padding-left: 0;
+      }
+      .map,
+      .eye {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .eye {
+        margin-top: 6px;
+      }
+      figure {
+        margin: 0;
+      }
+      #note,
+      figcaption,
+      footer {
+        color: #436269;
+        font-size: 0.94rem;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 12px;
+        margin: 14px 0;
+      }
+      dt {
+        font-size: 0.68rem;
+        letter-spacing: 0.07em;
+        font-weight: 700;
+        color: #456b68;
+      }
+      dd {
+        margin: 0;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      footer {
+        border-top: 1px solid #a0b7ab;
+        margin: 18px 0;
+        padding-top: 10px;
+      }
+      @media (max-width: 670px) {
+        #pair {
+          grid-template-columns: 1fr;
+        }
+        dl {
+          font-size: 0.85rem;
+        }
+        nav button {
+          font-size: 0.86rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <span>Summit &nbsp; / &nbsp; Terrain study</span>
+      <h1>Compare the ten calderas</h1>
+      <p>
+        Pick a run on each side. Change the stage to see how both landscapes
+        formed.
+      </p>
+    </header>
+    <main>
+      <nav aria-label="Formation stage"></nav>
+      <p id="note"></p>
+      <section id="pair"></section>
+      <footer>
+        <p>
+          North is up. The orange dot marks the court, which looks south. On the
+          island detail, the dotted line crosses the narrowest gap. It does not
+          establish a bridge alignment.
+        </p>
+        <p>
+          All distances are estimates from a 6 m grid. The lower strips show
+          sightlines through the final heightfield with estimated canopy cover.
+          These are simulation previews. No game mesh has been generated for
+          these runs.
+        </p>
+      </footer>
+    </main>
+    <script>
+      const runs = /*GENERATED*/ [];
+      const stages = [
+        [
+          "base",
+          "Base",
+          "Inherited slopes and rock surface before the volcano grew.",
+        ],
+        [
+          "volcano",
+          "Volcano",
+          "Overlapping deposits build the volcano. Runoff starts cutting into its flanks.",
+        ],
+        [
+          "collapse",
+          "Collapse",
+          "The roof subsides within the ring fault. Wall debris spreads across the floor.",
+        ],
+        [
+          "vents",
+          "Islands",
+          "The central platform rises and lava flows spread from new vents. The low ground will flood.",
+        ],
+        [
+          "eroded",
+          "Erosion",
+          "The exposed relief after runoff, sediment transport and slope failure. Water is hidden to show the basin floor.",
+        ],
+        [
+          "lake",
+          "Lake",
+          "Connected water at the modelled balance of runoff, precipitation, evaporation and leakage. Lighter blue marks shallows.",
+        ],
+        [
+          "forest",
+          "Whole basin",
+          "Evergreen cover responds to moisture, slope, elevation and seed dispersal. Each map spans 4.36 km.",
+        ],
+        [
+          "zoom",
+          "Island detail",
+          "The same 1.68 km window for every run. Compare the shape of the cove, the water gap and the smaller island.",
+        ],
+      ];
+      const panels = [0, 1].map((index) => {
+        const panel = document.createElement("article");
+        panel.className = "study";
+        panel.innerHTML =
+          '<select aria-label="Run ' +
+          (index + 1) +
+          '"></select><img class="map"><figure><img class="eye"><figcaption>From the court · 110° horizontal view</figcaption></figure><dl></dl>';
+        const menu = panel.querySelector("select");
+        for (const run of runs)
+          menu.add(new Option(run.id + "   " + run.name, run.id));
+        menu.selectedIndex = index;
+        menu.onchange = update;
+        document.querySelector("#pair").append(panel);
+        return panel;
+      });
+      let current = "zoom";
+      const buttons = stages.map(([key, label]) => {
+        const button = document.createElement("button");
+        button.textContent = label;
+        button.onclick = () => {
+          current = key;
+          update();
+        };
+        document.querySelector("nav").append(button);
+        return button;
+      });
+      function update() {
+        const stage = stages.findIndex(([key]) => current === key);
+        buttons.forEach((button, i) =>
+          button.setAttribute("aria-pressed", String(i === stage)),
+        );
+        document.querySelector("#note").textContent = stages[stage][2];
+        panels.forEach((panel) => {
+          const run = runs[panel.querySelector("select").selectedIndex];
+          const map = panel.querySelector(".map");
+          map.src = run.images[current];
+          map.alt = run.name + " · " + stages[stage][1];
+          const eye = panel.querySelector(".eye");
+          eye.src = run.images.eye;
+          eye.alt = run.name + " from the court";
+          panel.querySelector("dl").innerHTML = run.items
+            .map(
+              ([label, value]) =>
+                "<div><dt>" + label + "</dt><dd>" + value + "</dd></div>",
+            )
+            .join("");
+        });
+      }
+      update();
+    </script>
+  </body>
+</html>

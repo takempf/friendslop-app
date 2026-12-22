@@ -234,7 +234,7 @@ function court() {
     x - halfLength,
     x + halfLength,
     courtHeight,
-    18,
+    COURT.windowPanes,
   );
   // The steel surround sits against the ceiling, including over the glazing.
   // Leave the last few millimetres for the continuous LED face.

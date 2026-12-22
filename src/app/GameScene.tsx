@@ -31,6 +31,7 @@ interface GameSceneProps {
   children?: ReactNode;
   benchmark?: {
     skyTime: () => number;
+    weather?: Daylight["weather"];
     now: () => number;
     player: ReactNode;
     props: RefObject<SummitProps | null>;
@@ -63,16 +64,26 @@ function LoadedScene({
   const [palette] = useState(makePalette);
   const [architecture] = useState(() => createArchitecture(palette));
   useEffect(() => () => architecture.dispose(), [architecture]);
-  const [sky] = useState(() => new Daylight());
+  const [sky] = useState(() => new Daylight(benchmark?.weather));
   useEffect(() => () => palette.dispose(), [palette]);
   const filtering = gameConfig.anisotropy;
   useEffect(() => palette.setAnisotropy(filtering), [palette, filtering]);
+  const post =
+    sceneHeight !== outputHeight ||
+    gameConfig.antiAliasing !== "off" ||
+    gameConfig.sharpness > 0 ||
+    gameConfig.brightness !== 1 ||
+    gameConfig.gamma !== 1 ||
+    gameConfig.crtEnabled ||
+    gameConfig.ditherEnabled ||
+    gameConfig.ambientOcclusion;
   return (
     <>
       <PartlyCloudySky
         moonSurface={moonSurface}
         casters={architecture.casters}
         sky={sky}
+        sunMask={post}
         time={benchmark?.skyTime}
         key={`sky-${generation}`}
       />
@@ -100,17 +111,11 @@ function LoadedScene({
           <EquipmentSync />
         </FiringRangeProvider>
       </EquipmentProvider>
-      {(sceneHeight !== outputHeight ||
-        gameConfig.antiAliasing !== "off" ||
-        gameConfig.sharpness > 0 ||
-        gameConfig.brightness !== 1 ||
-        gameConfig.gamma !== 1 ||
-        gameConfig.crtEnabled ||
-        gameConfig.ditherEnabled ||
-        gameConfig.ambientOcclusion) && (
+      {post && (
         <CRTRenderer
           key={`post-${generation}-${gameConfig.ambientOcclusion}-${gameConfig.antiAliasing}`}
           sceneHeight={sceneHeight}
+          sun={sky.sun}
         />
       )}
     </>

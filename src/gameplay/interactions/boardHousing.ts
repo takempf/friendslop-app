@@ -1,8 +1,10 @@
 import * as THREE from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   BOARD_WIDTH,
   BOARD_HEIGHT,
   BOARD_THICKNESS,
+  SCREEN_THICKNESS,
 } from "@/constants/basketball";
 
 // One closed contour for the bevel and both edges of each painted strip.
@@ -36,3 +38,53 @@ export const extrusion = {
   bevelSegments: 4,
   curveSegments: 6,
 };
+
+// The controls have the backboard's outline but a much shallower enclosure.
+export function screenHousing() {
+  const corner = 0.085,
+    edge = 0.005;
+  const depth = SCREEN_THICKNESS - 2 * edge;
+  const shape = roundedRect(
+    BOARD_WIDTH - 2 * edge,
+    BOARD_HEIGHT - 2 * edge,
+    corner - edge,
+  );
+  const shell = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelSize: edge,
+    bevelThickness: edge,
+    bevelSegments: 5,
+    curveSegments: 12,
+  }).translate(0, 0, -depth / 2);
+
+  // Extrusion splits the normals at every triangle. Weld the untextured
+  // shell and use the radius of the rounded edge as its normal, including
+  // around the corners. This keeps the two broad faces exactly flat.
+  shell.deleteAttribute("normal");
+  shell.deleteAttribute("uv");
+  const geometry = mergeVertices(shell);
+  const positions = geometry.getAttribute("position");
+  const normals = new THREE.Float32BufferAttribute(
+    new Float32Array(positions.count * 3),
+    3,
+  );
+  const x = BOARD_WIDTH / 2 - corner,
+    y = BOARD_HEIGHT / 2 - corner;
+  const { clamp } = THREE.MathUtils;
+  const n = new THREE.Vector3();
+  for (let i = 0; i < positions.count; i++) {
+    n.fromBufferAttribute(positions, i);
+    n.x -= clamp(n.x, -x, x);
+    n.y -= clamp(n.y, -y, y);
+    const radius = Math.hypot(n.x, n.y);
+    const radial = radius > corner - edge ? 1 - (corner - edge) / radius : 0;
+    n.set(
+      n.x * radial,
+      n.y * radial,
+      n.z - clamp(n.z, -depth / 2, depth / 2),
+    ).normalize();
+    normals.setXYZ(i, n.x, n.y, n.z);
+  }
+  geometry.setAttribute("normal", normals);
+  return geometry;
+}

@@ -18,6 +18,7 @@ export const COURT = {
   z: entryZ + sideline + buffer,
   entryZ,
   entryWallDepth: 0.44,
+  windowPanes: 18,
   baseline,
   sideline,
   halfLength: baseline + buffer,
@@ -58,6 +59,7 @@ export const BOARD_Y = 3.45;
 export const BOARD_WIDTH = 1.83;
 export const BOARD_HEIGHT = 1.07;
 export const BOARD_THICKNESS = 0.075;
+export const SCREEN_THICKNESS = 0.025;
 export const BOARD_FACE = baseline - 4 * foot;
 export const RIM_BRACKET_LENGTH = 0.1524; // 6 in from the board to the ring
 
@@ -109,6 +111,18 @@ export const GOAL_BAY = {
 };
 export const RESET_BUTTON_SIZE = { width: 0.8, height: 0.4, depth: 0.1 };
 export const RESET_BUTTON_Y = 1.6;
+// Looking outside along +Z, the player's left is world +X.
+export function windowScreenPosition(
+  side: "left" | "right",
+): [number, number, number] {
+  const paneWidth = (2 * COURT.halfLength) / COURT.windowPanes;
+  return [
+    COURT.x + (side === "left" ? 1 : -1) * (COURT.halfLength - 1.5 * paneWidth),
+    RESET_BUTTON_Y,
+    COURT.z + COURT.halfWidth - SCREEN_THICKNESS / 2,
+  ];
+}
+
 export const SCOREBOARDS = HOOPS.map(({ end }) => {
   const wallX = COURT.x + end * COURT.halfLength;
   const z = COURT.z + GOAL_BAY_PITCH;

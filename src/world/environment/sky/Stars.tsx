@@ -40,6 +40,7 @@ function starGeometry() {
 const vertexShader = /* glsl */ `
   uniform vec3 moon,sun;
   uniform vec2 skyTime;
+  uniform vec4 weatherSky;
   attribute vec2 photometry;
   varying vec3 tint;
   void main(){
@@ -55,7 +56,7 @@ const vertexShader = /* glsl */ `
     visible*=1.-(.5-.5*dot(sun,moon))*exp(-lunar*18.);
     float pulse=sin(dot(position,vec3(718.,153.,19.))+skyTime.y*50265.482);
     tint=mix(vec3(.68,.8,1.),vec3(1.,.74,.49),smoothstep(-.22,1.68,photometry.y));
-    tint*=visible*(.31+1.18*bright)*(.95+pulse*(.16-.09*altitude));
+    tint*=visible*(1.-weatherSky.x)*(.31+1.18*bright)*(.95+pulse*(.16-.09*altitude));
     gl_Position=clip.xyww;
     gl_PointSize=3.+bright*3.;
   }
@@ -76,7 +77,9 @@ export function Stars({ sky }: { sky: Daylight }) {
   const [geometry] = useState(starGeometry);
   // Even the brightest star has faded completely by this solar elevation.
   useFrame(() => {
-    if (points.current) points.current.visible = sky.sun.y < -0.055 + 0.03;
+    if (points.current)
+      points.current.visible =
+        sky.sun.y < -0.055 + 0.03 && sky.weather.sky.x < 1;
   });
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (

@@ -12,9 +12,12 @@ import {
   PlaneGeometry,
   ShaderMaterial,
   Vector2,
+  Vector4,
+  type Vector3,
   type WebGLRenderer,
 } from "three";
-import { ditherVert, fragDither } from "./ditherShader";
+import { fragDither } from "./ditherShader";
+import { glareVertex, projectSun } from "./sunGlare";
 import { createOcclusion } from "./occlusion";
 import { presentation } from "./presentation";
 
@@ -59,12 +62,12 @@ function makePipeline(gl: WebGLRenderer) {
   const size = new Vector2();
   const texel = new Vector2();
   const common = {
-    vertexShader: ditherVert,
     depthTest: false,
     depthWrite: false,
   };
   const resolve = new ShaderMaterial({
     ...common,
+    vertexShader: glareVertex("tDiffuse"),
     defines: ao ? { USE_OCCLUSION: 1 } : {},
     fragmentShader: fragDither,
     uniforms: {
@@ -72,6 +75,7 @@ function makePipeline(gl: WebGLRenderer) {
       ...ao?.uniforms,
       ...dust.uniforms,
       tDiffuse: { value: sceneTarget.texture },
+      sunDisc: { value: new Vector4() },
       texelSize: { value: texel },
       resolution: { value: size },
       ditherEnabled: { value: 0 },
@@ -81,9 +85,11 @@ function makePipeline(gl: WebGLRenderer) {
   });
   const view = new ShaderMaterial({
     ...common,
+    vertexShader: glareVertex("image"),
     fragmentShader: presentation,
     uniforms: {
       image: { value: sceneTarget.texture },
+      sunDisc: { value: new Vector4() },
       size: { value: size },
       filterMode: { value: 1 },
       sharpness: { value: 0 },
@@ -111,7 +117,11 @@ function makePipeline(gl: WebGLRenderer) {
     gl.render(screen, lens);
   }
   return {
-    render({ scene, camera, clock }: RootState, sceneHeight: number) {
+    render(
+      { scene, camera, clock }: RootState,
+      sceneHeight: number,
+      sun?: Vector3,
+    ) {
       const { width, height } = gl.domElement;
       const w = Math.max(
         1,
@@ -146,11 +156,14 @@ function makePipeline(gl: WebGLRenderer) {
         if (needsResolve && present) resolved.setSize(w, sceneHeight);
         resolve.uniforms.ditherEnabled.value = Number(config.ditherEnabled);
         resolve.uniforms.intermediate.value = present;
+        projectSun(resolve.uniforms.sunDisc.value, camera, sun);
         draw(resolve, present ? resolved : null);
         resolveReady = true;
         if (!present && needsResolve) return;
       }
       const u = view.uniforms;
+      // Only the first pass reads the scene's solar mask.
+      projectSun(u.sunDisc.value, camera, needsResolve ? undefined : sun);
       u.image.value = needsResolve ? resolved.texture : sceneTarget.texture;
       u.filterMode.value = !upscale
         ? 1
@@ -187,11 +200,17 @@ function makePipeline(gl: WebGLRenderer) {
   };
 }
 
-export function CRTRenderer({ sceneHeight }: { sceneHeight: number }) {
+export function CRTRenderer({
+  sceneHeight,
+  sun,
+}: {
+  sceneHeight: number;
+  sun?: Vector3;
+}) {
   const renderer = useThree((state) => state.gl);
   const [pipeline] = useState(() => makePipeline(renderer));
   useEffect(() => () => pipeline.dispose(), [pipeline]);
-  useFrame((state) => pipeline.render(state, sceneHeight), 1);
+  useFrame((state) => pipeline.render(state, sceneHeight, sun), 1);
 
   return null;
 }

@@ -35,7 +35,7 @@ const doors = {
   range: opening("range"),
   court: opening("court"),
 };
-const windows = rooms.flatMap((room) =>
+export const windows = rooms.flatMap((room) =>
   room.pieces.flatMap((piece) =>
     "bays" in piece
       ? [

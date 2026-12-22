@@ -1,3 +1,5 @@
+import { glareFragment } from "./sunGlare";
+
 // Reconstruction works in source texels. The mask and beam have a separate,
 // fixed grid in output pixels, independent of the adaptive scene resolution.
 export const presentation = /* glsl */ `
@@ -8,6 +10,7 @@ export const presentation = /* glsl */ `
   uniform float sharpness, brightness, inverseGamma;
   uniform bool crt, slots;
   uniform float maskStrength, scanlines, pitch, glow, shift, vignette, pulse;
+  ${glareFragment}
 
   // Separable Catmull-Rom. Combine the middle two weights in each dimension
   // using hardware bilinear sampling for nine fetches rather than sixteen.
@@ -69,6 +72,7 @@ export const presentation = /* glsl */ `
       vec3 limit=.22*light+.005;
       light+=sharpness*clamp(detail,-limit,limit);
     }
+    light+=sunGlare();
     if(crt) light=tube(light,uv,pixel);
     gl_FragColor=vec4(max(light*brightness,vec3(0.)),1.);
     #include <tonemapping_fragment>

@@ -5,6 +5,7 @@ import {
   RepeatWrapping,
   MathUtils,
 } from "three";
+import { sheetLightning } from "./skyShader";
 import { glazing } from "@/world/summit/architecture/visibility";
 import { randomStream } from "@/world/summit/architecture/geometry";
 
@@ -91,6 +92,8 @@ export const marchFrag = /* glsl */ `
   uniform mat4 uInvProjection, uCameraWorld;
   uniform vec3 sun, moon, cloudLight, cloudAmbient;
   uniform vec2 skyTime;
+  uniform vec4 deck, weatherSky;
+  ${sheetLightning}
   varying vec2 vUv;
 
   const int paneCount = ${glazing.length};
@@ -115,7 +118,7 @@ export const marchFrag = /* glsl */ `
 
   vec2 field(vec3 p){ return textureLod(volume,p,0.).rg; }
 
-  const float base=510., depth=1080.;
+  const float depth=1080.;
   const vec3 scale=vec3(1./4320.,1./3640.,1./4320.);
   const float vSpan=depth*scale.y;
 
@@ -129,7 +132,7 @@ export const marchFrag = /* glsl */ `
     float tall=.39+.77*lift;
     float ceiling=smoothstep(.24*tall,1.1*tall,h);
     float foot=1.-smoothstep(-.03,.16,h);
-    return .74*billow.r+.26*billow.g+.21*(weather-.5)-.495-.37*ceiling-.26*foot;
+    return .74*billow.r+.26*billow.g+.21*(weather-.5)-.495+.56*(deck.x-.4)-.37*ceiling-.26*foot;
   }
 
   float density(vec3 p,float distanceToEye) {
@@ -174,14 +177,14 @@ export const marchFrag = /* glsl */ `
     return eye.xz+dir.xz*t;
   }
   vec2 upperDeck(vec3 eye,vec3 dir){
-    vec3 mid=vec3(highUV(eye,dir,2900.)/vec2(15900.,21600.)-skyTime.y*vec2(9.,3.),.31);
+    vec3 mid=vec3(highUV(eye,dir,2900.)/vec2(15900.,21600.)-deck.w*vec2(9.,3.)/16.,.31);
     vec2 drift=field(mid)-.5;
     float cover=field(vec3(mid.xy,.87)).r;
     vec2 cells=field(mid*5.+drift.x*.27);
     float detail=smoothstep(.08,.34,dir.y);
     float tendril=mix(.5,field(mid.yzx*16.+cells.r*.24).r,detail);
     float tufts=smoothstep(.53,.76,cover*.42+cells.g*.15+cells.r*.24+tendril*.19)*.53;
-    vec3 ice=vec3(highUV(eye,dir,7100.)/vec2(33100.,38900.)-skyTime.y*vec2(8.,3.),.14);
+    vec3 ice=vec3(highUV(eye,dir,7100.)/vec2(33100.,38900.)-deck.w*vec2(8.,3.)/16.,.14);
     float curl=field(ice).r;
     ice.z+=curl*.19;
     vec3 fibres=vec3(ice.x,ice.y*4.+curl*.47,ice.z);
@@ -197,11 +200,14 @@ export const marchFrag = /* glsl */ `
     if(!throughGlass(eye,ray)||dir.y<=.02)return;
     float day=smoothstep(-.18,.18,sun.y);
     float solar=max(0.,dot(dir,sun));
-    float gold=1.-smoothstep(.015,.22,abs(sun.y+.03));
+    float gold=(1.-smoothstep(.015,.22,abs(sun.y+.03)))*(1.-weatherSky.x);
     float silver=pow(max(0.,dot(dir,moon)),32.)*(1.-day)*(.5-.5*dot(moon,sun));
     vec3 glow=vec3(1.,.27,.075)*gold*(.11+.74*solar*solar);
     vec3 fill=cloudAmbient+vec3(.003,.006,.014)+.11*day+glow*.17;
     vec3 beam=cloudLight+glow+vec3(.09,.13,.23)*silver;
+    fill*=1.-.45*weatherSky.y;
+    beam*=1.-.62*weatherSky.x;
+    float base=deck.y;
     vec3 emitter=mix(moon,sun,smoothstep(-.21,-.095,sun.y));
     emitter.y=max(.045,emitter.y);
     vec3 key=normalize(emitter*scale);
@@ -214,12 +220,12 @@ export const marchFrag = /* glsl */ `
     vec3 scattered=vec3(0.);
     for(int i=0;i<MAX_STEPS;i++){
       float t=entry+(float(i)+jitter)*stride;
-      if(t>=exitDistance||transmission<.01)break;
+      if(t>=exitDistance||transmission<.01||deck.x<=.01)break;
       vec3 p=(eye+t*dir-vec3(0.,base,0.))*scale;
-      p.xz+=vec2(.08,-.28)-skyTime.y*vec2(16.,4.)-p.y*vec2(.21,.075);
+      p.xz+=vec2(.08,-.28)-deck.w*vec2(1.,.25)-p.y*vec2(.21,.075);
       float d=density(p,t)*(1.-smoothstep(11800.,19200.,t));
       if(d<=0.) continue;
-      float a=1.-exp(-d*.039*stride);
+      float a=1.-exp(-d*.039*stride*deck.z*smoothstep(.01,.25,deck.x));
       float tau=opticalDepth(p,key);
       // Direct transmission gives a bright rim. A broader, attenuated
       // lobe approximates light scattered back into the shaded interior.
@@ -233,7 +239,7 @@ export const marchFrag = /* glsl */ `
       scattered+=a*transmission*radiance;
       transmission*=1.-a;
     }
-    vec2 high=upperDeck(eye,dir);
+    vec2 high=upperDeck(eye,dir)*mix(vec2(.02,.32),vec2(1.),smoothstep(.0,.42,deck.x));
     float thin=1.-(1.-high.x)*(1.-high.y);
     vec3 haze=fill*1.35+beam*(.5+.45*high.y)+.25*day;
     // Compress highlights in straight colour so even the thin cloud edges
@@ -242,6 +248,10 @@ export const marchFrag = /* glsl */ `
     vec3 radiance=(scattered+haze*thin*transmission)/max(opacity,.0001);
     vec3 peak=max(radiance-.61,0.);
     radiance=min(radiance,vec3(.61))+.42*peak/(.42+peak);
+    radiance+=sheetLight(dir,weatherSky);
+    // At grazing angles the distant cloud base is seen through kilometres
+    // of the same moist air that obscures the rim.
+    opacity*=mix(1.,smoothstep(.045,.44,dir.y),.92*weatherSky.x);
     gl_FragColor=vec4(radiance*opacity,opacity);
   }
 `;

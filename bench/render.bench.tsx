@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { offscreen } from "./native";
 import { chartReport } from "./charts";
+import { Weather, isWeatherMode } from "@/world/environment/weather/Weather";
 import { gameCamera } from "@/app/camera";
 import { gameConfig } from "@/config";
 import { impactPanels } from "@/constants/range";
@@ -15,6 +16,7 @@ import {
   defaultFrames,
   longFrameMs,
   route,
+  startTime,
   scenes,
 } from "@/benchmark/route";
 import { report, type Sample } from "@/benchmark/report";
@@ -23,7 +25,23 @@ import { runUncapped } from "@/benchmark/uncapped";
 test("Summit gameplay frame budget", async () => {
   const checkWood = process.env.BENCH_CHECK === "wood";
   const materialsOnly = process.env.BENCH_MATERIALS === "1";
-  const views = materialsOnly ? impactPanels.map((p) => p.id) : scenes;
+  const condition = process.env.BENCH_WEATHER ?? "auto";
+  const seed = Number(process.env.BENCH_WEATHER_SEED ?? 8846);
+  const start = Number(process.env.BENCH_TIME_MS ?? startTime);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(seed))
+    throw Error("Invalid weather seed or start time");
+  if (!isWeatherMode(condition) && condition !== "transition")
+    throw Error("Invalid BENCH_WEATHER");
+  const initial = condition === "transition" ? "clear" : condition;
+  const windowsOnly = process.env.BENCH_WINDOWS === "1";
+  const review = process.env.WEATHER_REVIEW === "1";
+  const views = windowsOnly
+    ? (["windows"] as const)
+    : materialsOnly
+      ? impactPanels.map((p) => p.id)
+      : scenes;
+  if (windowsOnly && (materialsOnly || checkWood))
+    throw Error("BENCH_WINDOWS only measures the moving court window view.");
   if (materialsOnly && checkWood)
     throw Error(
       "BENCH_CHECK=wood requires the full route with crate destruction.",
@@ -104,10 +122,18 @@ test("Summit gameplay frame budget", async () => {
       building.mockClear();
       ready = false;
       const run = new Replay();
+      const weather = new Weather(seed, initial);
+      if (condition === "transition") {
+        weather.update(start);
+        weather.select("storm");
+        run.skyTime = () => start + run.frame.progress * 6000;
+      } else if (process.env.BENCH_TIME_MS)
+        run.skyTime = () => start + run.frame.seconds * 1000;
       const store = root.render(
         <Suspense fallback={null} key={pass}>
           <BenchmarkScene
             run={run}
+            weather={weather}
             sceneHeight={height}
             outputHeight={height}
           />
@@ -129,10 +155,10 @@ test("Summit gameplay frame budget", async () => {
         state.scene.traverse((o) => {
           if (o instanceof THREE.DirectionalLight) o.shadow.autoUpdate = true;
         });
-      return { state, run };
+      return { state, run, weather };
     }
     const mountStart = performance.now();
-    const { state, run } = await mount("latency");
+    const { state, run, weather } = await mount("latency");
     const readyAt = performance.now();
     const startup = {
       setupMs: mountStart - started,
@@ -151,13 +177,21 @@ test("Summit gameplay frame budget", async () => {
     ];
     if (!materialsOnly)
       batches.push("range:bullet-holes", "props:wrapped-breaks");
+    if (windowsOnly) batches.length = 0;
     const pending = new Map(
       batches.map((name) => [name, state.scene.getObjectByName(name)!]),
     );
     const firstHits: Record<string, Sample> = {};
     const samples: Sample[] = [];
     let firstBreakSubmitMs: number | undefined;
-    const count = Number(process.env.BENCH_FRAMES ?? defaultFrames);
+    // Run a full six seconds in real time so the time-of-day display and
+    // cached shadows also update at the normal cadence during the change.
+    const count = Number(
+      process.env.BENCH_FRAMES ??
+        (condition === "transition"
+          ? Math.ceil(6000 / budgetMs)
+          : defaultFrames),
+    );
     const device = gl.getParameter(gl.RENDERER);
     console.log(device);
     const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
@@ -209,7 +243,11 @@ test("Summit gameplay frame budget", async () => {
     console.table(firstHits);
     expect([...pending.keys()]).toEqual([]);
     const verify = (replay: InstanceType<typeof Replay>) =>
-      materialsOnly ? replay.verifyMaterials() : replay.verify();
+      windowsOnly
+        ? replay.results
+        : materialsOnly
+          ? replay.verifyMaterials()
+          : replay.verify();
     const gameplay = verify(run);
     console.table(
       Object.entries(gameplay.materials).map(([panel, { burst, settled }]) => ({
@@ -221,7 +259,7 @@ test("Summit gameplay frame budget", async () => {
         breaks: settled.breaks,
       })),
     );
-    if (!materialsOnly) {
+    if (!materialsOnly && !windowsOnly) {
       console.log("Gameplay", gameplay);
       console.log("First wood break CPU submit (ms)", firstBreakSubmitMs);
     }
@@ -282,6 +320,11 @@ test("Summit gameplay frame budget", async () => {
       height,
       device,
       disabled,
+      weather: { condition, seed, start },
+      memory: {
+        ...renderer.info.memory,
+        programs: renderer.info.programs!.length,
+      },
       ...result,
       gameplay,
       startup,
@@ -301,6 +344,19 @@ test("Summit gameplay frame budget", async () => {
         expect(s.frameMs.p99, s.shot + " p99 in ms").toBeLessThanOrEqual(
           budgetMs,
         );
+    }
+    if (review) {
+      if (
+        !windowsOnly ||
+        condition !== "auto" ||
+        process.env.BENCH_TIME_MS ||
+        second
+      )
+        throw Error(
+          "Use WEATHER_REVIEW=1 with BENCH_WINDOWS=1 BENCH_UNCAPPED=0 and default time and weather.",
+        );
+      const { reviewWeather } = await import("./weatherReview");
+      reviewWeather(state, run, weather);
     }
     if (checkWood) {
       const wood = uncapped!.segments.find((s) => s.shot === "timber")!;
