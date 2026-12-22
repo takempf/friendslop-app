@@ -22,10 +22,7 @@ export function TouchControls({
 }) {
   const p = usePreferences();
   const stick = useRef<HTMLDivElement>(null);
-  const cancel = useRef<HTMLDivElement>(null);
-  const [charging, setCharging] = useState(false);
   const [aiming, setAiming] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
   const fade = useRef<number>(undefined);
 
   function showStick() {
@@ -54,24 +51,14 @@ export function TouchControls({
   function interrupt(id: number) {
     if (!touch.role(id)) return;
     touch.cancel(id);
-    setCharging(false);
     setAiming(false);
-    setCancelling(false);
     resetStick();
     showStick();
   }
-  function overCancel(x: number, y: number) {
-    const rect = cancel.current?.getBoundingClientRect();
-    return (
-      !!rect &&
-      x >= rect.left &&
-      x <= rect.right &&
-      y >= rect.top &&
-      y <= rect.bottom
-    );
-  }
 
   const gun = held === "gun";
+  const trigger = gun ? "fire" : "chargeThrow";
+  const primary = held ? trigger : "interact";
   const actions: [ButtonAction, string][] = gun
     ? [
         ["secondary", "Mode"],
@@ -82,7 +69,7 @@ export function TouchControls({
     ["jump", "Jump"],
     ["aim", "Aim"],
     ["interact", held ? "Use / drop" : "Use"],
-    gun ? ["fire", "Fire"] : ["chargeThrow", "Throw"],
+    [trigger, gun ? "Fire" : "Throw"],
   );
   const tiltOn = tilt.status === "on";
   return (
@@ -125,7 +112,6 @@ export function TouchControls({
         showStick();
         if (touch.role(e.pointerId) !== role) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        if (role === "chargeThrow") setCharging(true);
         if (role === "aim") setAiming(true);
         if (role === "move" && stick.current) {
           stick.current.dataset.moving = "true";
@@ -140,17 +126,10 @@ export function TouchControls({
           stick.current.style.setProperty("--dy", s.dy * 40 * p.size + "px");
           stick.current.dataset.sprinting = String(s.sprinting);
         }
-        if (touch.role(e.pointerId) === "chargeThrow")
-          setCancelling(overCancel(e.clientX, e.clientY));
       }}
       onPointerUp={(e) => {
         if (e.pointerType !== "touch") return;
         const role = touch.role(e.pointerId);
-        if (role === "chargeThrow") {
-          if (overCancel(e.clientX, e.clientY)) return interrupt(e.pointerId);
-          setCharging(false);
-          setCancelling(false);
-        }
         if (role === "move") resetStick();
         touch.end(e.pointerId, e.timeStamp, e.clientX, e.clientY);
         if (role === "aim") setAiming(touch.aiming);
@@ -182,22 +161,13 @@ export function TouchControls({
       <div ref={stick} className={css.stick} aria-hidden="true">
         <span>Tap to jump</span>
       </div>
-      {charging && (
-        <div ref={cancel} className={css.cancel} data-active={cancelling}>
-          {cancelling ? "Lift to cancel" : "Slide here to cancel"}
-        </div>
-      )}
       <div className={css.actions}>
         {actions.map(([action, label]) => (
           <Button
             key={action}
             data-action={action}
             aria-pressed={action === "aim" ? aiming : undefined}
-            variant={
-              action === "chargeThrow" || action === "fire"
-                ? "primary"
-                : undefined
-            }
+            variant={action === primary ? "primary" : undefined}
           >
             {label}
           </Button>

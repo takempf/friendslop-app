@@ -44,18 +44,32 @@
   -webkit-tap-highlight-color: transparent;
 }
 .actions {
+  --action-size: clamp(44px, calc(56px * var(--size)), 16vmin);
+  --primary-size: calc(var(--action-size) * 1.4);
   bottom: var(--bottom);
-  grid-template-columns: repeat(2, min(calc(76px * var(--size)), 21vw));
+  /* Keep the thumb targets centered as the primary action changes. */
+  grid-template-columns: repeat(2, var(--primary-size));
+  place-items: center;
+  column-gap: 0;
 }
 .overlay[data-left="true"] .actions {
   left: var(--start);
   right: auto;
 }
 .actions button {
-  height: clamp(44px, calc(56px * var(--size)), 18vh);
-  min-width: 0;
-  padding-inline: 2px;
+  width: var(--action-size);
+  height: var(--action-size);
+  border-radius: 50%;
+  padding: 0;
+  font-size: clamp(12px, calc(var(--action-size) * 0.24), var(--tk-text-xs));
+  line-height: 1.1;
   white-space: normal;
+  text-wrap: balance;
+}
+.actions [data-variant="primary"] {
+  width: var(--primary-size);
+  height: var(--primary-size);
+  font-size: var(--tk-text-sm);
 }
 .actions [data-action="crouch"] {
   grid-column: 2;
@@ -111,28 +125,6 @@
 }
 .stick[data-moving] span {
   display: none;
-}
-.cancel {
-  position: absolute;
-  left: 50%;
-  bottom: var(--bottom);
-  transform: translateX(-50%);
-  background: var(--tk-surface);
-  color: var(--tk-fg);
-  padding: var(--tk-space-4);
-  border: 2px dashed currentColor;
-  font-size: var(--tk-text-xs);
-  pointer-events: none;
-}
-.cancel[data-active="true"] {
-  color: var(--tk-surface);
-  background: var(--tk-fg);
-}
-@media (max-width: 32rem) {
-  .cancel {
-    bottom: 38%;
-    white-space: nowrap;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .stick[data-faded] {

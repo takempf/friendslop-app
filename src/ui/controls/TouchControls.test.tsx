@@ -17,14 +17,14 @@ async function setup(motion: object) {
   const node = document.createElement("div");
   document.body.append(node);
   const root = createRoot(node);
-  function Controls({ active }: { active: boolean }) {
+  function Controls({ active, held }: { active: boolean; held?: string }) {
     const tilt = useTiltLook(active);
     return active ? (
-      <TouchControls tilt={tilt} menu={vi.fn()} chat={vi.fn()} held="gun" />
+      <TouchControls tilt={tilt} menu={vi.fn()} chat={vi.fn()} held={held} />
     ) : null;
   }
-  const render = (active: boolean) =>
-    act(async () => root.render(<Controls active={active} />));
+  const render = (active: boolean, held?: string) =>
+    act(async () => root.render(<Controls active={active} held={held} />));
   onTestFinished(async () => {
     await act(async () => root.unmount());
     node.remove();
@@ -32,7 +32,7 @@ async function setup(motion: object) {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
-  await render(true);
+  await render(true, "gun");
   const overlay = node.firstElementChild as HTMLDivElement;
   overlay.setPointerCapture = vi.fn();
   const stick = overlay.querySelector<HTMLDivElement>('[aria-hidden="true"]')!;
@@ -119,6 +119,37 @@ it("uses motion directly where supported and detects silent devices", async () =
   expect(button("Tilt on")).toBeTruthy();
   await act(async () => vi.advanceTimersByTime(2501));
   expect(node.textContent).toContain("Drag to look");
+});
+
+it("emphasizes the action for the current equipment", async () => {
+  const { render, node, button } = await setup({});
+  const primary = () =>
+    Array.from(node.querySelectorAll('[data-action][data-variant="primary"]'));
+  expect(primary()).toEqual([button("Fire")]);
+  await render(true);
+  expect(primary()).toEqual([button("Use")]);
+  expect(button("Throw").dataset.action).toBe("chargeThrow");
+  for (const held of ["basketball", "prop"]) {
+    await render(true, held);
+    expect(primary()).toEqual([button("Throw")]);
+  }
+});
+
+it("releases a dragged shot anywhere without interrupting movement", async () => {
+  const { render, node, button, pointer, input } = await setup({});
+  await render(true, "basketball");
+  pointer("down", 1, 80, 200);
+  pointer("move", 1, 80, 135);
+  pointer("down", 2, 550, 185, button("Throw"));
+  input.update(1 / 60);
+  expect(input.pressed("chargeThrow")).toBe(true);
+  expect(node.textContent).not.toMatch(/cancel/i);
+  pointer("move", 2, 0, 0);
+  pointer("up", 2, 0, 0);
+  input.update(1 / 60);
+  expect(input.getFrame().lookYaw).toBeGreaterThan(0);
+  expect(input.justReleased("chargeThrow")).toBe(true);
+  expect(input.pressed("sprint")).toBe(true);
 });
 
 it("returns the stick to its corner, fades after 10 s and keeps the trigger independent", async () => {

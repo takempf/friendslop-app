@@ -14,7 +14,9 @@ Join the lobby, then choose Play. The browser may require a click, tap or key to
 
 **Phone controls** work in landscape and portrait. Hold the phone comfortably as you start playing. If the top button says **Tilt**, tap it and allow motion access. **Tilt on** turns it off. **Center** sets the current grip as neutral. Tilt farther for a faster turn and return to neutral to stop. Drag look stays available even if the device has no sensor or access is blocked.
 
-The stick follows your thumb when you drag anywhere on the movement side. Its ring turns green while sprinting. Ease back to walk. The circle returns to its corner on release and fades after ten seconds without touch. Tap the circle for a full jump or use **Jump** while running. Tap **Aim** to toggle it, or hold and drag for temporary aim. Hold **Fire** or **Throw** and drag to adjust the shot. Lift to throw or slide onto the cancel area and lift to keep the item.
+The stick follows your thumb when you drag anywhere on the movement side. Its ring turns green while sprinting. Ease back to walk. The circle returns to its corner on release and fades after ten seconds without touch. Tap the circle for a full jump or use **Jump** while running. Tap **Aim** to toggle it, or hold and drag for temporary aim.
+
+The largest action button is **Use** when your hands are empty, **Throw** when you hold a ball or prop, and **Fire** when you hold a gun. Hold **Fire** or **Throw** and drag to adjust the shot. Lift your thumb anywhere to stop firing or release the throw.
 
 Losing focus, rotating the screen, losing a pointer or disconnecting a controller cancels pending input. After a graphics interruption the session stays connected. Wait for restoration, then choose Play. Reload is available if rendering cannot recover.
 
