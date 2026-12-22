@@ -56,12 +56,12 @@ const vertex = /* glsl */ `
     float outer=step(200.,instanceMatrix[0].x);
     float slope=windSpeed/mix(rainSpeeds.w,rainSpeeds.z,outer);
     vec2 projected=world.xz+wind*slope*world.y;
-    // The larger drops remain visible at distance. Four texture repeats
-    // per 64 m keep the trails short and the distance wrap seamless.
+    // Each texel is about 3 cm wide and 1.56 cm high. At 100–275 m
+    // mipmaps merge these fine trails into drifting patches of rain.
     float tangent=dot(wind,vec2(normal.z,-normal.x));
-    trail.x=uv.x*mix(12.,27.,outer);
-    trail.z=slope*tangent/60.;
-    trail.y=(world.y+mix(rainTravel.w,rainTravel.z,outer))/16.;
+    trail.x=uv.x*mix(48.,108.,outer);
+    trail.z=slope*tangent/15.;
+    trail.y=(world.y+mix(rainTravel.w,rainTravel.z,outer))/4.;
     // Cloud travel wraps at 16. Each octave drifts by whole tile repeats.
     band=vec3(projected/4320.-wind*(.5*clouds.w),world.y);
     weatherRay=world.xyz-cameraPosition;
