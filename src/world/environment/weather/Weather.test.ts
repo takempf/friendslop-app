@@ -136,6 +136,29 @@ it("retargets from the current conditions and shares just the latest change, inc
   }
 });
 
+it.each([30, 60, 120])(
+  "flashes instantly and fades out within 160 ms at %i Hz",
+  (hz) => {
+    const storm = new Weather(0, "storm");
+    const strike = 31_000 * 8;
+    function brightness(ms: number) {
+      storm.update(strike + ms);
+      return storm.sky.z;
+    }
+    expect(brightness(-1)).toBe(0);
+    const frames = Array.from({ length: Math.ceil(hz / 5) }, (_, i) =>
+      brightness((i * 1000) / hz),
+    );
+    expect(frames[0]).toBe(1);
+    expect(frames.filter((f) => f === 1)).toHaveLength(hz === 120 ? 2 : 1);
+    for (let i = 1; i < frames.length; i++)
+      expect(frames[i]).toBeLessThanOrEqual(frames[i - 1]);
+    expect(brightness(88)).toBeCloseTo(0.125);
+    expect(brightness(160)).toBe(0);
+    expect(brightness(300)).toBe(0);
+  },
+);
+
 it("preserves clear daylight, suppresses glare in storms and keeps the local flash preference independent", () => {
   const clear = new Daylight(new Weather(0, "clear")),
     storm = new Daylight(new Weather(0, "storm"));
@@ -146,7 +169,7 @@ it("preserves clear daylight, suppresses glare in storms and keeps the local fla
   expect(storm.intensity).toBeLessThan(0.05);
   expect(storm.fog.density).toBe(clear.fog.density);
   expect(storm.weather.sky.x).toBe(1);
-  const t = 31000 * 8 + 300;
+  const t = 31_000 * 8;
   storm.update(t);
   expect(storm.weather.sky.z).toBe(1);
   const light = storm.intensity;

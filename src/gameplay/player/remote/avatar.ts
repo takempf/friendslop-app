@@ -35,11 +35,12 @@ export type Probes = Record<Zone, RoomProbe>;
 // Use the same box-projected room as the floor and windows. Keep a
 // per-player binding so two people can stand on opposite sides of a gate.
 function reflectionBinding(probe: RoomProbe) {
-  const { roomCenter, roomExtent, roomAtlas } = probe.uniforms;
+  const { roomCenter, roomExtent, roomAtlas, roomTint } = probe.uniforms;
   return {
     roomCenter: { ...roomCenter },
     roomExtent: { ...roomExtent },
     roomAtlas: { ...roomAtlas },
+    roomTint: { ...roomTint },
   };
 }
 
@@ -74,7 +75,7 @@ export function createAvatar(
         vec3 ray = inverseTransformDirection(reflect(-eye,normal),viewMatrix);
         vec3 origin = cameraPosition - vViewPosition * mat3(viewMatrix);
         vec3 hit = roomHit(origin,ray,.025);
-        vec4 wall = textureLod(roomAtlas,hit.xy,roughness*10.);
+        vec4 wall = roomSample(hit.xy,roughness*10.);
         vec3 light = mix(vec3(.52,.74,.94),wall.rgb,smoothstep(.25,1.,wall.a));
         if (hit.x > 2./3. && hit.y > .5) light = vec3(.24,.22,.21);
         #if NUM_HEMI_LIGHTS > 0
@@ -129,6 +130,7 @@ export function updateAvatar(
   uniforms.roomCenter.value = room.uniforms.roomCenter.value;
   uniforms.roomExtent.value = room.uniforms.roomExtent.value;
   uniforms.roomAtlas.value = room.uniforms.roomAtlas.value;
+  uniforms.roomTint.value = room.uniforms.roomTint.value;
   if (body.userData.colorIndex !== colorIndex) {
     body.userData.colorIndex = colorIndex;
     body.material.color.set(getPlayerColor(colorIndex));

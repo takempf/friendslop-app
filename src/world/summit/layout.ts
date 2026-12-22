@@ -11,7 +11,6 @@ import {
   entryHeader,
   gates,
 } from "./fixtures/fixtures";
-import { type Plate } from "./plates";
 import { windowBench } from "./fixtures/seating";
 
 export type Point = [number, number, number];
@@ -19,6 +18,7 @@ export type Finish =
   | "plywood"
   | "glass"
   | "steel"
+  | "graphite"
   | "weave"
   | "aluminum"
   | "enamel"
@@ -51,7 +51,7 @@ export interface Box {
 }
 export type Piece = { finish: Finish } & (
   | Box
-  | { geometry: BufferGeometry }
+  | { geometry: BufferGeometry; coarse?: BufferGeometry }
   | (Box & { finish: "glass"; bays: number })
   | (Box & { finish: "cool"; grid: true })
   | (Box & { finish: "aluminum"; clip: true })
@@ -66,8 +66,7 @@ export type Piece = { finish: Finish } & (
 export class Room {
   pieces: Piece[] = [];
   diffusers: Box[] = [];
-  colliders: (Box & { restitution: number; plate?: Plate; finish?: Finish })[] =
-    [];
+  colliders: (Box & { restitution: number; finish?: Finish })[] = [];
   meshColliders: {
     finish: Finish;
     vertices: Float32Array;
@@ -95,7 +94,7 @@ export class Room {
   }
 
   get ceiling() {
-    return this.zone === "range" ? RANGE.ceiling : panelBanks[this.zone].height;
+    return panelBanks[this.zone].height;
   }
 
   trim(finish: Finish, center: Point, size: Point): Box {
@@ -107,13 +106,19 @@ export class Room {
     this.colliders.push({ center, size, restitution, finish });
     return this.trim(finish, center, size);
   }
-  solidMesh(finish: Finish, geometry: BufferGeometry, restitution = 0.5) {
-    if (!geometry.index) throw Error("A solid mesh needs indexed triangles");
-    this.pieces.push({ finish, geometry });
+  solidMesh(
+    finish: Finish,
+    geometry: BufferGeometry,
+    restitution = 0.5,
+    coarse?: BufferGeometry,
+  ) {
+    const collider = coarse ?? geometry;
+    if (!collider.index) throw Error("A solid mesh needs indexed triangles");
+    this.pieces.push({ finish, geometry, coarse });
     this.meshColliders.push({
       finish,
-      vertices: new Float32Array(geometry.attributes.position.array),
-      indices: new Uint32Array(geometry.index.array),
+      vertices: new Float32Array(collider.attributes.position.array),
+      indices: new Uint32Array(collider.index.array),
       restitution,
     });
   }
@@ -271,18 +276,9 @@ function atrium() {
     );
   entryHeader(room, "range");
   ceilingPanels(room);
-  // A suspended directory above the junction leaves all three views open.
-  room.trim("obsidian", [2, 6.68, -20], [0.12, 0.95, 9.9]);
   for (const s of [-1, 1]) {
     const z = LAB.z + s * 7;
     windowBench(room, z);
-    room.taper(
-      "steel",
-      [2, 7.14, LAB.z + s * 4.25],
-      [2, 10, LAB.z + s * 4.25],
-      0.024,
-      0.024,
-    );
     // Paired reliefs above the gallery seats. The folds catch light from the ceiling.
     room.trim("obsidian", [-1.72, 3.33, z], [0.12, 3.6, 3.6]);
     for (let i = -8; i <= 8; i++) {
@@ -319,6 +315,7 @@ function range() {
     [2 * halfWidth, 0.5, entrance - back],
     0.5,
   );
+  ceilingPanels(room);
   fitRange(room);
   return room;
 }

@@ -33,11 +33,25 @@ it.each(Object.entries(models))(
       expect(Distant.index!.count / 3).toBeLessThan(2500);
       Distant.computeBoundingBox();
       geometry.Body.computeBoundingBox();
+      const seated = geometry.Body.boundingBox!.clone();
+      // The curved magazine is a separate moving mesh on the Dragon.
+      if (geometry.Magazine) {
+        geometry.Magazine.computeBoundingBox();
+        seated.union(geometry.Magazine.boundingBox!);
+      }
+      // The B-36 handle projects past the stock when closed. The clip
+      // and cartridges are only visible with the action open.
+      if (geometry === models.drahov) {
+        geometry.Bolt.computeBoundingBox();
+        seated.union(
+          geometry.Bolt.boundingBox!.clone().translate(
+            new Vector3(0, 0.016, 0),
+          ),
+        );
+      }
       const box = Distant.boundingBox!;
       for (const key of ["min", "max"] as const)
-        expect(
-          box[key].distanceTo(geometry.Body.boundingBox![key]),
-        ).toBeLessThan(0.015);
+        expect(box[key].distanceTo(seated[key])).toBeLessThan(0.015);
     }
   },
 );

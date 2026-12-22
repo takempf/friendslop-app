@@ -1,3 +1,4 @@
+import type { BoltCue } from "@/gameplay/equipment/boltAction";
 import { isStone, type ImpactSurface } from "@/gameplay/impacts/impactSurface";
 import type { Bump } from "./CollisionSounds";
 import type { HandlingSound } from "./handling";
@@ -390,8 +391,20 @@ export class SoundEffects {
     );
   }
 
-  public playReload(position: [number, number, number], pistol: boolean) {
-    this.rangeSounds?.play(pistol ? "slide" : "bolt", position);
+  public playReload(position: Position, action: boolean | BoltCue) {
+    if (typeof action === "boolean")
+      this.rangeSounds?.play(action ? "slide" : "bolt", position);
+    else if (action === "align")
+      this.rangeSounds?.play("tink", position, { rate: 1.4, intensity: 0.55 });
+    else if (action === "reset")
+      this.rangeSounds?.play("slide", position, { rate: 0.95 });
+    else if (action === "single" || action === "clip")
+      this.rangeSounds?.play("tink", position, {
+        rate: action === "single" ? 1.25 : 0.84,
+      });
+    else if (action === "eject")
+      this.rangeSounds?.play("slide", position, { rate: 0.79 });
+    else this.rangeSounds?.play("bolt", position, { rate: 0.85 });
   }
 
   public playCasing(position: Position, speed: number, pitch: number) {
@@ -434,7 +447,7 @@ export class SoundEffects {
 
   public playWeaponSound(
     position: [number, number, number],
-    profile: "pistol" | "rifle" | "smg" | "explosion",
+    profile: "pistol" | "rifle" | "smg" | "explosion" | "heavy",
   ) {
     if (!this.ctx || !this.analyserOut) return;
     const ctx = this.ctx;
@@ -473,6 +486,23 @@ export class SoundEffects {
       return;
     }
     const destination = this.effectInput(position, "gunshot");
+    if (profile === "heavy") {
+      // Keep the B-36's crack ahead of its low punch while the bank loads.
+      noise(ctx, now, 3900, 0.75, 0.07, 1.1, destination);
+      noise(ctx, now + 0.004, 1450, 0.7, 0.12, 0.85, destination);
+      tone(
+        ctx,
+        now + 0.018,
+        "triangle",
+        124,
+        42,
+        0.09,
+        0.36,
+        0.44,
+        destination,
+      );
+      return;
+    }
     const volume = weaponVolume[profile];
     tone(
       ctx,

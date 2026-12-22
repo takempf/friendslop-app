@@ -3,8 +3,10 @@ import {
   Color,
   DataTexture,
   Float32BufferAttribute,
+  LatheGeometry,
   LinearFilter,
   LinearMipmapLinearFilter,
+  MathUtils,
   MeshStandardMaterial,
   Vector2,
   type Texture,
@@ -92,13 +94,57 @@ export function fracture(radius: number, hit: Vector2, random: () => number) {
   return cells;
 }
 
+// Revolve two quarter-rounds around the face normal. Keep the painted
+// plane at z = 0 so impact coordinates and decals stay on the glaze.
+export function ceramicDisc(radius: number, thickness: number) {
+  const bevel = thickness * 0.24;
+  const segments = 4;
+  const profile = [new Vector2(0, -thickness)];
+  for (const side of [-1, 1]) {
+    for (let j = 0; j <= segments; j++) {
+      const angle = ((side < 0 ? j - segments : j) * Math.PI) / (2 * segments);
+      profile.push(
+        new Vector2(
+          radius - bevel + bevel * Math.cos(angle),
+          (side < 0 ? -thickness + bevel : -bevel) + bevel * Math.sin(angle),
+        ),
+      );
+    }
+    // Split UVs where the unglazed reverse meets the glossy sidewall.
+    if (side < 0) profile.push(profile.at(-1)!.clone());
+  }
+  profile.push(new Vector2(0, 0));
+  const disc = new LatheGeometry(profile, 96).rotateX(Math.PI / 2);
+  const { position, uv, normal } = disc.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const row = i % profile.length;
+    const back = row < segments + 2;
+    const x = position.getX(i) / radius;
+    const y = position.getY(i) / radius;
+    // Preserve a smooth tangent across the two copies of the UV seam.
+    if (row === segments + 1 || row === segments + 2) normal.setXYZ(i, x, y, 0);
+    // Keep the lip inside its half of the atlas without scaling the rings.
+    uv.setXY(
+      i,
+      (back ? 0.75 : 0.25) + 0.25 * MathUtils.clamp(x, -0.99, 0.99),
+      0.5 + 0.5 * y,
+    );
+  }
+  disc.normalizeNormals();
+  disc.setAttribute(
+    "color",
+    new Float32BufferAttribute(new Float32Array(position.count * 3).fill(1), 3),
+  );
+  return disc;
+}
+
 // Use the original plate coordinates for both painted surfaces so the rings
 // stay registered across a break. The unglazed core samples an unprinted corner.
 export function ceramicGeometry(
   radius: number,
   thickness: number,
-  polygon = circle(radius),
-  center = new Vector2(),
+  polygon: Vector2[],
+  center: Vector2,
 ) {
   const positions: number[] = [],
     colors: number[] = [],
@@ -152,7 +198,7 @@ export function ceramicGeometry(
   return geometry;
 }
 
-export function ceramicMaterial(ink: Texture) {
+export function ceramicMaterial(ink: Texture, environment?: Texture) {
   const random = randomStream(116);
   const pixels = new Uint8Array(256 * 128 * 4);
   for (let y = 0; y < 128; y++)
@@ -160,7 +206,7 @@ export function ceramicMaterial(ink: Texture) {
       const unglazed = x >= 128 || (x < 16 && y < 16);
       const i = (y * 256 + x) * 4;
       pixels[i] = 124 + 8 * random();
-      pixels[i + 1] = (unglazed ? 190 : 56) + random() * 32;
+      pixels[i + 1] = unglazed ? 190 + random() * 32 : 30 + random() * 14;
     }
   const roughnessMap = new DataTexture(pixels, 256, 128);
   roughnessMap.generateMipmaps = true;
@@ -170,6 +216,8 @@ export function ceramicMaterial(ink: Texture) {
   return new MeshStandardMaterial({
     vertexColors: true,
     map: ink,
+    envMap: environment ?? null,
+    envMapIntensity: 0.85,
     roughnessMap,
     bumpMap: roughnessMap,
     bumpScale: 0.0004,

@@ -13,13 +13,15 @@ Face the lake from the basketball court. The weather screen sits on the second p
 
 ## Rendering and settings
 
+Storm lightning reaches full brightness immediately, holds for 16 ms and fades over 144 ms. The cloud pass refreshes as the flash changes, even with the camera stationary.
+
 Weather is cosmetic. The directional light, sky, existing low-resolution cloud pass, stars and glass horizon share the same state. Exterior distance haze and the low lake layer affect land, trees and water. The interior fog density stays fixed. Slope and grain control the temporary coating on [Broken Crescent](terrain.md). Snow and wetness are shader effects with no change to collision or traction.
 
 Rain and flakes use a shared instanced quad buffer, with at most one draw for each visible bank of windows. A zero-instance submission prepares the program on the first exterior view. Motion runs in the vertex shader. The particles fade before crossing the glass and render after the cloud composite, before glazing. No exterior draws run when both windows are hidden.
 
 Nearby rain has a translucent core and a narrow highlight. Daylight computes the light color and strength once per frame from the sun or moon, lunar phase and cloud cover. The angle between the viewer, drop and light determines the highlight position and brightness.
 
-[Rain sheets](../src/world/environment/weather/rainSheets.ts) start about 100 m beyond the court glass. Two curtains at radii of 110 m and 275 m share one instanced draw and a small repeating texture. Wind tilts the streaks and moves patches of heavier rain across the lake. Depth testing keeps them behind nearby trees and walls. They fade into the lake and cloud deck.
+[Rain sheets](../src/world/environment/weather/rainSheets.ts) start about 100 m beyond the court glass. Two curtains at radii of 110 m and 275 m share one instanced draw and a small repeating texture. Wind tilts the streaks and moves patches of heavier rain across the lake. Rain and snow appear only where the sight line from the camera to the precipitation crosses a window. Depth testing keeps them behind nearby trees and walls. They fade into the lake and cloud deck.
 
 | Local setting               | Result                                                                                                                                                   |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37,7 +39,7 @@ npm run validate
 WEATHER_REVIEW=1 BENCH_WINDOWS=1 BENCH_UNCAPPED=0 npm run benchmark -- bench/terrain.bench.tsx bench/render.bench.tsx
 ```
 
-The review writes to `media/weather/`. The terrain sheets show six views at noon, evening and night for every condition. The game replay captures the mounted control, a clear-to-storm sequence and the facility with postprocessing. `rain-light.webp` compares the court and atrium at noon, sunset and moonlight. The replay checks that the range hides the exterior and that repeated weather and effects changes keep renderer resource counts stable after warmup.
+The review writes to `media/weather/`. The terrain sheets show six views at noon, evening and night for every condition. The game replay captures the mounted control, a clear-to-storm sequence and the facility with postprocessing. `rain-light.webp` compares the court and atrium at noon, sunset and moonlight. The terrain test compares the range doorway with and without precipitation to catch leaks beyond the glass. The replay checks that the range hides the exterior and that repeated weather and effects changes keep renderer resource counts stable after warmup.
 
 ```sh
 BENCH_WINDOWS=1 BENCH_FRAMES=720 BENCH_UNCAPPED=0 BENCH_WEATHER=storm npm run benchmark -- bench/render.bench.tsx

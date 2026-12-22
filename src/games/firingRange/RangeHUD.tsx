@@ -1,4 +1,3 @@
-import { Panel } from "tk-design-system";
 import styles from "@/ui/hud/StatusPanel.module.css";
 import { TARGETS } from "@/constants/range";
 import { TARGET_HP } from "./trials/trials";
@@ -26,16 +25,13 @@ export function RangeHUD() {
         <strong />
         <span />
       </div>
-      <Panel
-        id="range-hud"
-        role="status"
-        className={styles.range}
-        style={{ display: "none" }}
-      >
-        <div id="range-hit" className={styles.hit} />
-        <strong id="weapon-readout" />
-        <div id="range-status" />
-      </Panel>
+      <output
+        id="weapon-readout"
+        className={styles.ammo}
+        aria-label="Rounds loaded"
+        aria-live="off"
+        hidden
+      />
     </>
   );
 }

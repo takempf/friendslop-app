@@ -18,7 +18,7 @@ import {
   type Camera,
   type WebGLRenderer,
 } from "three";
-import { glazing } from "@/world/summit/architecture/visibility";
+import { windowUniforms } from "../windowRays";
 import { MAX_CLOUD_HEIGHT } from "@/constants/render";
 import type { Daylight } from "@/world/environment/sky/Daylight";
 
@@ -83,8 +83,7 @@ function createResources(sky: Daylight, hdr: boolean): CloudResources {
     fragmentShader: marchFrag,
     uniforms: {
       volume: { value: noise },
-      paneMin: { value: glazing.map((window) => window.min) },
-      paneMax: { value: glazing.map((window) => window.max) },
+      ...windowUniforms,
       uInvProjection: { value: new Matrix4() },
       uCameraWorld: { value: new Matrix4() },
       sun: sky.uniforms.sun,
@@ -223,6 +222,7 @@ export function VolumetricClouds({
     let lastMarch = -Infinity;
     let lastCover = -1;
     let lastPhase = -1;
+    let lastFlash = 0;
     // eslint-disable-next-line react-hooks/immutability
     compositeMesh.onBeforeRender = (
       renderer: WebGLRenderer,
@@ -247,7 +247,8 @@ export function VolumetricClouds({
         Math.round((bufferSize.x * height) / Math.max(1, bufferSize.y)),
       );
       // Let slow cloud drift update at 16 Hz when the camera is stationary.
-      // During motion or zoom, use the current frame's ray for every pixel.
+      // Changing lightning, including the first dark frame, needs an
+      // immediate update even when the view is still.
       const now = performance.now();
       const { uInvProjection, uCameraWorld } = marchMaterial.uniforms;
       if (target.width !== width || target.height !== height) {
@@ -255,6 +256,7 @@ export function VolumetricClouds({
         compositeMaterial.uniforms.uTexelSize.value.set(1 / width, 1 / height);
       } else if (
         now - lastMarch < 62.5 &&
+        lastFlash === sky.weather.sky.z &&
         Math.abs(lastCover - sky.weather.clouds.x) < 0.025 &&
         Math.abs(lastPhase - sky.uniforms.skyTime.value.x) < 0.01 &&
         uCameraWorld.value.equals(camera.matrixWorld) &&
@@ -263,6 +265,7 @@ export function VolumetricClouds({
         return;
       }
       lastMarch = now;
+      lastFlash = sky.weather.sky.z;
       lastCover = sky.weather.clouds.x;
       lastPhase = sky.uniforms.skyTime.value.x;
       uInvProjection.value.copy(camera.projectionMatrixInverse);

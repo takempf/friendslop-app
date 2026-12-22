@@ -3,9 +3,11 @@ import {
   MeshStandardMaterial,
   Vector3,
   type DirectionalLight,
+  type Color,
   type Material,
   type Mesh,
 } from "three";
+import { createRoomLights } from "./roomLights";
 import { COURT, RACK_DEPTH } from "@/constants/basketball";
 import { LAB } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
@@ -96,6 +98,7 @@ const courtBacking = COURT.entryZ - (RACK_DEPTH + COURT.entryWallDepth) / 2;
 // independently so turning shadows off also keeps the building opaque.
 // Swizzle X and Z for the east window and the lab's west-facing passage.
 const daylight = /* glsl */ `
+  uniform vec3 roomTints[4];
   bool onCourt(vec3 p) {
     bool atDoor = abs(p.x - ${glslFloat(COURT.x)}) < ${glslFloat(gates.court.width / 2)};
     float divider = atDoor ? ${glslFloat(gates.court.center[2])} : ${glslFloat(courtBacking)};
@@ -145,16 +148,21 @@ const daylight = /* glsl */ `
 `;
 
 // The one outdoor hemisphere also scales floor and avatar reflections.
-// Fade it into neutral panel bounce over the first few metres beyond a gate.
+// Fade it into panel bounce over the first few metres beyond a gate.
 // Keep the local light in scope for those reflections as well as the BRDF.
 const ambient = /* glsl */ `
+  vec3 surfacePoint = cameraPosition - vViewPosition * mat3(viewMatrix);
+  bool inLab = insideLab(surfacePoint);
+  vec3 lampTint = inLab ? roomTints[3]
+    : surfacePoint.z < ${glslFloat(RANGE.entrance)} ? roomTints[2]
+    : onCourt(surfacePoint) ? roomTints[0] : roomTints[1];
+  #define ROOM_LAMP_TINT lampTint
   #if NUM_HEMI_LIGHTS == 1
-    vec3 surfacePoint = cameraPosition - vViewPosition * mat3(viewMatrix);
-    float depthInside = insideLab(surfacePoint)
+    float depthInside = inLab
       ? ${glslFloat(LAB.entrance)} - surfacePoint.x
       : ${glslFloat(RANGE.entrance)} - surfacePoint.z;
     float enclosure = smoothstep(0., 7., depthInside);
-    vec3 bounce = vec3(1.22, 1.26, 1.30);
+    vec3 bounce = vec3(1.22, 1.26, 1.30) * mix(vec3(.04), vec3(1.), lampTint);
     HemisphereLight roomFill[1];
     roomFill[0] = hemisphereLights[0];
     roomFill[0].skyColor = mix(roomFill[0].skyColor, bounce, enclosure);
@@ -163,26 +171,34 @@ const ambient = /* glsl */ `
   #endif
 `;
 
-const treated = new WeakSet<Material>();
+const neutral = createRoomLights().tints;
+const treated = new WeakMap<Material, { value: Color[] }>();
 
 // Standard/physical meshes belong to the facility. The outdoor landscape
 // uses Lambert materials and the sky and glazing have their own shaders.
-export function applyWindowLight(mesh: Mesh) {
+export function applyWindowLight(mesh: Mesh, tints = neutral) {
   if (Array.isArray(mesh.material)) {
-    for (const material of mesh.material) applyMaterial(mesh, material);
-  } else applyMaterial(mesh, mesh.material);
+    for (const material of mesh.material) applyMaterial(mesh, material, tints);
+  } else applyMaterial(mesh, mesh.material, tints);
 }
 
-function applyMaterial(mesh: Mesh, material: Material) {
+function applyMaterial(mesh: Mesh, material: Material, tints: Color[]) {
   if (!(material instanceof MeshStandardMaterial)) return;
   mesh.receiveShadow = true;
-  if (treated.has(material)) return;
-  treated.add(material);
+  const existing = treated.get(material);
+  if (existing) {
+    // Some equipment materials survive a change of scene.
+    existing.value = tints;
+    return;
+  }
+  const binding = { value: tints };
+  treated.set(material, binding);
   const compile = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.customProgramCacheKey = () => key + "-window-light";
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
+    shader.uniforms.roomTints = binding;
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <lights_pars_begin>",

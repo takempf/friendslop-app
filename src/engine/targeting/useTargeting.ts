@@ -231,8 +231,16 @@ export function useTargeting(): void {
         px = _rayDir.x * size.width * 0.5;
         py = -_rayDir.y * height * 0.5;
       }
-      const scale = aimState.isManualAiming ? 1.1 : 1 - 0.1 * aimState.lock;
-      circleEl.style.transform = `translate3d(${px}px, ${py}px, 0) scale(${scale})`;
+      // Project the shot cone through the current zoom, leaving room for
+      // the center dot even on small screens. Other items keep the assist ring.
+      const radius = pose?.spread
+        ? Math.hypot(
+            3,
+            (pose.spread * camera.projectionMatrix.elements[5] * height) / 2,
+          )
+        : 8.5 * (aimState.isManualAiming ? 1.1 : 1 - 0.1 * aimState.lock);
+      circleEl.style.setProperty("--aim-radius", `${radius}px`);
+      circleEl.style.transform = `translate3d(${px}px, ${py}px, 0)`;
       circleEl.style.opacity = aimState.isManualAiming
         ? "1"
         : `${0.6 + 0.4 * aimState.lock}`;

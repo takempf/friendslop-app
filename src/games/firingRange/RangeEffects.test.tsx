@@ -12,7 +12,7 @@ import {
   Quaternion,
   Vector3,
 } from "three";
-import { it, expect, onTestFinished, vi } from "vitest";
+import { afterAll, it, expect, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { SharedWorld } from "@/engine/networking/SharedWorld";
 import {
@@ -30,7 +30,11 @@ import {
   impactSpray,
   type ImpactParticles,
 } from "@/gameplay/impacts/ImpactParticles";
-import { IMPACT_SCOPE, SHOT_SCOPE } from "@/gameplay/impacts/events";
+import {
+  IMPACT_SCOPE,
+  SHOT_SCOPE,
+  RELOAD_SCOPE,
+} from "@/gameplay/impacts/events";
 import { RangeSession } from "./RangeSession";
 import { flightPosition, MAX_DISTANCE } from "./ballistics/ballistics";
 import { boreY, ejectionTime } from "./weapons/gunModels";
@@ -46,6 +50,7 @@ extend({
   MeshStandardMaterial,
 });
 const doc = new Y.Doc();
+afterAll(() => doc.destroy());
 const sync = { world: new SharedWorld(doc) };
 vi.mock("@/engine/networking/GameSyncProvider", () => ({
   useGameSync: () => ({ sync }),
@@ -235,10 +240,14 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
   onTestFinished(() => {
     clock.mockRestore();
-    doc.destroy();
+    vi.clearAllMocks();
   });
   const shots = vi.fn();
-  sync.world.listen(SHOT_SCOPE, shots);
+  // Movement updates the cone on the firing tick. Capture its radius at
+  // launch, before recoil widens it for the next round.
+  onTestFinished(
+    sync.world.listen(SHOT_SCOPE, (shot) => shots(shot, handling.spread)),
+  );
   const trails = scene.getObjectByName("range:trails") as InstancedMesh;
   const impacts = scene.getObjectByName("range:impacts") as InstancedMesh;
   range.start("dragon", 0, 0, camera.position);
@@ -289,20 +298,23 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     return new Vector3(0, 0, -1).applyQuaternion(rotation);
   }
   function checkBarrel(index: number, axis: Vector3) {
-    const shot = shots.mock.calls[index][0];
+    const [shot, spread] = shots.mock.calls[index];
+    expect(handling.spread).toBeGreaterThan(spread);
     const muzzle = new Vector3(0, boreY, def.muzzleZ)
       .applyQuaternion(rotation)
       .add(position);
     expect(new Vector3().fromArray(shot.from).distanceTo(muzzle)).toBeLessThan(
       1e-6,
     );
-    const velocity = axis.clone().multiplyScalar(def.speed);
-    expect(
-      new Vector3().fromArray(shot.velocity).distanceTo(velocity),
-    ).toBeLessThan(1e-6);
+    const velocity = new Vector3().fromArray(shot.velocity);
+    expect(velocity.length()).toBeCloseTo(def.speed, 6);
+    const error = Math.tan(velocity.angleTo(axis));
+    expect(error).toBeGreaterThan(0);
+    expect(error).toBeLessThanOrEqual(spread);
     return { muzzle, velocity };
   }
   const first = tick(0);
+  expect(shots.mock.calls[0][1]).toBe(def.restSpread);
   const { muzzle, velocity } = checkBarrel(0, first);
   // Render between physics steps. The muzzle has not kicked up yet.
   const frame = PHYSICS_STEP / 2;
@@ -325,8 +337,14 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   expect(trails.count).toBe(0);
   expect(impacts.count).toBe(1);
   impacts.getMatrixAt(0, matrix);
+  const impact = new Vector3().setFromMatrixPosition(matrix);
+  expect(impact.distanceTo(bull)).toBeGreaterThan(0);
+  expect(impact.distanceTo(bull)).toBeLessThan(
+    muzzle.distanceTo(bull) * def.restSpread,
+  );
+  const flight = (impact.z - muzzle.z) / velocity.z;
   expect(
-    new Vector3().setFromMatrixPosition(matrix).distanceTo(bull),
+    impact.distanceTo(flightPosition(muzzle, velocity, flight, new Vector3())),
   ).toBeLessThan(0.001);
   expect(audioManager.playTargetHit).toHaveBeenCalledExactlyOnceWith(
     expect.any(Array),
@@ -455,4 +473,67 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
   expect(particles.visible).toBe(false);
   expect(count("concrete")).toBe(6);
   expect(count("obsidian")).toBe(6);
+});
+
+it("waits for the B-36 rear stroke and ejects once at the new position", async () => {
+  let now = 1;
+  const mount = await createPhysicsScene();
+  const { scene, advance } = await mount(
+    <FiringRangeProvider now={() => now}>
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  const brass = scene.getObjectByName("range:brass") as InstancedMesh;
+  const range = new RangeSession(() => now);
+  range.attach(sync.world, 1, "Test");
+  onTestFinished(() => {
+    range.attach(null, 1, "Test");
+    vi.clearAllMocks();
+  });
+  const eye = new Vector3(0, 1.65, 0);
+  advance(0);
+  range.update(now, eye, "b36");
+  range.launch(
+    "b36",
+    "test",
+    eye,
+    new Vector3(0, 1.5, -1),
+    new Vector3(0, 0, -1),
+    () => undefined,
+  );
+  expect(audioManager.playWeaponSound).toHaveBeenCalledWith(
+    [0, 1.5, -1],
+    "heavy",
+  );
+  now += 0.45;
+  advance(0.45);
+  expect(brass.count).toBe(0);
+  const cues = vi.fn();
+  const stop = sync.world.listen(RELOAD_SCOPE, cues);
+  now += 0.05;
+  range.update(now, eye, "b36");
+  range.ejectBrass(new Vector3(1, 1.5, 0), new Quaternion());
+  stop();
+  advance(0.05);
+  expect(brass.count).toBe(1);
+  const transform = new Matrix4();
+  brass.getMatrixAt(0, transform);
+  expect(new Vector3().setFromMatrixPosition(transform).x).toBeCloseTo(1.009);
+  now += 0.2;
+  advance(0.2);
+  sync.world.receive(RELOAD_SCOPE, cues.mock.calls[0][0]);
+  advance(0);
+  expect(brass.count).toBe(1);
+  expect(audioManager.playReload).toHaveBeenCalledExactlyOnceWith(
+    expect.any(Array),
+    "eject",
+  );
+  for (const action of ["align", "clip", "reset", "shut"] as const) {
+    range.reloadAction("b36", eye, action);
+    expect(audioManager.playReload).toHaveBeenLastCalledWith(
+      eye.toArray(),
+      action,
+    );
+  }
+  expect(audioManager.playReload).toHaveBeenCalledTimes(5);
 });

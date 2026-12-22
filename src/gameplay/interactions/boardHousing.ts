@@ -40,15 +40,14 @@ export const extrusion = {
 };
 
 // The controls have the backboard's outline but a much shallower enclosure.
-export function screenHousing() {
-  const corner = 0.085,
-    edge = 0.005;
+export function screenHousing(
+  width = BOARD_WIDTH,
+  height = BOARD_HEIGHT,
+  corner = 0.085,
+) {
+  const edge = 0.005;
   const depth = SCREEN_THICKNESS - 2 * edge;
-  const shape = roundedRect(
-    BOARD_WIDTH - 2 * edge,
-    BOARD_HEIGHT - 2 * edge,
-    corner - edge,
-  );
+  const shape = roundedRect(width - 2 * edge, height - 2 * edge, corner - edge);
   const shell = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelSize: edge,
@@ -68,8 +67,8 @@ export function screenHousing() {
     new Float32Array(positions.count * 3),
     3,
   );
-  const x = BOARD_WIDTH / 2 - corner,
-    y = BOARD_HEIGHT / 2 - corner;
+  const x = width / 2 - corner,
+    y = height / 2 - corner;
   const { clamp } = THREE.MathUtils;
   const n = new THREE.Vector3();
   for (let i = 0; i < positions.count; i++) {

@@ -83,7 +83,7 @@ function waterSurface(probe: RoomProbe) {
         vec3 reflection=vec3(.075,.17,.22);
         if (reflectionQuality>0.) {
           vec2 uv=roomHit(surface,ray,.012).xy;
-          reflection=textureLod(roomAtlas,uv,reflectionQuality<3.?3.:1.55).rgb;
+          reflection=roomSample(uv,reflectionQuality<3.?3.:1.55).rgb;
         }
         vec3 tint=mix(vec3(.015,.18,.225),reflection*1.65,fresnel);
         gl_FragColor=vec4(tint+vec3(foam),.58+.38*fresnel);

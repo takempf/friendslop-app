@@ -5,7 +5,7 @@ import {
   CuboidCollider,
   RigidBody,
 } from "@react-three/rapier";
-import { Mesh, MeshStandardMaterial, Vector3, type Texture } from "three";
+import { Mesh, Vector3, type Texture } from "three";
 import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
 import { EQUIPMENT, GUNS } from "@/gameplay/equipment/equipment";
 import {
@@ -16,17 +16,24 @@ import { impactTags } from "@/gameplay/impacts/impactSurface";
 import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
 import { createMuzzleLights, muzzleFlash } from "./muzzleFlash";
 import { gunModel, slideTravel, hammerAngle, hammerPivot } from "./gunModels";
-import { cmpRig } from "./cmp";
-import { finishMap } from "./weaponMesh";
+import { automaticRig } from "./automaticRig";
+import { useDragonFinish } from "./dragonFinish";
+import { drahovRig } from "./drahov";
+import { drahovFinish } from "./drahovFinish";
+import { drahov } from "@/assets/models/sceneModels";
+import { ravenFinish } from "./ravenFinish";
 import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
 
-function createParts() {
+function createParts(dragonFinish: ReturnType<typeof useDragonFinish>) {
   return {
-    finish: finishMap(),
+    ravenFinish: ravenFinish(),
+    dragonFinish,
+    drahovFinish: drahovFinish(),
     muzzleLights: createMuzzleLights(),
     falcon9: gunModel("falcon9"),
     dragon: gunModel("dragon"),
     cmp150: gunModel("cmp150"),
+    b36: gunModel("b36"),
   };
 }
 
@@ -55,10 +62,20 @@ function Gun({
   } = useEquipment();
   const range = useRangeSession();
   const model = parts[weapon];
-  const rig = useMemo(
-    () => model.machinePistol && cmpRig(model.machinePistol, environment),
-    [model, environment],
+  const automatic = useMemo(() => {
+    const kit = model.automatic;
+    if (!kit) return;
+    return automaticRig(
+      kit.weapon === "dragon" ? { ...kit, ...parts.dragonFinish } : kit,
+      environment,
+    );
+  }, [model, environment, parts.dragonFinish]);
+  const boltRig = useMemo(
+    () =>
+      weapon === "b36" ? drahovRig(parts.drahovFinish, environment) : undefined,
+    [weapon, parts.drahovFinish, environment],
   );
+  const rig = boltRig ?? automatic;
   useEffect(() => rig?.dispose, [rig]);
   const [position] = useState(() => new Vector3());
   const body = useRef<Mesh>(null);
@@ -66,7 +83,6 @@ function Gun({
   const hammer = useRef<Mesh>(null);
   const [flash] = useState(() => muzzleFlash(weapon));
   useEffect(() => () => flash.mesh.material.dispose(), [flash]);
-  const metal = useRef<MeshStandardMaterial>(null);
   useFrame(({ camera }) => {
     const now = range.now();
     const data = entityGameData.current.get(id);
@@ -85,7 +101,7 @@ function Gun({
         camera.position,
         heldEntityRef.current === id,
       );
-    if (body.current && model.distant) {
+    if (body.current) {
       const mesh = body.current;
       const distance = mesh
         .getWorldPosition(position)
@@ -102,7 +118,22 @@ function Gun({
       slide.current.position.z = travel;
       hammer.current.rotation.x = hammerAngle(travel);
     }
-    if (rig) {
+    if (boltRig) {
+      const local = heldEntityRef.current === id;
+      const boltAge =
+        typeof data?.boltAt === "number" ? now - data.boltAt - correction : 0;
+      boltRig.update(
+        camera.position,
+        local,
+        age,
+        data?.boltPhase,
+        boltAge,
+        local ||
+          bodyRefs.current[id]?.collider(0).collisionGroups() ===
+            HELD_BALL_COLLISION_GROUPS,
+        typeof data?.ammo === "number" ? data.ammo : 0,
+      );
+    } else if (automatic) {
       const local = heldEntityRef.current === id;
       // A drop keeps the ammunition record, but cancels the reload pose.
       const started = data?.reloadAt;
@@ -112,16 +143,14 @@ function Gun({
         (local ||
           bodyRefs.current[id]?.collider(0).collisionGroups() ===
             HELD_BALL_COLLISION_GROUPS);
-      rig.update(
+      automatic.update(
         camera.position,
         local,
         age,
         reloading ? now - started - correction : -1,
+        data?.mine === true ? now : undefined,
       );
     }
-    if (metal.current)
-      metal.current.emissiveIntensity =
-        data?.mine === true ? 0.45 + 0.35 * Math.sin(14 * now) : 0;
     if (grabCandidateRef.current === id && heldEntityRef.current < 0) {
       if (rig) {
         for (const part of rig.pieces) if (part.visible) outline.addMesh(part);
@@ -166,32 +195,31 @@ function Gun({
         ) : (
           <mesh ref={body} geometry={model.body} castShadow>
             <meshStandardMaterial
-              ref={metal}
               vertexColors
-              emissive={0xff4618}
               emissiveIntensity={0}
               envMap={environment}
               metalness={1}
-              metalnessMap={parts.finish}
-              roughnessMap={parts.finish}
-              bumpMap={parts.finish}
-              bumpScale={model.slide ? 0.24 : 0.035}
+              metalnessMap={parts.ravenFinish}
+              roughnessMap={parts.ravenFinish}
+              bumpMap={parts.ravenFinish}
+              aoMap={parts.ravenFinish}
+              bumpScale={0.46}
             />
           </mesh>
         )}
         {model.slide && (
           <mesh
-            name={`falcon-slide-${id}`}
+            name={`raven-slide-${id}`}
             ref={slide}
             geometry={model.slide}
             castShadow
           >
             <meshStandardMaterial
               vertexColors
-              roughnessMap={parts.finish}
-              metalnessMap={parts.finish}
-              bumpMap={parts.finish}
-              bumpScale={0.18}
+              roughnessMap={parts.ravenFinish}
+              metalnessMap={parts.ravenFinish}
+              bumpMap={parts.ravenFinish}
+              bumpScale={0.08}
               metalness={0.96}
               envMap={environment}
               envMapIntensity={1.1}
@@ -200,7 +228,7 @@ function Gun({
         )}
         {model.hammer && (
           <mesh
-            name={`falcon-hammer-${id}`}
+            name={`raven-hammer-${id}`}
             ref={hammer}
             geometry={model.hammer}
             position={hammerPivot}
@@ -208,8 +236,8 @@ function Gun({
           >
             <meshStandardMaterial
               vertexColors
-              roughnessMap={parts.finish}
-              metalnessMap={parts.finish}
+              roughnessMap={parts.ravenFinish}
+              metalnessMap={parts.ravenFinish}
               metalness={1}
               envMap={environment}
             />
@@ -221,21 +249,23 @@ function Gun({
   );
 }
 export function Guns({ environment }: { environment?: Texture }) {
-  const [parts] = useState(createParts);
+  const dragonFinish = useDragonFinish();
+  const [parts] = useState(() => createParts(dragonFinish));
   // Clear last frame's contributions before the individual gun callbacks.
   useFrame(parts.muzzleLights.reset, -1);
   useEffect(
     () => () => {
-      parts.finish.dispose();
-      const cmp = parts.cmp150.machinePistol!;
-      cmp.finish.dispose();
-      cmp.magazine.dispose();
-      cmp.bolt.dispose();
-      cmp.trigger.dispose();
-      cmp.distant.dispose();
+      parts.ravenFinish.dispose();
+      parts.drahovFinish.dispose();
+      for (const geometry of Object.values(drahov)) geometry.dispose();
       for (const model of [parts.falcon9, parts.dragon, parts.cmp150]) {
+        if (model.automatic?.weapon === "cmp150")
+          model.automatic.finish.dispose();
+        model.automatic?.magazine.dispose();
+        model.automatic?.bolt.dispose();
+        model.automatic?.trigger.dispose();
         model.body.dispose();
-        model.distant?.dispose();
+        model.distant.dispose();
         model.slide?.dispose();
         model.hammer?.dispose();
       }

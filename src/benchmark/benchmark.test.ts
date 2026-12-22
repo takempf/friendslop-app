@@ -187,7 +187,7 @@ it("delivers each action once on the 60 Hz game clock and never during warmup", 
   expect(throws).toEqual([50, 50, 67]);
   expect(shotValues).toEqual([2, 2, 3]);
   expect(shots).toEqual({
-    range: 18,
+    range: 15, // Three pairs of four edge hits and one bullseye.
     load: 4,
     flotation: 1,
     timber: 2,

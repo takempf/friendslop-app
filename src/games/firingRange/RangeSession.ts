@@ -1,8 +1,7 @@
+import type { BoltCue } from "@/gameplay/equipment/boltAction";
 import { LAB_SCOPE, inLab } from "@/constants/lab";
-import { LANE_TARGETS, TARGETS } from "@/constants/range";
 import { GRAVITY } from "@/constants/physics";
-import { strikePlates } from "@/world/summit/plates";
-import { Vector3 } from "three";
+import { Vector3, type Quaternion } from "three";
 import { TARGET_HP, recordShot, type TargetHit } from "./trials/trials";
 import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import {
@@ -55,19 +54,40 @@ export class RangeSession extends RangeTrials {
       );
     }
     if (hit) {
-      const kind = this.credit(hit, now, scoring);
+      const kind = this.credit(hit, now, scoring, weapon);
       if (kind)
         this.effect(origin, hit.point, weapon, now, false, shotId, {}, kind);
     }
     return hit;
   }
 
-  reloadAction(weapon: WeaponId, position: Vector3) {
+  ejectBrass(position: Vector3, rotation: Quaternion) {
+    this.world?.emit(RELOAD_SCOPE, {
+      id: `${this.myId}:${++this.effectSequence}:${this.stepTime}`,
+      time: this.stepTime,
+      weapon: "b36",
+      action: "eject",
+      from: new Vector3(0.009, 0.035, -0.14)
+        .applyQuaternion(rotation)
+        .add(position)
+        .toArray(),
+      forward: new Vector3(0, 0, -1).applyQuaternion(rotation).toArray(),
+      right: new Vector3(1, 0, 0).applyQuaternion(rotation).toArray(),
+      shooterVelocity: this.playerVelocity.toArray(),
+    });
+  }
+
+  reloadAction(
+    weapon: WeaponId,
+    position: Vector3,
+    action?: Exclude<BoltCue, "eject">,
+  ) {
     this.world?.emit(RELOAD_SCOPE, {
       id: `${this.myId}:${++this.effectSequence}:${this.stepTime}`,
       time: this.stepTime,
       from: position.toArray(),
       weapon,
+      ...(action && { action }),
     });
   }
 
@@ -173,7 +193,7 @@ export class RangeSession extends RangeTrials {
           hit.contact.impulse = shotImpulse(weapon);
         } else contact.incoming = incoming;
         const kind = hit
-          ? this.credit(hit, at, bullet.scoring && this.canScore(at))
+          ? this.credit(hit, at, bullet.scoring && this.canScore(at), weapon)
           : undefined;
         this.effect(
           origin,
@@ -212,7 +232,7 @@ export class RangeSession extends RangeTrials {
     if (this.canScore(now) && this.run && this.run.id === trialId && token) {
       // Consuming the token also suppresses duplicate explosions and effects.
       if (!this.run.pendingMines.includes(token)) return;
-      const hits = LANE_TARGETS[this.run.lane]
+      const hits = this.indices
         .map((i) => this.target(i, now))
         .filter((t) => t.visible && t.point.distanceTo(position) <= 4)
         .map((t) => ({
@@ -229,8 +249,8 @@ export class RangeSession extends RangeTrials {
       };
       this.save(recordShot(trial, hits, now, false));
       this.recoverUntil = now + 10;
-    } else if (!trialId && !this.run && this.world) {
-      for (const i of TARGETS.keys()) {
+    } else if (!trialId && !this.lane && this.world) {
+      for (const i of this.indices) {
         const target = this.target(i, now);
         if (target.visible && target.point.distanceToSquared(position) <= 16)
           this.damagePractice(i, now);
@@ -257,16 +277,6 @@ export class RangeSession extends RangeTrials {
     }: Contact = {},
     kind?: "melee" | "target" | "bullseye",
   ) {
-    if (kind !== "melee")
-      strikePlates(
-        this.world,
-        this.myId,
-        to,
-        now,
-        explosion ? 4 : 0,
-        incoming,
-        shotImpulse(weapon),
-      );
     this.world?.emit(explosion ? SHOT_SCOPE : IMPACT_SCOPE, {
       id,
       owner: this.myId,

@@ -162,6 +162,7 @@ function baseboard({ center, size }: Box, side: number) {
 
 function shape(piece: Piece, detail: "near" | "far" | "probe") {
   const distant = detail === "far";
+  if ("geometry" in piece && distant && piece.coarse) return piece.coarse;
   if ("geometry" in piece)
     return piece.finish === "concrete"
       ? projectUVs(piece.geometry)

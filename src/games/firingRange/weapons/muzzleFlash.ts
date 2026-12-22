@@ -91,6 +91,7 @@ const cards = mergeGeometries([end, end.clone().translate(0, 0, 1)]);
 const bursts = {
   falcon9: { size: 0.068, intensity: 24 },
   dragon: { size: 0.125, intensity: 42 },
+  b36: { size: 0.155, intensity: 56 },
   cmp150: { size: 0.086, intensity: 29 },
 };
 

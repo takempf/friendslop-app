@@ -1,6 +1,7 @@
 import { Mesh, Raycaster, Vector3 } from "three";
 import { expect, it } from "vitest";
-import { cmpParts, cmpRig } from "./cmp";
+import { cmpParts } from "./cmp";
+import { automaticRig } from "./automaticRig";
 import { WEAPONS } from "@/gameplay/equipment/weapons";
 
 it("keeps the Vesper grip hollow and the trigger guard and stock open", () => {
@@ -56,7 +57,7 @@ it("keeps the crowned cover and the finish on both game meshes", () => {
 
 it("keeps a single distant batch and four close meshes within their budgets", () => {
   const parts = cmpParts();
-  const rig = cmpRig(parts);
+  const rig = automaticRig(parts);
   const eye = new Vector3();
   function measure(distance: number, held = false) {
     rig.update(eye.setZ(distance), held, 1, -1);

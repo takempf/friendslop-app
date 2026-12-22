@@ -4,8 +4,6 @@ import { Vector3 } from "three";
 import { PLATE_SCOPE } from "@/world/summit/plates";
 import { LAB_SCOPE } from "@/constants/lab";
 import { LAB_GUNS } from "@/gameplay/equipment/equipment";
-import { TARGETS } from "@/constants/range";
-import { WEAPONS } from "@/gameplay/equipment/weapons";
 
 export function gunRules(range: RangeSession): Module {
   const position = new Vector3();
@@ -44,7 +42,8 @@ export function gunRules(range: RangeSession): Module {
       if (now < data.armedAt + offset) return;
       position.copy(e.position);
       let detonate = now >= data.expires + offset;
-      for (let i = 0; i < TARGETS.length && !detonate; i++) {
+      for (const i of range.indices) {
+        if (detonate) break;
         const target = range.target(i, now);
         detonate =
           target.visible && target.point.distanceToSquared(position) < 9;
@@ -56,7 +55,7 @@ export function gunRules(range: RangeSession): Module {
         typeof data.trialId === "string" ? data.trialId : undefined,
         typeof data.mineId === "string" ? data.mineId : undefined,
       );
-      e.data = { ammo: 0, reserve: data.reserve ?? WEAPONS.dragon.reserve };
+      e.data = { ammo: 0 };
       e.respawn = true;
     },
   };

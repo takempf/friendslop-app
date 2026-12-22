@@ -1,4 +1,6 @@
+import { CylinderGeometry } from "three";
 import { Assembly } from "@/engine/rendering/assembly";
+
 const dark = "#17212d",
   graphite = "#374553",
   alloy = "#b0c3cb",
@@ -12,17 +14,21 @@ export function trolley() {
     kit.block(dark, [0, 0, 1.05 * s], [0.27, 0.16, 0.09]);
     kit.block(amber, [0.14, 0, 1.05 * s], [0.015, 0.096, 0.05]);
   }
+  // Keep the collar on the trolley so it doesn't stretch with the rod.
+  kit.part(
+    graphite,
+    new CylinderGeometry(0.06, 0.04, 0.15, 8).translate(0, -0.15, 0),
+  );
+  kit.part(
+    amber,
+    new CylinderGeometry(0.045, 0.045, 0.024, 8).translate(0, -0.23, 0),
+  );
   return kit.finish();
 }
 
 export function suspension() {
-  const kit = new Assembly();
-  kit.block(dark, [0, 0, 0], [0.065, 1, 0.065]);
-  kit.block(alloy, [0.034, 0, 0], [0.02, 1, 0.049]);
-  kit.block(graphite, [0, 0.41, 0], [0.14, 0.28, 0.14]);
-  kit.block(amber, [0, 0.294, 0], [0.148, 0.034, 0.148]);
-  kit.block(dark, [0, 0.518, 0], [0.34, 0.075, 0.29]);
-  return kit.finish();
+  // Both ends sit inside the trolley and clamp, so only the barrel is visible.
+  return new CylinderGeometry(0.011, 0.011, 1, 8, 1, true);
 }
 
 export function clamp() {

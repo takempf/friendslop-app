@@ -39,8 +39,7 @@
 .prompt:has([data-focused]) {
   margin-bottom: 0;
 }
-.prompt:has([data-focused]) ~ .timer,
-.prompt:has([data-focused]) ~ .range {
+.prompt:has([data-focused]) ~ .timer {
   position: absolute;
   visibility: hidden;
 }
@@ -67,9 +66,7 @@
     }
   }
 }
-.score,
-.range {
-  position: relative;
+.score {
   width: max-content;
   max-width: min(40rem, calc(100% - var(--tk-space-6)));
   padding: var(--tk-space-2) var(--tk-space-4);
@@ -81,15 +78,25 @@
   text-align: center;
   pointer-events: none;
   text-wrap: balance;
-}
-.score {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
   top: max(var(--tk-space-3), env(safe-area-inset-top));
 }
-.range {
-  max-width: min(40rem, calc(100% - 26rem));
+.ammo {
+  position: absolute;
+  left: min(50% + 35vh, 86%);
+  bottom: calc(env(safe-area-inset-bottom) + clamp(1rem, 4vh, 3rem));
+  translate: -50% 0;
+  font: 600 clamp(1.75rem, 5.2vmin, 4rem) / 1 var(--tk-font-sans);
+  font-variant-numeric: tabular-nums;
+  color: white;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 48%);
+  pointer-events: none;
+}
+/* Keep the number beside the touch buttons on narrow screens. */
+[data-input="touch"] .ammo {
+  left: clamp(50%, 100% - 15rem, 50% + 35vh);
 }
 .targetHealth {
   position: absolute;
@@ -113,42 +120,13 @@
   background: #c4504e;
   transform-origin: left;
 }
-.hit {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: 100%;
-  opacity: 0;
-  padding: var(--tk-space-1) var(--tk-space-3);
-  background: var(--tk-surface);
-  color: var(--tk-warning);
-  font-weight: var(--tk-weight-bold);
-}
 @media (max-width: 46rem), (max-height: 27rem) {
-  .score,
-  .range {
+  .score {
     max-width: calc(100% - var(--tk-space-4));
     padding: var(--tk-space-1) var(--tk-space-2);
     font-size: var(--tk-text-xs);
   }
 }
-[data-input="touch"] .range {
-  position: absolute;
-  top: max(env(safe-area-inset-top), 0.5rem);
-  max-width: calc(100% - 21rem);
-  font-size: var(--tk-text-xs);
-}
-[data-input="touch"] .hit {
-  bottom: auto;
-  top: 100%;
-}
-@media (max-width: 38rem) {
-  [data-input="touch"] .range {
-    top: calc(env(safe-area-inset-top) + 3.5rem);
-    max-width: calc(100% - 2rem);
-  }
-}
-
 .timer:not([hidden]) {
   position: absolute;
   top: max(1rem, env(safe-area-inset-top));

@@ -32,6 +32,7 @@ type Mix = [group: keyof typeof voices, targetDb: number];
 const mix: Record<Clip, Mix> = {
   pistol: ["shots", -20],
   rifle: ["shots", -19],
+  heavy: ["shots", -12.5],
   smg: ["shots", -21.5],
   brass: ["brass", -33],
   slide: ["actions", -27],

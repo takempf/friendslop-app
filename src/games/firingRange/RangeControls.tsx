@@ -1,141 +1,136 @@
-import { useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
-import type { Mesh, MeshBasicMaterial } from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { useMemo } from "react";
 import { ControlScreen } from "@/gameplay/interactions/ControlScreen";
 import { LAB } from "@/constants/lab";
-import { RANGE_DESK, trialButton } from "@/constants/range";
+import { RANGE_DESK, RANGE_MODES, RINGS, WAVE_SIZE } from "@/constants/range";
 import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
 import { EQUIPMENT } from "@/gameplay/equipment/equipment";
-import { WorldAction } from "@/gameplay/interactions/WorldAction";
-import { WorldSign } from "@/gameplay/interactions/WorldSign";
 import { PLATE_SCOPE } from "@/world/summit/plates";
-import { aimState } from "@/engine/targeting/aimState";
 import { useRangeSession } from "./FiringRangeProvider";
-import { formatTime, RUN_SECONDS, type Trial } from "./trials/trials";
+import { accuracy, formatTime, type Trial } from "./trials/trials";
+import css from "./RangeControls.module.css";
 
-function drawTarget(ctx: CanvasRenderingContext2D) {
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = ctx.fillStyle = "#f6f6f6";
-  for (const r of [31, 19, 8]) {
-    ctx.beginPath();
-    ctx.arc(55, 34, r, 0, 2 * Math.PI);
-    if (r === 8) ctx.fill();
-    else ctx.stroke();
-  }
+function result(trial: Trial, now: number) {
+  const name = RANGE_MODES[trial.mode].name;
+  const status =
+    trial.status === "active"
+      ? now < trial.start
+        ? "Get ready"
+        : `${Math.max(0, Math.ceil(trial.end - now))} s left`
+      : trial.elapsed !== undefined
+        ? formatTime(trial.elapsed)
+        : trial.reason;
+  return `${name}   /   ${trial.destroyed} of ${trial.damage.length}   /   ${trial.score} pts   /   ${Math.round(accuracy(trial))}% hits   /   ${status}`;
+}
+
+// HTMLMesh uploads the whole panel on a DOM mutation. Keep the clock at
+// one-second resolution here and leave split seconds to the shooter's HUD.
+function write(element: Element, text: string) {
+  if (element.textContent !== text) element.textContent = text;
 }
 
 export function RangeConsole({ active }: { active: boolean }) {
   const range = useRangeSession();
+  const { heldEntityRef, screens } = useEquipment();
   const content = useMemo(
     () => ({
       title: "Firing range",
-      action: "Reset practice",
-      confirmation: "Practice reset",
-      drawIcon: drawTarget,
-      footer(element: HTMLElement) {
-        let last: Trial["bests"] | undefined;
-        const instructions = `Press Start at any lane. Clear both targets within ${RUN_SECONDS} seconds.`;
-        element.textContent = instructions;
+      mount(root: HTMLElement, reset: () => void) {
+        root.classList.add(css.console);
+        root.innerHTML = `
+          <header><canvas width="80" height="80"></canvas>Firing range
+            <div><button type="button" tabindex="-1">Reset practice</button></div>
+          </header>
+          <div class="${css.score}"></div>
+          <div class="${css.columns}">
+            <span>MODE</span><span>TARGETS</span><span>LIMIT</span><span>BEST TIME</span>
+          </div>
+          ${RANGE_MODES.map(
+            ({ name, targets, seconds }, i) => `
+            <div class="${css.row}">
+              <button type="button" tabindex="-1">
+                <span><b>0${i + 1}</b>${name}</span><span>${targets.length}</span><span>${seconds} s</span><span>—</span><strong>Start</strong>
+              </button>
+            </div>`,
+          ).join("")}
+          <footer>
+            <span>Base damage</span>
+            ${RINGS.map(({ color, damage }, i) => `<span><i style="background:${color}"></i>${["Center", "Middle", "Edge"][i]}  ${damage}</span>`).join("")}
+          </footer>`;
+        const emblem = root.querySelector("canvas")!;
+        const ctx = emblem.getContext("2d");
+        if (!ctx) emblem.remove();
+        else
+          for (const ring of RINGS.toReversed()) {
+            ctx.beginPath();
+            ctx.arc(40, 40, ring.radius * 39, 0, 2 * Math.PI);
+            ctx.fillStyle = ring.color;
+            ctx.fill();
+          }
+        const score = root.querySelector("." + css.score)!;
+        const [practice, ...buttons] = root.querySelectorAll("button");
+        let resetUntil = 0;
+        practice.onclick = () => {
+          if (!active) return;
+          if (range.run?.status === "active") range.stopTrial();
+          else {
+            reset();
+            resetUntil = range.now() + 1.5;
+          }
+        };
+        const weapon = () => EQUIPMENT[heldEntityRef.current]?.variant;
+        buttons.forEach((button, i) => {
+          button.onclick = () => {
+            if (active && range.start(weapon(), i)) screens.blur();
+          };
+        });
         return () => {
-          const current = range.mine?.bests;
-          if (current === last) return;
-          last = current;
-          const text = current?.some((t) => t !== null)
-            ? "Personal bests     " +
-              current
-                .map(
-                  (t, i) =>
-                    `Lane ${i + 1}    ${t === null ? "—" : formatTime(t)}`,
-                )
-                .join("     /     ")
-            : instructions;
-          if (element.textContent !== text) element.textContent = text;
+          const now = range.now();
+          const mine = range.mine;
+          const current = range.lane ?? mine;
+          const busy = range.lane && !range.run;
+          const running = range.run?.status === "active";
+          write(
+            practice,
+            running
+              ? "End challenge"
+              : now < resetUntil
+                ? "Practice reset"
+                : "Reset practice",
+          );
+          write(
+            score,
+            now < range.noticeUntil
+              ? range.notice
+              : current
+                ? result(current, now)
+                : weapon()
+                  ? `Choose a mode   /   Clear each wave of ${WAVE_SIZE} targets`
+                  : "Pick up a gun, then select a mode to start",
+          );
+          buttons.forEach((button, i) => {
+            const best = mine?.bests[i];
+            write(button.children[3], best == null ? "—" : formatTime(best));
+            write(
+              button.lastElementChild!,
+              busy
+                ? "In use"
+                : running && mine?.mode === i
+                  ? "Restart"
+                  : "Start",
+            );
+          });
         };
       },
     }),
-    [range],
+    [active, heldEntityRef, range, screens],
   );
 
   return (
     <ControlScreen
       position={RANGE_DESK}
-      yaw={Math.PI / 2}
       tilt={LAB.screenTilt}
       content={content}
-      onReset={() => {
-        if (active) range.world?.reset(PLATE_SCOPE);
-      }}
+      onReset={() => range.world?.reset(PLATE_SCOPE)}
     />
-  );
-}
-
-const panel = { width: 0.86, height: 0.3, axis: "z" } as const;
-// Extend the housing under the counter lip to meet the recessed front.
-const housing = new RoundedBoxGeometry(0.94, 0.38, 0.24, 3, 0.03);
-const cap = new RoundedBoxGeometry(panel.width, panel.height, 0.04, 3, 0.02);
-
-export function LaneButton({
-  lane,
-  active,
-}: {
-  lane: number;
-  active: boolean;
-}) {
-  const range = useRangeSession();
-  const { heldEntityRef, outline } = useEquipment();
-  const id = `range:start:${lane}`;
-  const position = trialButton(lane);
-  const button = useRef<Mesh<typeof cap, MeshBasicMaterial>>(null);
-  const pressed = useRef(0);
-  const [label, setLabel] = useState("START");
-  useFrame((_, dt) => {
-    const trial = range.lanes[lane];
-    const busy = trial && trial.owner !== range.myId;
-    const text = busy
-      ? "IN USE"
-      : trial?.status === "active"
-        ? "RESTART"
-        : "START";
-    if (text !== label) setLabel(text);
-    const face = button.current!;
-    face.material.color.set(busy ? "#c1c7c9" : "#69f4bb");
-    if (aimState.targetId === id) outline.addMesh(face);
-    pressed.current = Math.max(0, pressed.current - dt);
-    face.position.z = -0.02 - 0.014 * Math.min(1, pressed.current * 12);
-  });
-  return (
-    <group position={position}>
-      <mesh geometry={housing} position-z={-0.145}>
-        <meshStandardMaterial
-          color="#171c21"
-          metalness={0.45}
-          roughness={0.32}
-        />
-      </mesh>
-      <mesh ref={button} geometry={cap} position-z={-0.02}>
-        <meshBasicMaterial toneMapped={false} />
-        <group position-z={0.022}>
-          <WorldSign
-            lettering
-            lines={[label]}
-            accent="#10281e"
-            width={1.32}
-            height={0.23}
-          />
-        </group>
-      </mesh>
-      <WorldAction
-        id={id}
-        position={position}
-        panel={panel}
-        allowWhileHolding
-        onInteract={() => {
-          if (!active) return;
-          pressed.current = 0.16;
-          range.start(EQUIPMENT[heldEntityRef.current]?.variant, lane);
-        }}
-      />
-    </group>
   );
 }

@@ -13,6 +13,7 @@ import {
 import type { GraphicsSettings } from "@/engine/rendering/settings";
 import { randomStream } from "@/world/summit/architecture/geometry";
 import type { Daylight } from "../sky/Daylight";
+import { windowRays, windowUniforms } from "../windowRays";
 import { WATER_Y, windowX, windowZ } from "../terrain/grid";
 
 // Red holds tapered trails. Green is independent noise sampled at much
@@ -44,6 +45,7 @@ function rainTexture() {
 }
 
 const vertex = /* glsl */ `
+  varying vec3 weatherRay;
   uniform vec4 motion, clouds;
   uniform float slope;
   varying vec3 trail, band;
@@ -60,16 +62,20 @@ const vertex = /* glsl */ `
     trail.y=(world.y+mix(10.,9.,outer)*motion.x)/32.;
     // Cloud travel wraps at 16. Each octave drifts by whole tile repeats.
     band=vec3(projected/4320.-wind*(.5*clouds.w),world.y);
+    weatherRay=world.xyz-cameraPosition;
     gl_Position=projectionMatrix*viewMatrix*world;
   }
 `;
 
 const fragment = /* glsl */ `
+  varying vec3 weatherRay;
+  ${windowRays}
   uniform sampler2D tile;
   uniform vec4 motion, clouds;
   uniform vec3 horizon, rainLight;
   varying vec3 trail, band;
   void main(){
+    if(!throughGlass(cameraPosition,weatherRay,1.,vec3(0.)))discard;
     // Interpolate slope and height separately to avoid kinks along the
     // diagonals of the tall quads. Limit shear high in the cloud deck.
     float y=band.z;
@@ -98,6 +104,7 @@ export function createRainSheets(sky: Daylight) {
     side: BackSide,
     depthWrite: false,
     uniforms: {
+      ...windowUniforms,
       motion: { value: weather.motion },
       clouds: { value: weather.clouds },
       slope: { value: 0 },

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { RANGE, TARGETS } from "@/constants/range";
+import { RANGE, RANGE_MODES, TARGETS } from "@/constants/range";
 import { useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
@@ -10,6 +10,7 @@ import {
 import { expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { Vector3 } from "three";
+import { GunPose } from "./gunPose";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import {
   FiringRangeProvider,
@@ -20,7 +21,6 @@ import {
   accuracy,
   type Trial,
   COUNTDOWN,
-  RUN_SECONDS,
 } from "@/games/firingRange/trials/trials";
 import { RangeSession } from "@/games/firingRange/RangeSession";
 import { RELOAD_SCOPE, SHOT_SCOPE } from "@/gameplay/impacts/events";
@@ -79,9 +79,9 @@ async function replay(
     armStrength?: number;
     yaw?: number;
     device?: string;
-    lane?: number;
+    mode?: number;
     minePosition?: Vector3;
-    secondTarget?: number;
+    followTargets?: boolean;
     afterStep?: (
       tick: number,
       range: RangeSession,
@@ -97,6 +97,7 @@ async function replay(
   world = new SharedWorld(owner, (scope, cue) => replica.receive(scope, cue));
   const effects: string[] = [];
   const effectTimes: number[] = [];
+  const directions: Vector3[] = [];
   const reloadActions: number[] = [];
   replica.listen(RELOAD_SCOPE, (cue) => {
     expect(cue.weapon).toBe(weapon);
@@ -108,6 +109,8 @@ async function replay(
     if (effect && effect.id !== effects.at(-1)) {
       effects.push(String(effect.id));
       effectTimes.push(Number(effect.time));
+      if (Array.isArray(effect.velocity))
+        directions.push(new Vector3().fromArray(effect.velocity).normalize());
     }
   });
   owner.on("update", (update: Uint8Array) => Y.applyUpdate(peer, update));
@@ -188,11 +191,7 @@ async function replay(
       tick++;
       if (trial && tick === 1) {
         // Settle the shooter in the bay after pickup. Aim at target 0.
-        const bay = new Vector3(
-          TARGETS[trial.lane ?? 0].x,
-          0.97,
-          RANGE.firingLine + 2,
-        );
+        const bay = new Vector3(TARGETS[0].x, 0.97, RANGE.firingLine + 2);
         physics.forEachRigidBody((body) => {
           if (!body.isDynamic()) return;
           body.setTranslation(bay, true);
@@ -201,15 +200,15 @@ async function replay(
         });
         range.start(
           weapon,
-          trial.lane ?? 0,
+          trial.mode ?? 0,
           (epochMs + trial.startMs) / 1000 - COUNTDOWN,
           bay,
         );
       }
       if (trial && range.mine?.status !== "active") finishedAt ??= tick;
       trial?.afterStep?.(tick, range, owner, heldPose.current);
-      if (trial?.secondTarget !== undefined && range.mine?.destroyed === 1)
-        camera.lookAt(range.target(trial.secondTarget, range.stepTime).point);
+      if (trial?.followTargets && range.run?.status === "active")
+        camera.lookAt(range.target(range.run.destroyed, range.stepTime).point);
       const data = entityGameData.current.get(id);
       const ammo = data?.ammo;
       if (data?.mine && lastAmmo > 0) {
@@ -273,7 +272,8 @@ async function replay(
   });
   if (device === "gamepad") pressed.add(2);
   advance(0);
-  for (let frame = 1; frame <= fps * 4; frame++) {
+  const seconds = trial?.followTargets ? 12 : 4;
+  for (let frame = 1; frame <= fps * seconds; frame++) {
     ms = (frame * 1000) / fps;
     if (
       stalls &&
@@ -317,7 +317,7 @@ async function replay(
     camera.updateMatrixWorld();
     advance(ms / 1000 + 1e-6);
   }
-  expect(tick).toBe(240);
+  expect(tick).toBe(60 * seconds);
   expect(new Set(effects).size).toBe(effects.length);
   return {
     shots,
@@ -327,6 +327,7 @@ async function replay(
     melee,
     effects,
     effectTimes,
+    directions,
     remote: replica.getEntities().get(id),
     result: replica.records<Trial>(RANGE_SCOPE).get(1),
     finishedAt,
@@ -338,6 +339,7 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
   "carries the %s low on a toggled sprint, raises it to fire, and animates its full reload",
   async (weapon) => {
     const heights: number[] = [];
+    const spreads: number[] = [];
     const axes: Vector3[] = [];
     const run = await replay(
       weapon,
@@ -355,6 +357,7 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
         startMs: 0,
         afterStep(tick, _range, _doc, pose) {
           heights[tick] = pose.position.y;
+          spreads[tick] = pose.spread;
           axes[tick] = new Vector3(0, 0, -1).applyQuaternion(pose.rotation);
         },
       },
@@ -366,15 +369,15 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
     expect(axes[31].y).toBeLessThan(-0.1);
     expect(axes[32].x).toBeCloseTo(0, 1);
     expect(run.shots).toEqual([32]);
-    // Sprinting backwards lifts the pistol shot above the bull's centre
-    // and carries the two heavier weapons over the top of the target.
-    if (weapon === "falcon9") {
-      expect(run.result?.hits).toBe(1);
-      expect(run.result?.impacts?.[0]?.y).toBeGreaterThan(0.32);
-    } else {
-      expect(axes[32].y).toBeGreaterThan(0.05);
-      expect(run.result?.hits).toBe(0);
-    }
+    // Backpedalling lifts the barrel. The bullet can leave anywhere in the ring.
+    expect(axes[32].y).toBeGreaterThan(weapon === "falcon9" ? 0.02 : 0.05);
+    const sprintCone = WEAPONS[weapon].restSpread + 0.04;
+    expect(spreads[31]).toBeCloseTo(sprintCone, 3);
+    expect(spreads[32]).toBeGreaterThan(sprintCone);
+    const error = Math.tan(run.directions[0].angleTo(axes[32]));
+    expect(error).toBeGreaterThan(0);
+    expect(error).toBeLessThanOrEqual(sprintCone);
+    expect(spreads[73]).toBe(WEAPONS[weapon].restSpread);
 
     const start = 73;
     const duration = Math.round(60 * WEAPONS[weapon].reloadSeconds);
@@ -385,7 +388,8 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
     expect(heights[at(0.1)]).toBeLessThan(heights[start]);
     expect(heights[at(0.3)]).toBeLessThan(heights[at(0.1)]);
     expect(axes[at(0.3)].x).toBeLessThan(-0.12);
-    expect(heights[at(0.38)] - heights[at(0.29)]).toBeGreaterThan(0.01);
+    const pull = at(weapon === "dragon" ? 0.25 : 0.29);
+    expect(heights[at(0.38)] - heights[pull]).toBeGreaterThan(0.01);
     expect(heights[at(0.58)] - heights[at(0.67)]).toBeGreaterThan(0.01);
     expect(heights[at(0.9)]).toBeGreaterThan(heights[at(0.75)]);
     // Compare to the initial hold, before the sprint widened the FOV.
@@ -412,7 +416,8 @@ it.each(
         Math.abs(time * 1000 - epochMs - (result.shots[i] * 1000) / 60),
       ).toBeLessThan(1);
     });
-    expect(result.remote?.gameData).toMatchObject({ ammo: 32, reserve: 242 });
+    expect(result.remote?.gameData).toMatchObject({ ammo: 32 });
+    expect(result.remote?.gameData).not.toHaveProperty("reserve");
   },
 );
 
@@ -432,6 +437,75 @@ async function recordAim(
   });
   return directions;
 }
+
+it("fires inside the pre-kick ring, widens follow-up shots, then regains precision", async () => {
+  const spread: number[] = [];
+  const launch = vi.spyOn(GunPose.prototype, "shotDirection");
+  onTestFinished(() => launch.mockRestore());
+  const run = await replay(
+    "dragon",
+    [[200, "KeyQ", true], [440, "KeyQ", false], ...tap(1100, "KeyQ")],
+    120,
+    false,
+    {
+      startMs: 0,
+      afterStep(tick, _range, _doc, pose) {
+        spread[tick] = pose.spread;
+      },
+    },
+  );
+  expect(run.shots).toHaveLength(4);
+  const [first, second, third, rested] = run.shots;
+  const cones = launch.mock.calls.map(([radius]) => radius);
+  const rest = WEAPONS.dragon.restSpread;
+  expect(cones[0]).toBe(rest);
+  expect(spread[first]).toBeGreaterThan(rest);
+  expect(spread[first + 1]).toBeLessThan(spread[first]);
+  expect(cones[1]).toBeGreaterThan(rest);
+  expect(cones[1]).toBeLessThan(spread[first]);
+  expect(cones[2]).toBeGreaterThan(cones[1]);
+  expect(spread[third]).toBeGreaterThan(spread[second]);
+  expect(spread[rested - 1]).toBe(rest);
+  expect(cones[3]).toBe(rest);
+});
+
+it("varies moving and settled shots inside the aim ring independently of display timing", async () => {
+  const route: Key[] = [
+    [40, "KeyD", true],
+    [220, "KeyQ", true],
+    [820, "KeyQ", false],
+    [890, "KeyD", false],
+    ...tap(1550, "KeyQ"),
+  ];
+  // Use the barrel at launch. The displayed pose can already have moved
+  // by the time a catch-up frame presents the shot.
+  const sample = GunPose.prototype.shotDirection;
+  const offsets: Vector3[] = [];
+  const spy = vi
+    .spyOn(GunPose.prototype, "shotDirection")
+    .mockImplementation(function (this: GunPose, spread) {
+      const ray = sample.call(this, spread);
+      const local = ray.clone().applyQuaternion(this.rotation.clone().invert());
+      expect(Math.hypot(local.x, local.y) / -local.z).toBeLessThanOrEqual(
+        spread + 1e-6,
+      );
+      offsets.push(local);
+      return ray;
+    });
+  onTestFinished(() => spy.mockRestore());
+  const run = await replay("dragon", route, 120, false, { startMs: 0 });
+  const regular = offsets.splice(0);
+  expect(regular).toHaveLength(run.shots.length);
+  const settled = regular.at(-1)!;
+  const error = Math.hypot(settled.x, settled.y) / -settled.z;
+  expect(error).toBeGreaterThan(0);
+  expect(error).toBeLessThanOrEqual(WEAPONS.dragon.restSpread);
+  expect(new Set(regular.map((v) => v.x.toFixed(5))).size).toBeGreaterThan(3);
+  await replay("dragon", route, 30, true, { startMs: 0 });
+  expect(offsets).toHaveLength(regular.length);
+  for (const [i, v] of offsets.entries())
+    expect(v.distanceTo(regular[i])).toBeLessThan(1e-6);
+});
 
 it("keeps diagonal movement relative to the shooter's heading", async () => {
   const diagonal: Key[] = [
@@ -494,11 +568,11 @@ it("trails each direction of travel and settles more slowly with a heavier gun",
   );
   // The initial teleport to the lane must not disturb aim.
   expect(rifle[2]).toEqual(new Vector3(0, 0, -1));
-  // At walking speed the rifle trails by about 5° sideways and 2.8° vertically.
-  expect(rifle[30].x).toBeCloseTo(-0.087, 2);
-  expect(rifle[90].x).toBeCloseTo(0.085, 2);
-  expect(rifle[120].y).toBeCloseTo(-0.048, 2);
-  expect(rifle[150].y).toBeCloseTo(0.05, 2);
+  // At walking speed the rifle trails by about 4.2° sideways and 2.4° vertically.
+  expect(rifle[30].x).toBeCloseTo(-0.074, 2);
+  expect(rifle[90].x).toBeCloseTo(0.072, 2);
+  expect(rifle[120].y).toBeCloseTo(-0.041, 2);
+  expect(rifle[150].y).toBeCloseTo(0.043, 2);
   // Crouch-walking right deflects less than walking right at full speed.
   expect(rifle[180].x).toBeGreaterThan(rifle[30].x * 0.7);
   expect(rifle[180].x).toBeLessThan(rifle[30].x * 0.3);
@@ -534,28 +608,31 @@ it("replays the same rifle climb through stalls and lets a stronger player hold 
 });
 
 it.each(["mouse", "touch", "gamepad"])(
-  "passes a lane trial replicated to a peer using %s",
+  "passes both stationary waves with a reload and replicates the result using %s",
   async (device) => {
-    const keys = [110, 380, 2600, 2870].flatMap((time): Key[] => [
+    // After the eighth shot, an empty trigger starts the reload.
+    const keys = [
+      500, 1500, 2500, 3500, 4500, 5500, 6500, 7500, 8000, 9800, 10800,
+    ].flatMap((time): Key[] => [
       [time, "KeyQ", true],
       [time + 65, "KeyQ", false],
     ]);
     const run = await replay("falcon9", keys, 60, false, {
       startMs: 0,
-      secondTarget: 3,
+      followTargets: true,
       device,
     });
     expect(run.result).toMatchObject({
       status: "passed",
-      score: 80,
-      shots: 4,
-      hits: 4,
-      destroyed: 2,
+      score: 200,
+      shots: 10,
+      hits: 10,
+      destroyed: 10,
     });
-    expect(run.result?.elapsed).toBeGreaterThan(2.87);
-    expect(run.result?.elapsed).toBeLessThan(3.1);
+    expect(run.result?.elapsed).toBeGreaterThan(10.8);
+    expect(run.result?.elapsed).toBeLessThan(11.1);
     expect(run.result?.bests[0]).toBe(run.result?.elapsed);
-    expect(run.effects).toHaveLength(4);
+    expect(run.effects).toHaveLength(10);
   },
 );
 it("rejects a queued press from the countdown when a stall crosses the start", async () => {
@@ -592,7 +669,7 @@ it.each(rates)(
     // between 890 and 1120 ms. The projectile crosses the face between
     // ticks 59 and 60, before expiry is processed at tick 60.
     const run = await replay("falcon9", tap(921, "KeyQ"), fps, true, {
-      startMs: (1 - RUN_SECONDS) * 1000,
+      startMs: (1 - RANGE_MODES[0].seconds) * 1000,
       afterStep(tick, range) {
         if (tick === 59)
           expect(range.mine).toMatchObject({ shots: 1, hits: 0, score: 0 });
@@ -615,7 +692,7 @@ it.each(rates)(
   "counts a tick 59 launch but excludes its late impact at %i FPS",
   async (fps) => {
     const run = await replay("falcon9", tap(975, "KeyQ"), fps, true, {
-      startMs: (1 - RUN_SECONDS) * 1000,
+      startMs: (1 - RANGE_MODES[0].seconds) * 1000,
     });
     expect(run.shots).toEqual([59]);
     expect(run.finishedAt).toBe(60);
@@ -637,7 +714,7 @@ it.each(rates)(
     spectator.attach(new SharedWorld(late), 2, "Guest");
     spectator.setConnected([1, 2]);
     const run = await replay("falcon9", tap(907, "KeyQ"), fps, true, {
-      startMs: (1 - RUN_SECONDS) * 1000,
+      startMs: (1 - RANGE_MODES[0].seconds) * 1000,
       afterStep(tick, range, doc) {
         if (tick === 59) {
           Y.applyUpdate(late, Y.encodeStateAsUpdate(doc));
@@ -650,7 +727,7 @@ it.each(rates)(
             range.stepTime,
             "falcon9",
           );
-          expect(spectator.lanes[0]).toMatchObject({
+          expect(spectator.lane).toMatchObject({
             owner: 1,
             score: 20,
             shots: 1,
@@ -662,7 +739,7 @@ it.each(rates)(
     });
     expect(run.finishedAt).toBe(60);
     expect(run.result).toMatchObject({
-      lane: 1,
+      mode: 1,
       status: "active",
       score: 0,
       shots: 0,
@@ -674,7 +751,7 @@ it.each(rates)(
 
 it.each(rates)("excludes the shot exactly at expiry at %i FPS", async (fps) => {
   const run = await replay("falcon9", tap(990, "KeyQ"), fps, true, {
-    startMs: (1 - RUN_SECONDS) * 1000,
+    startMs: (1 - RANGE_MODES[0].seconds) * 1000,
   });
   expect(run.shots).toEqual([60]);
   expect(run.finishedAt).toBe(60);
@@ -696,16 +773,16 @@ it.each(rates)(
       true,
       {
         startMs: -309,
-        lane: 1,
+        mode: 1,
         minePosition: new Vector3(
-          TARGETS[1].x - 1.8,
+          RANGE_MODES[1].targets[1].x - 2.15,
           1.8,
-          TARGETS[1].z + Math.sqrt(8) - 0.001,
+          RANGE_MODES[1].targets[1].z + Math.sqrt(8) - 0.001,
         ),
       },
     );
     expect(run.launches).toEqual([2]);
-    expect(run.detonations).toEqual([56]);
+    expect(run.detonations).toEqual([57]);
     expect(run.effects).toHaveLength(1);
     expect(run.result).toMatchObject({
       status: "active",
@@ -715,12 +792,12 @@ it.each(rates)(
       score: 10,
       pendingMines: [],
     });
-    expect(run.remote?.gameData).toEqual({ ammo: 0, reserve: 240 });
+    expect(run.remote?.gameData).toEqual({ ammo: 0 });
   },
 );
 
 it.each(rates)(
-  "keeps Falcon taps, cooldown, reload and repick ordered through stalls at %i FPS",
+  "keeps Raven taps, cooldown, reload and repick ordered through stalls at %i FPS",
   async (fps) => {
     const result = await replay(
       "falcon9",
@@ -746,13 +823,13 @@ it.each(rates)(
     expect(result.remote).toMatchObject({
       held: true,
       ownerVersion: 2,
-      gameData: { ammo: 7, reserve: 77 },
+      gameData: { ammo: 7 },
     });
   },
 );
 
 it.each(rates)(
-  "applies the Falcon melee cooldown for 36 ticks without spending ammunition at %i FPS",
+  "applies the Raven melee cooldown for 36 ticks without spending ammunition at %i FPS",
   async (fps) => {
     const result = await replay(
       "falcon9",
@@ -771,7 +848,6 @@ it.each(rates)(
     expect(result.shots).toEqual([76]);
     expect(result.remote?.gameData).toMatchObject({
       ammo: 7,
-      reserve: 80,
       secondary: false,
     });
   },
@@ -799,7 +875,6 @@ it.each(rates)(
       ownerVersion: 1,
       gameData: {
         ammo: 0,
-        reserve: 240,
         mine: true,
         mineId: expect.any(String),
         armedAt: expect.any(Number),
@@ -809,5 +884,56 @@ it.each(rates)(
     const data = result.remote!.gameData!;
     expect(Number(data.armedAt)).toBeGreaterThan(1_800_000_000);
     expect(Number(data.expires) - Number(data.armedAt)).toBeCloseTo(7.2, 5);
+  },
+);
+
+it.each(rates)(
+  "replicates the B-36 cycle and individual top-offs through stalls at %i FPS",
+  async (fps) => {
+    const result = await replay(
+      "b36",
+      [
+        [18, "KeyQ", true],
+        [960, "KeyQ", false],
+        ...tap(1020, "KeyQ"),
+        ...tap(1170, "KeyR"),
+      ],
+      fps,
+      true,
+    );
+    expect(result.shots).toEqual([2, 62]);
+    expect(result.effects).toHaveLength(2);
+    expect(result.reloads).toEqual([110, 134]);
+    // First shot ejects and closes. The second ejects, takes two rounds and closes.
+    expect(result.reloadActions).toEqual([32, 56, 92, 110, 134, 164]);
+    expect(result.remote?.gameData).toMatchObject({
+      ammo: 5,
+      boltPhase: "ready",
+    });
+  },
+);
+
+it.each([1750, 2000])(
+  "cancels a B-36 top-off dropped at %i ms without losing seated rounds",
+  async (drop) => {
+    const result = await replay(
+      "b36",
+      [
+        ...tap(18, "KeyQ"),
+        ...tap(1020, "KeyQ"),
+        ...tap(1170, "KeyR"),
+        ...tap(drop, "KeyE"),
+        ...tap(2320, "KeyE"),
+      ],
+      60,
+      true,
+    );
+    const seated = drop === 2000 ? 1 : 0;
+    expect(result.shots).toEqual([2, 62]);
+    expect(result.reloads).toHaveLength(seated);
+    expect(result.remote?.gameData).toMatchObject({
+      ammo: 3 + seated,
+      boltPhase: "ready",
+    });
   },
 );

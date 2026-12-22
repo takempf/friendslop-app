@@ -69,6 +69,7 @@ basketball = {
 # Append new categories so a rebuild preserves all existing weapon offsets.
 original = "bolt brass ceramic concrete pistol plywood rifle shatter slide smg steel".split()
 extra = "clatter drum glass metal padded soft splash splinter stone timber tink".split()
+rifles = []
 for name in original + extra + list(basketball):
     folder = source if name in original else impacts
     if name in basketball:
@@ -101,6 +102,8 @@ for name in original + extra + list(basketball):
         if peak >= 1 or not np.abs(mono).max():
             parser.error(f"Clipped or silent take in {path}")
         append(name, mono, peak)
+        if name == "rifle":
+            rifles.append(mono / peak)
         if name == "tink" and path == takes[0]:
             tink = mono / peak
 
@@ -158,6 +161,25 @@ def explosion():
     return np.tanh(1.65 * (crack + boom))
 
 
+def drahov(rifle, generator):
+    t = times(.28)
+    # The two pressure edges of a short N-wave cut through the muzzle blast.
+    width = generator.uniform(.00034, .00046)
+    shock = np.where(t < width, 1 - 2 * t / width, 0)
+    high = noise(t, 1600, 8800, generator)
+    mid = noise(t, 550, 2700, generator)
+    crack = 1.3 * shock + high * envelope(t, .00018, .006)
+    crack += .55 * mid * envelope(t, .00035, .012)
+    crack += .48 * high * envelope(np.maximum(0, t - .004), .0002, .008)
+
+    # Let the crack lead the pitched rifle take, then bring in the low punch.
+    blast = np.interp((t - .005) * rate * .84, np.arange(len(rifle)), rifle, left=0, right=0)
+    u = np.maximum(0, t - .018)
+    phase = 42 * u + 4.1 * (1 - np.exp(-20 * u))
+    body = (sine(phase) + .13 * sine(3 * phase)) * envelope(u, .003, .043)
+    return np.tanh(crack + 1.05 * blast + .72 * body)
+
+
 def whoosh(peak):
     t = times(peak + .3)
     air = noise(t, 95, 1700) + .2 * noise(t, 2600, 12000)
@@ -191,6 +213,9 @@ append("basket", basket())
 tick = pluck(84, .18)
 strike = np.interp(np.arange(len(tick)) * 1.96, np.arange(len(tink)), tink, right=0)
 append("menu", .057 * tick + .084 * strike)
+bolt_shots = np.random.default_rng(122621)
+for rifle in rifles:
+    append("heavy", drahov(rifle, bolt_shots))
 
 formatted = subprocess.check_output(
     [root / "node_modules/.bin/prettier", "--stdin-filepath", sheet],

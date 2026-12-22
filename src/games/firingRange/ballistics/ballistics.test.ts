@@ -9,6 +9,7 @@ import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { GunPose, leadTarget } from "@/games/firingRange/weapons/gunPose";
 import { IMPACT_SCOPE, SHOT_SCOPE } from "@/gameplay/impacts/events";
 import { RangeSession } from "@/games/firingRange/RangeSession";
+import { RANGE_SCOPE, TARGET_HP } from "@/games/firingRange/trials/trials";
 import { WEAPONS } from "@/gameplay/equipment/weapons";
 import type { Cast } from "./ballistics";
 
@@ -65,7 +66,7 @@ it("sweeps through every tick, stops at thin cover and never credits the face be
   expect(range.mine?.hits).toBe(0);
 });
 
-it("reaches the backstop beyond the 100 m signs from the firing booths", () => {
+it("reaches the backstop beyond the 100 m signs from the firing line", () => {
   const { range, impacts } = setup();
   const start = new Vector3(RANGE.x, 1.8, RANGE.firingLine + 2);
   const z = RANGE.back + 0.8;
@@ -103,7 +104,7 @@ it("locates close cover with the barrel probe and uses the bore angle for the im
 it("continues in free practice after a drop and never carries damage into a new trial", () => {
   const { range } = setup();
   range.update(4, eye, "falcon9");
-  range.launch("falcon9", "one", eye, muzzle, forward, clear);
+  range.launch("falcon9", "one", eye, muzzle.clone().setY(2.1), forward, clear);
   range.update(4.01, eye, undefined);
   range.advanceBullets(4.01, clear);
   expect(range.target(0, 4.01).visible).toBe(true);
@@ -120,16 +121,28 @@ it("continues in free practice after a drop and never carries damage into a new 
   expect(range.mine).toMatchObject({ shots: 0, hits: 0, score: 0 });
 });
 
-it.each([0, 2] as const)(
-  "leads the off-centre lane %i bull with a gravity arc and cannot steer the round after firing",
-  (lane) => {
-    const index = 3 + lane;
+it.each([
+  [0, 3],
+  [2, 3],
+  [2, 28],
+])(
+  "leads the off-centre mode %i target %i with a gravity arc and cannot steer the round after firing",
+  (mode, index) => {
     const { range, impacts, shots } = setup();
     const view = new PerspectiveCamera(70, 16 / 9);
-    view.position.set(RANGE.x + (lane - 1) * RANGE.laneWidth, 1.8, eye.z);
+    view.position.set(RANGE.x, 1.8, eye.z);
     view.rotation.set(-0.04, 0.2, 0);
     view.updateMatrixWorld();
-    range.start("falcon9", lane, 0, view.position);
+    range.start("falcon9", mode, 0, view.position);
+    if (index === 28) {
+      // Start on the last wave at 90 m, over half a second of flight away.
+      const trial = range.mine!;
+      range.world!.setRecord(RANGE_SCOPE, trial.owner, {
+        ...trial,
+        destroyed: 25,
+        damage: trial.damage.slice().fill(TARGET_HP, 0, 25),
+      });
+    }
     const aim = new HeldAim();
     aim.reset(WEAPONS.falcon9, view.quaternion);
     const goal = new Vector3();
@@ -156,11 +169,11 @@ it.each([0, 2] as const)(
       clear,
     );
     pose.solve(WEAPONS.falcon9, null, view, forward, range, clear);
-    range.advanceBullets(5.15, clear);
+    range.advanceBullets(5.1, clear);
     expect(range.mine?.score).toBe(0);
-    range.advanceBullets(5.4, clear);
+    range.advanceBullets(5.6, clear);
     expect(range.mine).toMatchObject({ shots: 1, hits: 1, score: 20 });
-    expect(range.mine?.damage[index]).toBe(2);
+    expect(range.mine?.damage[index]).toBe(4);
     const { time, to } = impacts.mock.calls[0][0];
     expect(
       new Vector3().fromArray(to).distanceTo(range.target(index, time).point),

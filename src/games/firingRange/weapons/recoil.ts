@@ -88,5 +88,7 @@ export class Recoil {
       stamina - Math.sqrt(def.impulse) / (ENDURANCE * strength),
     );
     this.lastShot = now;
+    // Use the same strength and fatigue for spread, before random pitch/yaw.
+    return kick;
   }
 }

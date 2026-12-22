@@ -62,6 +62,7 @@ const finishes: Record<Finish, ImpactSurface> = {
   deck: "concrete",
   lab: "concrete",
   steel: "steel",
+  graphite: "steel",
   aluminum: "steel",
   enamel: "steel",
   orange: "steel",

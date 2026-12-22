@@ -6,6 +6,7 @@ import {
   type Scene,
   type WebGLRenderer,
 } from "three";
+import type { RoomLights } from "./roomLights";
 import { applyWindowLight } from "./windowLight";
 import { staticShadows } from "./staticShadows";
 
@@ -22,7 +23,7 @@ function changed(a: Matrix4, b: Matrix4) {
 export function cacheDaylightShadows(
   scene: Scene,
   light: DirectionalLight,
-  building?: { renderer: WebGLRenderer; casters: Scene },
+  building?: { renderer: WebGLRenderer; casters: Scene; lighting?: RoomLights },
 ) {
   const { shadow } = light;
   const updateWorld = scene.updateMatrixWorld;
@@ -37,7 +38,7 @@ export function cacheDaylightShadows(
   function check(object: Object3D) {
     if (!(object instanceof Mesh)) return;
     // Include late-mounted equipment and debris in the same lighting pass.
-    applyWindowLight(object);
+    applyWindowLight(object, building?.lighting?.tints);
     if (!object.castShadow) return;
     const index = count++;
     const entry = (casters[index] ??= {

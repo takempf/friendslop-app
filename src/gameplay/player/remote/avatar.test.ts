@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Box3, CanvasTexture, Texture, Vector3 } from "three";
+import { Box3, CanvasTexture, Color, Texture, Vector3 } from "three";
 import { expect, it } from "vitest";
 import { COURT } from "@/constants/basketball";
 import { RANGE } from "@/constants/range";
@@ -12,6 +12,7 @@ function probe(zone: Zone) {
     zone,
     floor: new Texture(),
     uniforms: {
+      roomTint: { value: new Color() },
       roomCenter: { value: new Vector3() },
       roomExtent: { value: new Vector3(8, 5, 10) },
       roomAtlas: { value: new CanvasTexture(document.createElement("canvas")) },
@@ -39,6 +40,7 @@ it("shares capsule geometry but keeps each player's appearance and room reflecti
   ] as const) {
     a.body.position.z = z;
     updateAvatar(a, 1, 2, probes);
+    expect(a.uniforms.roomTint.value).toBe(room.uniforms.roomTint.value);
     expect(a.uniforms.roomAtlas.value).toBe(room.uniforms.roomAtlas.value);
     expect(a.uniforms.roomCenter.value).toBe(room.uniforms.roomCenter.value);
     expect(b.uniforms.roomAtlas.value).toBe(

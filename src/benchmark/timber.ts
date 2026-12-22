@@ -6,8 +6,10 @@ import { WEAPONS } from "@/gameplay/equipment/weapons";
 const rifle = WEAPONS.dragon;
 const burstTicks = Math.round((rifle.magazine * rifle.interval) / PHYSICS_STEP);
 const boxes = Math.round(0.5 / PHYSICS_STEP);
-const wall =
-  boxes + burstTicks + Math.ceil((rifle.reloadSeconds + 0.2) / PHYSICS_STEP);
+// The two-second sidestep in timberView must finish before the second
+// burst, even when the rifle reloads faster than the player can move.
+const crossing = Math.max(2, rifle.reloadSeconds + 0.2);
+const wall = boxes + burstTicks + Math.ceil(crossing / PHYSICS_STEP);
 export const timber = {
   boxes,
   wall,

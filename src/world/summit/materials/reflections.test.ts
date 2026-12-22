@@ -1,5 +1,6 @@
 import {
   Color,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   ShaderLib,
   Vector3,
@@ -10,6 +11,7 @@ import {
 import { expect, it, onTestFinished, vi } from "vitest";
 import { rooms } from "@/world/summit/layout";
 import { makePalette } from "./materials";
+import { polishedConcreteMap } from "./concrete";
 import { applyPanelLighting } from "@/world/summit/lighting/lighting";
 
 it("updates the packed panel data when a backboard lights up and fades", () => {
@@ -36,6 +38,24 @@ it("updates the packed panel data when a backboard lights up and fades", () => {
   expect(buffer[12]).toBe(1);
   board.color.set(0);
   expect(data.value[12]).toBe(0);
+});
+
+it("keeps the polished concrete dark with sparse, mip-filtered mineral flecks", () => {
+  const floor = polishedConcreteMap();
+  onTestFinished(() => floor.dispose());
+  expect(floor.generateMipmaps).toBe(true);
+  const pixels = floor.image.data as Uint8Array;
+  let total = 0,
+    inclusions = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    total += pixels[i] + pixels[i + 1] + pixels[i + 2];
+    if (pixels[i + 3]) inclusions++;
+  }
+  const count = pixels.length / 4;
+  expect(total / (3 * count)).toBeLessThan(75);
+  expect(total / (3 * count)).toBeGreaterThan(35);
+  expect(inclusions / count).toBeGreaterThan(0.002);
+  expect(inclusions / count).toBeLessThan(0.025);
 });
 
 it("shares one correctly sized reflection map per room between the floor and glass", () => {
@@ -107,6 +127,13 @@ it("shares one correctly sized reflection map per room between the floor and gla
       lettering.addEventListener("dispose", artwork);
     }
     expect(shader.uniforms.roomAtlas.value).toBe(roomAtlas.value);
+    const light = palette.lighting[zone];
+    expect(shader.uniforms.roomTint.value).toBe(light.tint);
+    expect(glass.uniforms.roomTint.value).toBe(light.tint);
+    const panel = palette.material(zone, "cool") as MeshBasicMaterial;
+    const strip = palette.material(zone, "warm") as MeshBasicMaterial;
+    expect(panel.color).toBe(light.diffuser);
+    expect(strip.color).toBe(light.strip);
     expect(material).toHaveProperty("map", floorMap.value);
     maps.add(roomAtlas.value);
     roomAtlas.value.addEventListener("dispose", disposed);
@@ -114,15 +141,22 @@ it("shares one correctly sized reflection map per room between the floor and gla
   }
   const wall = palette.materials.concrete as MeshStandardMaterial;
   expect(wall.normalMap).toBeTruthy();
+  const polished = palette.materials.tile as MeshStandardMaterial;
+  expect(polished.map).not.toBe(wall.map);
+  expect(polished.roughness).toBeLessThan(0.3);
+  expect(palette.materials.court).not.toHaveProperty("map", polished.map);
   for (const name of ["lab", "tile", "deck"] as const) {
     const slab = palette.materials[name] as MeshStandardMaterial;
-    expect(slab.map).toBe(wall.map);
+    expect(slab.map).toBe(polished.map);
+    expect(slab.roughness).toBe(polished.roughness);
+    expect(slab.normalScale).toEqual(polished.normalScale);
     expect(slab.normalMap).toBe(wall.normalMap);
     expect(slab.roughness).toBeLessThan(wall.roughness);
     expect(slab.normalScale.x).toBeLessThan(wall.normalScale.x);
   }
   expect(palette.materials.court).not.toHaveProperty("map", wall.map);
   const cleanup = vi.fn();
+  polished.map!.addEventListener("dispose", cleanup);
   wall.map!.addEventListener("dispose", cleanup);
   wall.normalMap!.addEventListener("dispose", cleanup);
   const concrete = { ...ShaderLib.standard, uniforms: {} } as Parameters<
@@ -146,6 +180,6 @@ it("shares one correctly sized reflection map per room between the floor and gla
   expect(maps.size).toBe(rooms.length);
   palette.dispose();
   expect(artwork).toHaveBeenCalledTimes(2);
-  expect(cleanup).toHaveBeenCalledTimes(4);
+  expect(cleanup).toHaveBeenCalledTimes(5);
   expect(disposed).toHaveBeenCalledTimes(2 * rooms.length);
 });

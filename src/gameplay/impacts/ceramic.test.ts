@@ -2,9 +2,34 @@ import { gameConfig } from "@/config";
 import { expect, it, onTestFinished } from "vitest";
 import { Quaternion, Vector2, Vector3 } from "three";
 import { TARGET_RADIUS } from "@/constants/range";
-import { fracture } from "./ceramic";
+import { ceramicDisc, fracture } from "./ceramic";
 import { CeramicParticles } from "./ceramicParticles";
 import { randomStream } from "@/world/summit/architecture/geometry";
+
+it("rounds both rims while keeping the painted face aligned with impact coordinates", () => {
+  const disc = ceramicDisc(TARGET_RADIUS, 0.05);
+  onTestFinished(() => disc.dispose());
+  disc.computeBoundingBox();
+  expect(disc.boundingBox!.min.z).toBeCloseTo(-0.05);
+  expect(disc.boundingBox!.max.z).toBeCloseTo(0);
+  const { position, normal, uv } = disc.attributes;
+  const slopes = new Set<number>();
+  for (let i = 0; i < position.count; i++) {
+    const z = position.getZ(i);
+    if (Math.abs(z) < 1e-6) {
+      expect(uv.getX(i)).toBeCloseTo(
+        0.25 + position.getX(i) / (4 * TARGET_RADIUS),
+      );
+      expect(uv.getY(i)).toBeCloseTo(
+        0.5 + position.getY(i) / (2 * TARGET_RADIUS),
+      );
+    } else if (z > -0.04999) {
+      slopes.add(Math.round(normal.getZ(i) * 10));
+    }
+  }
+  expect([...slopes].filter((n) => n > 0).length).toBeGreaterThan(1);
+  expect([...slopes].filter((n) => n < 0).length).toBeGreaterThan(1);
+});
 
 it("reflects powder in a narrow cone off a rotated ceramic plate", () => {
   const particles = new CeramicParticles();

@@ -1,17 +1,23 @@
 import type { Handling } from "@/gameplay/equipment/HeldAim";
+import { BoltAction, CYCLE_SECONDS, CLIP_RELOAD } from "./boltAction";
 
-export type WeaponId = "falcon9" | "dragon" | "cmp150";
+export type WeaponId = "falcon9" | "dragon" | "cmp150" | "b36";
+export function isWeapon(value: unknown): value is WeaponId {
+  return typeof value === "string" && Object.hasOwn(WEAPONS, value);
+}
 export interface WeaponDefinition extends Handling {
   name: string;
   magazine: number;
-  reserve: number;
   interval: number;
   reloadSeconds: number;
   automatic: boolean;
+  /** Radius of the settled shot cone at one metre from the muzzle. */
+  restSpread: number;
   /** Initial flight speed in game metres per second. */
   speed: number;
   /** Effective angular impulse at the grip, before accounting for inertia. */
   impulse: number;
+  impactImpulse?: number;
   secondary: string;
   /** Local origin of the muzzle and neutral camera-space hold in metres. */
   muzzleZ: number;
@@ -19,27 +25,27 @@ export interface WeaponDefinition extends Handling {
 }
 export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   falcon9: {
-    name: "Pistol",
+    name: "Raven",
     magazine: 8,
-    reserve: 80,
     interval: 0.12,
     reloadSeconds: 1.15,
     automatic: false,
+    restSpread: 0.0035,
     speed: 180,
     massKg: 0.82,
     lengthM: 0.21,
     impulse: 1.82,
     secondary: "PISTOL WHIP",
     muzzleZ: -0.14,
-    hold: [0.115, -0.151, -0.292],
+    hold: [0.115, -0.111, -0.292],
   },
   dragon: {
-    name: "Rifle",
+    name: "Dragon",
     magazine: 30,
-    reserve: 240,
     interval: 0.1,
-    reloadSeconds: 1.8,
+    reloadSeconds: 1.25,
     automatic: true,
+    restSpread: 0.007,
     speed: 260,
     massKg: 3.6,
     lengthM: 0.86,
@@ -51,10 +57,10 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   cmp150: {
     name: "Machine Pistol",
     magazine: 32,
-    reserve: 256,
     interval: 0.075,
     reloadSeconds: 1.45,
     automatic: true,
+    restSpread: 0.007,
     speed: 205,
     massKg: 2.1,
     lengthM: 0.51,
@@ -63,11 +69,27 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     muzzleZ: -0.315,
     hold: [0.155, -0.195, -0.409],
   },
+  b36: {
+    name: "Drahov B-36",
+    magazine: 5,
+    interval: CYCLE_SECONDS,
+    reloadSeconds: CLIP_RELOAD.ready,
+    automatic: false,
+    restSpread: 0.0035,
+    speed: 365,
+    massKg: 3.8,
+    lengthM: 1.16,
+    impulse: 15.8,
+    impactImpulse: 24.2,
+    secondary: "",
+    muzzleZ: -0.7975,
+    hold: [0.12, -0.174, -0.325],
+  },
 };
 
 /** Linear impulse delivered to a struck prop or target, in N·s. */
 export function shotImpulse(weapon: WeaponId) {
-  return 4 + WEAPONS[weapon].impulse;
+  return WEAPONS[weapon].impactImpulse ?? 4 + WEAPONS[weapon].impulse;
 }
 
 // Use the game's delivered impulse and flight speed as an energy estimate.
@@ -80,9 +102,10 @@ export function stoneImpact(weapon: WeaponId) {
   const low = impactEnergy("falcon9");
   const high = impactEnergy("dragon");
   const fraction = (impactEnergy(weapon) - low) / (high - low);
-  const strength = Math.sqrt(Math.max(0, Math.min(1, fraction)));
+  // Let a heavy hit widen the fracture without growing the debris pool.
+  const strength = Math.min(1.4, Math.sqrt(Math.max(0, fraction)));
   return {
-    chunks: 2 + Math.round(4 * strength),
+    chunks: 2 + Math.round(4 * Math.min(1, strength)),
     diameter: 0.7 + strength,
     kick: 0.75 + 0.6 * strength,
     fracture: 0.75 + 0.5 * strength,
@@ -90,8 +113,9 @@ export function stoneImpact(weapon: WeaponId) {
 }
 
 export interface WeaponState {
+  bolt?: BoltAction;
+  /** Rounds currently loaded. All firearms have unlimited spare ammunition. */
   ammo: number;
-  reserve: number;
   nextShot: number;
   firing: boolean;
   reloadUntil: number;
@@ -101,8 +125,8 @@ export interface WeaponState {
 }
 export function freshWeapon(id: WeaponId): WeaponState {
   return {
+    bolt: id === "b36" ? new BoltAction() : undefined,
     ammo: WEAPONS[id].magazine,
-    reserve: WEAPONS[id].reserve,
     nextShot: 0,
     firing: false,
     reloadUntil: 0,
@@ -112,11 +136,8 @@ export function freshWeapon(id: WeaponId): WeaponState {
   };
 }
 export function reloadWeapon(state: WeaponState, id: WeaponId, now: number) {
-  if (
-    !state.reloadUntil &&
-    state.ammo < WEAPONS[id].magazine &&
-    state.reserve > 0
-  )
+  if (state.bolt) return state.bolt.reload(state, WEAPONS[id], now);
+  if (!state.reloadUntil && state.ammo < WEAPONS[id].magazine)
     state.reloadUntil = now + WEAPONS[id].reloadSeconds;
 }
 
@@ -129,11 +150,11 @@ export function advanceWeapon(
   pressed: boolean,
 ): 0 | 1 {
   const weapon = WEAPONS[id];
+  if (state.bolt)
+    return state.bolt.advance(state, weapon, now, firing && pressed);
   if (state.reloadUntil) {
     if (now + 1e-8 < state.reloadUntil) return 0;
-    const transfer = Math.min(weapon.magazine - state.ammo, state.reserve);
-    state.ammo += transfer;
-    state.reserve -= transfer;
+    state.ammo = weapon.magazine;
     state.reloadUntil = 0;
     // A held trigger cannot accumulate shots while the magazine is out.
     state.nextShot = Math.max(state.nextShot, now);

@@ -1,9 +1,9 @@
 import { computeMoveDirection } from "@/engine/input/movementMath";
 import type { InputCommand } from "@/gameplay/player/InputTimeline";
 
-const SPEED = 5;
-export const SPRINT_SPEED = 7.5;
-const CROUCH_SPEED = 2.5;
+export const WALK_SPEED = 4.25;
+export const SPRINT_SPEED = WALK_SPEED * 1.5;
+const CROUCH_SPEED = WALK_SPEED * 0.5;
 const JUMP_VELOCITY = 4.4;
 const JUMP_CUT_MULT = 0.35;
 
@@ -46,7 +46,7 @@ export class PlayerMovement {
       ? CROUCH_SPEED
       : this.sprinting
         ? SPRINT_SPEED
-        : SPEED;
+        : WALK_SPEED;
     const velocity = computeMoveDirection(
       frame.moveX,
       frame.moveY,

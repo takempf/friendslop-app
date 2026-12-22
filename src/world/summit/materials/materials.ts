@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { createWoodFloorTexture } from "@/world/summit/materials/WoodFloorTexture";
-import { concreteMaps, castConcrete } from "./concrete";
+import { concreteMaps, castConcrete, polishedConcreteMap } from "./concrete";
 import { floorFinish } from "./floors";
 import { glazing } from "./glass";
 import { metalEnvironment, roomProbe } from "./reflections";
 import { courtLettering, signal } from "./markings";
+import { createRoomLights } from "../lighting/roomLights";
 import { applySpill } from "@/world/summit/lighting/lighting";
 import {
   rooms,
@@ -238,6 +239,7 @@ export function makePalette() {
   const obsidian = obsidianTexture(),
     veneer = veneerTexture(),
     concrete = concreteMaps(),
+    polished = polishedConcreteMap(),
     rubber = rubberTexture();
   const pbr = (
     color: string,
@@ -253,7 +255,21 @@ export function makePalette() {
   const logo = new THREE.TextureLoader().load("./friend-slop-3d.avif");
   logo.colorSpace = THREE.SRGBColorSpace;
   const lettering = courtLettering();
-  const courtProbe = roomProbe(court, wood);
+  const lighting = createRoomLights();
+  function fixtures(zone: Zone) {
+    const cool = diffuserMaterial();
+    const warm = new THREE.MeshBasicMaterial({ toneMapped: false });
+    cool.color = lighting[zone].diffuser;
+    warm.color = lighting[zone].strip;
+    return { cool, warm };
+  }
+  const emitters = {
+    court: fixtures("court"),
+    range: fixtures("range"),
+    atrium: fixtures("atrium"),
+    lab: fixtures("lab"),
+  };
+  const courtProbe = roomProbe(court, wood, lighting.court.tint);
   const probes = {
     court: {
       ...courtProbe,
@@ -263,9 +279,9 @@ export function makePalette() {
         courtLettering: { value: lettering },
       },
     },
-    atrium: roomProbe(atrium, concrete.map),
-    range: roomProbe(range, concrete.map),
-    lab: roomProbe(lab, concrete.map),
+    atrium: roomProbe(atrium, polished, lighting.atrium.tint),
+    range: roomProbe(range, polished, lighting.range.tint),
+    lab: roomProbe(lab, polished, lighting.lab.tint),
   };
   const glass = {
     court: glazing(probes.court),
@@ -273,22 +289,19 @@ export function makePalette() {
     range: glazing(probes.range),
     lab: glazing(probes.lab),
   };
-  const materials: Record<Exclude<Finish, "glass">, THREE.Material> = {
-    court: floorFinish(probes.court, 0.27, floorOcclusion(court)),
+  const materials: Record<
+    Exclude<Finish, "glass" | "cool" | "warm">,
+    THREE.Material
+  > = {
+    court: floorFinish(probes.court, floorOcclusion(court)),
     tile: floorFinish(
       probes.atrium,
-      0.29,
       floorOcclusion(atrium),
       concrete.normalMap,
     ),
-    lab: floorFinish(probes.lab, 0.46, floorOcclusion(lab), concrete.normalMap),
+    lab: floorFinish(probes.lab, floorOcclusion(lab), concrete.normalMap),
+    deck: floorFinish(probes.range, floorOcclusion(range), concrete.normalMap),
     green: pbr(signal.green, 0.34, 0.09),
-    deck: floorFinish(
-      probes.range,
-      0.44,
-      floorOcclusion(range),
-      concrete.normalMap,
-    ),
     enamel: pbr("#ffffff", 0.26, 0.12, enamel),
     concrete: castConcrete(concrete),
     stone: pbr("#c7d0d0", 0.68, 0, concrete.map),
@@ -300,12 +313,17 @@ export function makePalette() {
       roughness: 0.93,
       vertexColors: true,
     }),
+    graphite: new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      metalness: 0.48,
+      roughness: 0.33,
+      envMap: environment,
+      envMapIntensity: 0.54,
+    }),
     steel: pbr("#3d4348", 0.36, 0.35),
     aluminum: pbr("#ffffff", 0.31, 0.42, aluminum),
     blue: pbr(signal.blue, 0.32, 0.09),
     orange: pbr(signal.orange, 0.31, 0.08),
-    warm: new THREE.MeshBasicMaterial({ color: "#fff8e8", toneMapped: false }),
-    cool: diffuserMaterial(),
     obsidian: new THREE.MeshStandardMaterial({
       color: "#42454c",
       map: obsidian,
@@ -330,6 +348,7 @@ export function makePalette() {
     rubber,
     enamel,
     aluminum,
+    polished,
     concrete.map,
     concrete.normalMap,
     concrete.fluteMap,
@@ -346,12 +365,20 @@ export function makePalette() {
       }
     },
     materials,
+    lighting,
+    material(zone: Zone, finish: Finish) {
+      if (finish === "glass") return glass[zone];
+      if (finish === "warm" || finish === "cool") return emitters[zone][finish];
+      return materials[finish];
+    },
     environment,
     probes,
     glass,
     dispose() {
       environment.dispose();
       for (const probe of Object.values(probes)) {
+        emitters[probe.zone].cool.dispose();
+        emitters[probe.zone].warm.dispose();
         glass[probe.zone].dispose();
         probe.uniforms.roomAtlas.value.dispose();
       }

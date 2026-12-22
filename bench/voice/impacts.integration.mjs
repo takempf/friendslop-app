@@ -24,9 +24,16 @@ beforeEach(() => {
 });
 
 // Render each sound separately through the same spatial mix.
-async function render(zone, clip, distance, effect) {
+async function render(zone, clip, distance, effect, highpass = 0) {
   const ctx = new OfflineAudioContext(2, rate, rate);
-  const room = new RoomAcoustics(ctx, ctx.destination);
+  let output = ctx.destination;
+  if (highpass) {
+    output = ctx.createBiquadFilter();
+    output.type = "highpass";
+    output.frequency.value = highpass;
+    output.connect(ctx.destination);
+  }
+  const room = new RoomAcoustics(ctx, output);
   room.world = { zoneAt: () => zone, blocked: () => false };
   ctx.listener.positionY.value = 1.6;
   room.listen([0, 1.6, 0]);
@@ -46,6 +53,20 @@ function energy(buffer, start, seconds = 0.08) {
   }
   return sum;
 }
+
+it("gives the B-36 a sharp initial crack above the low muzzle blast", async () => {
+  const muzzle = 1.1;
+  const arrival = muzzle / 343;
+  const crack = await render("range", "heavy", muzzle, "gunshot", 2000);
+  const rifle = await render("range", "rifle", muzzle, "gunshot", 2000);
+  const full = await render("range", "heavy", muzzle, "gunshot");
+  const attack = energy(crack, arrival, 0.012);
+  // The first 12 ms should cut through more strongly than a Dragon shot.
+  expect(attack).toBeGreaterThan(2 * energy(rifle, arrival, 0.012));
+  const punch = energy(full, arrival + 0.022, 0.035);
+  expect(punch).toBeGreaterThan(0.25 * attack);
+  expect(punch).toBeGreaterThan(4 * energy(crack, arrival + 0.022, 0.035));
+});
 
 it.each([
   ["range", "ceramic", 8],

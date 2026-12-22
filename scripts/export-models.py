@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 import bpy
@@ -10,8 +11,10 @@ from mathutils import Matrix
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = {
-    "weapons/Falcon": ("Body", "Slide", "Hammer"),
-    "weapons/Dragon": ("Body",),
+    "fixtures/ScreenMount": ("Ring", "Fork", "Shaft", "Swivel", "RingProxy"),
+    "weapons/Raven": ("Body", "Slide", "Hammer", "Distant"),
+    "weapons/Drahov": ("Body", "Bolt", "Trigger", "Clip", "Round", "Distant"),
+    "weapons/Dragon": ("Body", "Magazine", "Bolt", "Trigger"),
     "characters/Courier": ("Shell", "Hardware"),
     "characters/Dummy": ("Head", "Torso", "Hip", "Arm", "Forearm", "Leg", "Shin"),
 }
@@ -21,6 +24,9 @@ def bake(objects, name, origin, distant=False):
     """Merge evaluated surfaces in pivot space without touching the saved file."""
     pieces = []
     for source in objects:
+        # A nested hinge owns its own mesh and pivot space.
+        if source.type == "EMPTY":
+            continue
         if not source.get("purpose"):
             raise ValueError(f"Missing purpose on {source.name}")
         if distant:
@@ -57,7 +63,7 @@ def export(model, names):
     if set(pivots) != set(names):
         raise ValueError(f"Expected {names} in {model}, got {list(pivots)}")
     parts = [bake(pivots[n].children, n, pivots[n].matrix_world) for n in names]
-    if model.startswith("weapons/"):
+    if model.startswith("weapons/") and "Distant" not in names:
         # The distant prop is shown at rest, including the hammer offset.
         surfaces = [obj for n in names for obj in pivots[n].children]
         parts.append(bake(surfaces, "Distant", Matrix.Identity(4), distant=True))
@@ -87,5 +93,6 @@ def export(model, names):
         )
 
 
-for asset, parts in MODELS.items():
-    export(asset, parts)
+selection = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+for asset in selection or MODELS:
+    export(asset, MODELS[asset])

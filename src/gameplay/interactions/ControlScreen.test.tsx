@@ -69,6 +69,13 @@ import { Weather } from "@/world/environment/weather/Weather";
 import { WeatherScreen } from "@/games/basketball/displays/WeatherScreen";
 import { TimeScreen } from "@/games/basketball/displays/TimeScreen";
 import { screenHousing } from "./boardHousing";
+import { LightPanel } from "@/world/summit/lighting/LightPanel";
+import {
+  createRoomLights,
+  type RoomLights,
+} from "@/world/summit/lighting/roomLights";
+import { rooms } from "@/world/summit/layout";
+import { gates } from "@/world/summit/fixtures/fixtures";
 import { DayClock } from "@/world/environment/sky/DayClock";
 
 extend({
@@ -108,6 +115,7 @@ async function setup(
   lab = false,
   clock?: DayClock,
   weather?: Weather,
+  lighting?: RoomLights,
 ) {
   // happy-dom has no layout or rasterizer. Supply the measured boxes
   // and a canvas stub, leaving the real DOM button, UVs and input path intact.
@@ -180,9 +188,14 @@ async function setup(
       ({ clock }, dt) => input.update(dt, clock.elapsedTime * 1000),
       INPUT_PRIORITY,
     );
+    useFrame((_, dt) => lighting?.update(dt));
     return (
       <>
         <TargetingManager />
+        {lighting &&
+          rooms.map(({ zone }) => (
+            <LightPanel key={zone} zone={zone} light={lighting[zone]} />
+          ))}
         {lab ? (
           <WorldProps active probe={probe} />
         ) : (
@@ -475,8 +488,9 @@ it("walks the seven spots and finishes all 27 shots with the normal charge, refi
       ]);
       frame.buttons.chargeThrow = true;
       step();
-      step(0.5);
-      step(0.5);
+      // Stay below the half-second input cancellation boundary even when
+      // accumulating fractional walk steps rounds a delta slightly upwards.
+      for (let j = 0; j < 4; j++) step(0.25);
       step((ticks - 61) / 60);
       frame.buttons.chargeThrow = false;
       step();
@@ -810,6 +824,124 @@ it("mirrors the time panel on the left and shares weather changes from touch and
   expect(clock.target).toBeNull();
   sync.world.setRecord("weather", 0, guest.select("snow"));
   expect(weather.mode).toBe("snow");
+});
+
+it("mounts one focusable portrait light switch flush beside each doorway", async () => {
+  const {
+    scene,
+    camera,
+    api: { screens },
+  } = await setup(0, false, undefined, undefined, createRoomLights());
+  for (const { zone } of rooms) {
+    const label = {
+      court: "Court",
+      range: "Range",
+      lab: "Physics lab",
+      atrium: "Atrium",
+    }[zone];
+    const faces = scene.getObjectsByProperty("name", label + " lights");
+    expect(faces).toHaveLength(1);
+    const face = faces[0];
+    const housing = face.parent!.getObjectByName(
+      "Control screen housing",
+    ) as Mesh;
+    housing.geometry.computeBoundingBox();
+    const bounds = housing.geometry.boundingBox!;
+    const size = bounds.getSize(new Vector3());
+    expect(size.x / size.y).toBeCloseTo(0.75, 4);
+    expect(size.y).toBeLessThan(BOARD_HEIGHT);
+    const back = housing.localToWorld(new Vector3(0, 0, bounds.min.z));
+    const gate = gates[zone === "atrium" ? "lab" : zone];
+    const side = zone === "lab" || zone === "atrium";
+    const normal = face.getWorldDirection(new Vector3());
+    const delta = back.sub(new Vector3(...gate.center));
+    expect(delta.dot(normal)).toBeCloseTo(gate.depth / 2, 4);
+    expect(Math.abs(side ? delta.z : delta.x) - gate.width / 2).toBeCloseTo(
+      0.58,
+      4,
+    );
+    const center = face.getWorldPosition(new Vector3());
+    camera.position.copy(center).addScaledVector(normal, 1.2);
+    camera.lookAt(center);
+    screens.pick(camera, 4 / 3, { active: false, x: 0, y: 0 }, () => false);
+    expect(screens.hovered?.face).toBe(face);
+    expect(screens.hovered!.width / screens.hovered!.height).toBeCloseTo(0.75);
+  }
+});
+
+it("previews white temperature, shares the release and remembers color across power cycles", async () => {
+  const lights = createRoomLights();
+  const {
+    scene,
+    camera,
+    step,
+    frame,
+    api: { screens },
+  } = await setup(0, false, undefined, undefined, lights);
+  const face = scene.getObjectByName("Court lights")!;
+  const center = face.getWorldPosition(new Vector3());
+  camera.position.copy(center);
+  camera.position.z += 1.2;
+  camera.lookAt(center);
+  screens.pick(camera, 4 / 3, { active: false, x: 0, y: 0 }, () => false);
+  screens.capture({ action: "interact", down: true, time: 0 }, "keyboard")!();
+  step(0.35);
+  expect(screens.focused).toBe(true);
+  const scope = "room-light:v1:court";
+  const { court, range } = lights;
+  screens.pointer.set(0.08, 0.6);
+  frame.buttons.fire = true;
+  step();
+  step();
+  expect(court.tint.b).toBeGreaterThan(court.tint.r);
+  screens.pointer.set(0.92, 0.6);
+  step(0.1);
+  expect(court.tint.r).toBeGreaterThan(court.tint.b);
+  expect(sync.world.records(scope).size).toBe(0);
+  frame.buttons.fire = false;
+  step();
+  expect(sync.world.records(scope).get(0)).toMatchObject({ warmth: 1 });
+  function tap(x: number, y: number) {
+    screens.pointer.set(x, y);
+    const click = screens.capture(
+      { action: "chargeThrow", down: true, time: 1 },
+      "touch",
+    )!;
+    screens.pointer.set(0.5, 0.5);
+    click();
+  }
+  const before = court.tint.clone();
+  tap(0.75, 0.3);
+  tap(0.36, 0.49);
+  expect(court.settings.mode).toBe("color");
+  expect(court.tint).toEqual(before);
+  step(0.1);
+  expect(court.tint.r).toBeCloseTo(before.r / 2);
+  expect(court.tint.g).toBeCloseTo((before.g + 1) / 2);
+  step(0.1);
+  expect(court.tint.getHex()).toBe(0x00ff00);
+  tap(0.81, 0.12);
+  expect(court.tint.getHex()).toBe(0);
+  expect(range.tint.getHex()).toBe(0xffffff);
+  expect(sync.world.records("room-light:v1:range").size).toBe(0);
+  tap(0.81, 0.12);
+  expect(court.tint.getHex()).toBe(0x00ff00);
+  tap(0.25, 0.3);
+  expect(court.settings.warmth).toBe(1);
+  tap(0.5, 0.89);
+  step(0.2);
+  expect(court.tint.getHex()).toBe(0xffffff);
+
+  const remote = { ...range.settings, mode: "color", hue: 0, saturation: 1 };
+  sync.world.setRecord("room-light:v1:range", 0, remote);
+  expect(range.tint.getHex()).toBe(0xffffff);
+  step(0.1);
+  expect(range.tint.g).toBeCloseTo(0.5);
+  step(0.1);
+  expect(range.tint.getHex()).toBe(0xff0000);
+  sync.world.setRecord("room-light:v1:range", 0, { ...remote, hue: NaN });
+  expect(range.tint.getHex()).toBe(0xff0000);
+  expect(court.tint.getHex()).toBe(0xffffff);
 });
 
 it("sets the room time with the slider on the second glass pane from the right", async () => {

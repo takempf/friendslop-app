@@ -110,11 +110,9 @@ export function InputTicker({
 function ControlHints({
   held,
   device,
-  open,
 }: {
   held: string | undefined;
   device: ActiveDevice;
-  open: boolean;
 }): JSX.Element {
   const gun = held === "gun";
   const hints: [string, string][] = [
@@ -140,12 +138,7 @@ function ControlHints({
   }
   hints.push([device === "keyboard" ? "Enter" : "View", "Chat"]);
   return (
-    <Panel
-      className={css.controls}
-      as="aside"
-      aria-label="Controls"
-      aria-hidden={!open}
-    >
+    <Panel className={css.controls} as="aside" aria-label="Controls">
       {hints.map(([key, label]) => (
         <span key={label}>
           <Kbd>{key}</Kbd>
@@ -463,9 +456,8 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
           chat={() => switchMode("chat")}
         />
       )}
-      {/* Keep the hints mounted so they can fade out with the menu. */}
-      {sceneReady && !lost && activeDevice !== "touch" && (
-        <ControlHints held={held} device={activeDevice} open={menuOpen} />
+      {menuOpen && sceneReady && !lost && activeDevice !== "touch" && (
+        <ControlHints held={held} device={activeDevice} />
       )}
 
       {/* Throw charge meter - visibility and fill driven by EquipmentController */}

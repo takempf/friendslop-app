@@ -13,6 +13,7 @@ import {
   type FacilityView,
 } from "@/world/summit/architecture/visibility";
 import type { Daylight } from "../sky/Daylight";
+import { windowRays, windowUniforms } from "../windowRays";
 import { createRainSheets } from "./rainSheets";
 
 const count = { off: 0, low: 4800, medium: 10400, high: 16800 };
@@ -21,6 +22,7 @@ const count = { off: 0, low: 4800, medium: 10400, high: 16800 };
 // a closed path over 64 seconds and 512 m of wind. Only the quad faces the
 // eye, so strafing and zooming preserve the parallax of individual flakes.
 const vertex = /* glsl */ `
+  varying vec3 weatherRay;
   attribute vec4 seed;
   uniform vec4 motion, surfaceWeather;
   uniform vec3 origin, span, sourceDirection, rainLight;
@@ -56,6 +58,8 @@ const vertex = /* glsl */ `
     float extent=mix(min(.35,.018*length(axis)*size),width,flake);
     vec2 across=vec2(dir.y,-dir.x);
     eye.xy+=dir*position.y*extent+across*position.x*width;
+    // Clip the expanded quad, including the tips of slanted streaks.
+    weatherRay=eye.xyz*mat3(viewMatrix);
     if(flake<.5){
       // A moving drop reflects the light along one side of its trail. Light
       // coming from behind the drop also shines through it toward the eye.
@@ -74,12 +78,15 @@ const vertex = /* glsl */ `
   }
 `;
 const fragment = /* glsl */ `
+  varying vec3 weatherRay;
+  ${windowRays}
   uniform vec3 snowTint, horizon;
   varying vec3 reflection;
   varying vec2 highlight;
   varying vec2 local;
   varying float alpha, flake;
   void main(){
+    if(!throughGlass(cameraPosition,weatherRay,1.,vec3(0.)))discard;
     float shape=1.-smoothstep(.08,1.,dot(local,local));
     if(flake>.5){
       gl_FragColor=vec4(vec3(.92,.97,1.)*snowTint,shape*alpha);
@@ -117,8 +124,8 @@ export function createPrecipitation(sky: Daylight) {
   );
   const meshes = windows.map(({ box, zone }) => {
     const court = zone === "court";
-    // Both panes face a positive world axis. Keep the atrium volume north
-    // of the court wall even where the court projects past the atrium.
+    // Keep whole wind repeats. The window mask clips the surplus where
+    // the atrium volume extends into the wider range.
     const span = new Vector3(court ? 64 : 32, 64, 32);
     const origin = box.getCenter(new Vector3()).setY(-32);
     if (court) origin.set(origin.x - span.x / 2, origin.y, box.max.z);
@@ -129,6 +136,7 @@ export function createPrecipitation(sky: Daylight) {
       transparent: true,
       depthWrite: false,
       uniforms: {
+        ...windowUniforms,
         origin: { value: origin },
         span: { value: span },
         motion: { value: weather.motion },

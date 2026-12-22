@@ -19,6 +19,7 @@ import {
   configureDaylightShadow,
   daylightDistance,
 } from "@/world/summit/lighting/windowLight";
+import type { RoomLights } from "@/world/summit/lighting/roomLights";
 import { cacheDaylightShadows } from "@/world/summit/lighting/shadowCache";
 import { Landscape } from "@/world/environment/terrain/Landscape";
 import { Stars } from "@/world/environment/sky/Stars";
@@ -30,12 +31,14 @@ import { gameConfig, subscribeToConfig } from "@/config";
 export function PartlyCloudySky({
   sky,
   casters,
+  lighting,
   moonSurface,
   sunMask = false,
   time = Date.now,
 }: {
   sky: Daylight;
   casters: Scene;
+  lighting?: RoomLights;
   moonSurface: Texture;
   sunMask?: boolean;
   time?: () => number;
@@ -77,8 +80,8 @@ export function PartlyCloudySky({
     const light = keyLight.current;
     if (!light) return;
     configureDaylightShadow(light);
-    return cacheDaylightShadows(scene, light, { renderer, casters });
-  }, [scene, size, renderer, casters]);
+    return cacheDaylightShadows(scene, light, { renderer, casters, lighting });
+  }, [scene, size, renderer, casters, lighting]);
 
   const [, tick] = useState(0);
 

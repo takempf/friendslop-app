@@ -22,14 +22,34 @@ import { roundedRect, screenHousing } from "./boardHousing";
 import { createControlDisplay, type ControlContent } from "./display";
 import type { WorldScreen } from "./WorldScreens";
 
-const housing = screenHousing();
-const width = BOARD_WIDTH - 0.08;
-const height = BOARD_HEIGHT - 0.08;
+const sizes = {
+  standard: {
+    width: BOARD_WIDTH,
+    height: BOARD_HEIGHT,
+    housing: screenHousing(),
+    faceWidth: BOARD_WIDTH - 0.08,
+    faceHeight: BOARD_HEIGHT - 0.08,
+    radius: 0.045,
+    cursorScale: 1,
+  },
+  compact: {
+    width: 0.45,
+    height: 0.6,
+    housing: screenHousing(0.45, 0.6, 0.036),
+    faceWidth: 0.42,
+    faceHeight: 0.56,
+    radius: 0.019,
+    cursorScale: 0.36,
+  },
+};
 
-function makeFace(map: Texture) {
+function makeFace(
+  map: Texture,
+  { faceWidth: width, faceHeight: height, radius }: typeof sizes.standard,
+) {
   // ShapeGeometry supplies local metres as UVs. Map the entire HTML viewport
   // onto the same rounded face that is ray-tested by the player.
-  const geometry = new ShapeGeometry(roundedRect(width, height, 0.045));
+  const geometry = new ShapeGeometry(roundedRect(width, height, radius));
   const uv = geometry.getAttribute("uv");
   for (let i = 0; i < uv.count; i++)
     uv.setXY(i, 0.5 + uv.getX(i) / width, 0.5 + uv.getY(i) / height);
@@ -56,6 +76,7 @@ function makeFace(map: Texture) {
   const arrow = new CanvasTexture(canvas);
   const cursor = new Vector3();
   const material = new MeshBasicMaterial({ map, toneMapped: false });
+  material.customProgramCacheKey = () => "control-screen-" + width;
   // Composite in surface UVs to clip the pointer at the rounded bezel.
   material.onBeforeCompile = (shader) => {
     shader.uniforms.arrow = { value: arrow };
@@ -129,16 +150,19 @@ export function ControlScreen({
   position,
   yaw = 0,
   tilt = 0,
+  size = "standard",
   content,
   onReset,
 }: {
   position: [number, number, number];
   yaw?: number;
   tilt?: number;
+  size?: keyof typeof sizes;
 } & (
   | { content: ControlContent; onReset: () => void }
   | { content: CustomContent; onReset?: never }
 )) {
+  const dimensions = sizes[size];
   const { screens } = useEquipment();
   const reset = useEffectEvent(() => onReset?.());
   const mount = useRef<Group>(null);
@@ -149,14 +173,14 @@ export function ControlScreen({
       "createDisplay" in content
         ? content.createDisplay()
         : createControlDisplay(content, () => reset());
-    const { face, cursor, dispose } = makeFace(display.map);
+    const { face, cursor, dispose } = makeFace(display.map, dimensions);
     face.name = content.title;
     mount.current!.add(face);
     face.updateWorldMatrix(true, false);
     const panel = {
       face,
-      width,
-      height,
+      width: dimensions.faceWidth,
+      height: dimensions.faceHeight,
       buttonAt: display.buttonAt,
       press: display.press,
     };
@@ -168,7 +192,7 @@ export function ControlScreen({
         cursor.set(
           pointer.x,
           1 - pointer.y,
-          MathUtils.damp(cursor.z, 1, 32, dt),
+          MathUtils.damp(cursor.z, dimensions.cursorScale, 32, dt),
         );
       } else cursor.z = 0;
     };
@@ -179,7 +203,7 @@ export function ControlScreen({
       dispose();
       display.dispose();
     };
-  }, [content, screens]);
+  }, [content, screens, dimensions]);
   useFrame((_, dt) => update.current?.(dt));
 
   return (
@@ -191,13 +215,17 @@ export function ControlScreen({
     >
       <CuboidCollider
         ref={impactRef("enamel")}
-        args={[BOARD_WIDTH / 2, BOARD_HEIGHT / 2, SCREEN_THICKNESS / 2]}
+        args={[
+          dimensions.width / 2,
+          dimensions.height / 2,
+          SCREEN_THICKNESS / 2,
+        ]}
         restitution={0.5}
       />
       <group ref={mount}>
         <mesh
           name="Control screen housing"
-          geometry={housing}
+          geometry={dimensions.housing}
           castShadow
           receiveShadow
         >

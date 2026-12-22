@@ -2,7 +2,14 @@ import { LinearMipmapLinearFilter, type Vector2 } from "three";
 import { HTMLMesh } from "three/examples/jsm/interactive/HTMLMesh.js";
 import css from "./ControlScreen.module.css";
 
-export interface ControlContent {
+export type ControlContent =
+  | StandardControls
+  | {
+      title: string;
+      mount: (root: HTMLElement, reset: () => void) => (dt: number) => void;
+    };
+
+interface StandardControls {
   title: string;
   action: string;
   confirmation: string;
@@ -35,13 +42,12 @@ function drawAction(canvas: HTMLCanvasElement, done: boolean) {
   ctx.stroke();
 }
 
-export function createControlDisplay(
-  content: ControlContent,
+function mountControls(
+  root: HTMLElement,
+  content: StandardControls,
   reset: () => void,
 ) {
-  const root = document.createElement("section");
-  root.className = css.display;
-  root.setAttribute("aria-hidden", "true");
+  root.classList.add(css.display);
   root.innerHTML = `
     <header><canvas width="110" height="68"></canvas><span></span></header>
     <div class="${css.target}">
@@ -78,6 +84,37 @@ export function createControlDisplay(
   if (typeof content.footer === "string") footer.textContent = content.footer;
   else updateFooter = content.footer(footer);
   drawAction(icon, false);
+  let remaining = 0;
+  button.onclick = () => {
+    reset();
+    remaining = 1.2;
+    drawAction(icon, true);
+    label.textContent = content.confirmation;
+  };
+  return (dt: number) => {
+    if (remaining > 0 && (remaining -= dt) <= 0) {
+      drawAction(icon, false);
+      label.textContent = content.action;
+    }
+    updateFooter?.();
+    if (extra && second) {
+      const text = extra.label();
+      if (second.textContent !== text) second.textContent = text;
+    }
+  };
+}
+
+export function createControlDisplay(
+  content: ControlContent,
+  reset: () => void,
+) {
+  const root = document.createElement("section");
+  root.className = css.viewport;
+  root.setAttribute("aria-hidden", "true");
+  const refresh =
+    "mount" in content
+      ? content.mount(root, reset)
+      : mountControls(root, content, reset);
   document.body.appendChild(root);
 
   // The DOM stays offscreen. Only state changes repaint this texture. The
@@ -104,24 +141,9 @@ export function createControlDisplay(
     return null;
   }
 
-  let remaining = 0;
-  button.onclick = () => {
-    reset();
-    remaining = 1.2;
-    drawAction(icon, true);
-    label.textContent = content.confirmation;
-  };
   let wasOver: HTMLButtonElement | null = null;
   function update(dt: number, pointer: Vector2 | null) {
-    if (remaining > 0 && (remaining -= dt) <= 0) {
-      drawAction(icon, false);
-      label.textContent = content.action;
-    }
-    updateFooter?.();
-    if (extra && second) {
-      const text = extra.label();
-      if (second.textContent !== text) second.textContent = text;
-    }
+    refresh(dt);
     const over = pointer && buttonAt(pointer);
     if (wasOver !== over) {
       wasOver?.parentElement!.removeAttribute("data-hover");
@@ -134,8 +156,7 @@ export function createControlDisplay(
     buttonAt,
     update,
     dispose() {
-      button.onclick = null;
-      if (second) second.onclick = null;
+      for (const { element } of targets) element.onclick = null;
       html.dispose();
       root.remove();
     },

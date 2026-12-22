@@ -11,22 +11,22 @@ describe("player movement commands", () => {
     const step = () => movement.step(input.consume(), true, 0);
     frame.moveY = -0.1;
     input.sample(5, frame, [{ time: 4, action: "sprint", down: true }]);
-    expect(step().z).toBeCloseTo(-0.5);
+    expect(step().z).toBeCloseTo(-0.425);
     expect(movement.sprinting).toBe(false);
     frame.moveY = -0.5;
     input.sample(20, frame);
-    expect(step().z).toBeCloseTo(-3.75);
+    expect(step().z).toBeCloseTo(-3.1875);
     input.sample(40, frame, [
       { time: 36, action: "sprint", down: false },
       { time: 37, action: "sprint", down: true },
       { time: 39, action: "sprint", down: false },
     ]);
-    expect(step().z).toBeCloseTo(-3.75);
+    expect(step().z).toBeCloseTo(-3.1875);
     input.sample(52, frame, [{ time: 52, action: "crouch", down: true }]);
-    expect(step().z).toBeCloseTo(-1.25);
+    expect(step().z).toBeCloseTo(-1.0625);
     expect(movement.crouching).toBe(true);
     input.sample(68, frame, [{ time: 68, action: "crouch", down: false }]);
-    expect(step().z).toBeCloseTo(-2.5);
+    expect(step().z).toBeCloseTo(-2.125);
     expect(movement.sprinting).toBe(false);
   });
   it("performs a same-tick hop once and leaves airborne velocity to physics", () => {

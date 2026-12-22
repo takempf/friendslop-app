@@ -1,7 +1,7 @@
 import { inRange } from "@/constants/range";
 import { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
 import type { EquipmentBehavior } from "@/gameplay/equipment/EquipmentBehavior";
 import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
 import {
@@ -12,6 +12,7 @@ import { EQUIPMENT } from "@/gameplay/equipment/equipment";
 import { useRangeCast } from "@/games/firingRange/useRangeRules";
 import {
   GunPose,
+  ShotSpread,
   leadTarget,
   sprintProgress,
   type EquippedGun,
@@ -24,10 +25,10 @@ import {
   reloadWeapon,
   WEAPONS,
 } from "@/gameplay/equipment/weapons";
-import { TARGETS } from "@/constants/range";
 
 export function useGunBehavior(armStrength?: number): EquipmentBehavior {
-  const { heldEntityRef, entityGameData, ownerVersions } = useEquipment();
+  const { heldEntityRef, entityGameData, ownerVersions, screens } =
+    useEquipment();
   const range = useRangeSession();
   const cast = useRangeCast();
   const [pose] = useState(() => new GunPose());
@@ -36,24 +37,17 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
   // Only the held weapon needs local timers. A new ownership epoch rebuilds
   // them from the shared ammunition, even after a drop and pickup in one frame.
   const equipped = useRef<EquippedGun | null>(null);
+  const lowered = useRef(0);
   useFrame(() => {
-    // Publish only the final readout after all physics steps in this frame.
-    const id = heldEntityRef.current;
-    const gun = equipped.current;
-    if (!gun || gun.id !== id) return;
-    const { state } = gun;
     const hud = document.getElementById("weapon-readout");
     if (!hud) return;
-    const variant = EQUIPMENT[id].variant!;
-    const def = WEAPONS[variant];
-    const status =
-      variant === "cmp150" && state.secondary && !gun.autoAim
-        ? " [AUTO AIM OFF]"
-        : gun.lock >= 0
-          ? " [LOCKED]"
-          : "";
-    const text = `${def.name}   ${state.reloadUntil ? "RELOADING" : `${state.ammo} / ${state.reserve}`}   ${state.secondary ? def.secondary : "PRIMARY"}${status}`;
+    const gun = equipped.current;
+    const text =
+      gun && gun.id === heldEntityRef.current && !screens.hovered
+        ? String(gun.state.ammo)
+        : "";
     if (hud.textContent !== text) hud.textContent = text;
+    if (hud.hidden !== !text) hud.hidden = !text;
   }, HELD_PRESENTATION_PRIORITY);
   return {
     preserveStateOnTransfer: true,
@@ -65,6 +59,19 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           ? equipped.current
           : null;
       const def = WEAPONS[EQUIPMENT[heldEntityRef.current].variant!];
+      // Every gun clears the pointer, even when the screen isn't focused.
+      // Only fixed steps advance the transition. Preview the remainder.
+      const rate = screens.hovered ? 1 / 0.16 : -1 / 0.18;
+      lowered.current = MathUtils.clamp(
+        lowered.current + ctx.delta * rate,
+        0,
+        1,
+      );
+      const down = MathUtils.smoothstep(
+        lowered.current + (ctx.secondsAhead ?? 0) * rate,
+        0,
+        1,
+      );
       pose.solve(
         def,
         gun,
@@ -73,6 +80,8 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
         range,
         cast,
         ctx.secondsAhead,
+        undefined,
+        down,
       );
       position.copy(pose.position);
       rotation.copy(pose.rotation);
@@ -92,16 +101,16 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
         previous.ownerVersion !== ownership ||
         previous.reset !== range.resetWeapon
       ) {
+        if (!previous || previous.id !== ctx.id) lowered.current = 0;
         const data = entityGameData.current.get(ctx.id);
         const fresh = freshWeapon(weapon);
         if (
           (previous?.reset ?? 0) === range.resetWeapon &&
-          data &&
-          typeof data.ammo === "number" &&
-          typeof data.reserve === "number"
+          typeof data?.ammo === "number" &&
+          Number.isInteger(data.ammo)
         ) {
           fresh.ammo = Math.max(0, Math.min(def.magazine, data.ammo));
-          fresh.reserve = Math.max(0, Math.min(def.reserve, data.reserve));
+          fresh.bolt?.resume(fresh, data.boltPhase, now);
         }
         equipped.current = {
           id: ctx.id,
@@ -109,10 +118,10 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           reset: range.resetWeapon,
           state: fresh,
           lock: -1,
-          autoAim: ctx.autoAim,
           whipUntil: 0,
           bob: 0,
           movementLag: new Vector3(),
+          spread: new ShotSpread(def, ctx.direction),
           sprint: 0,
           sprinting: false,
           time: now,
@@ -120,25 +129,26 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       }
       const gun = equipped.current!;
       const { state } = gun;
+      const { bolt } = state;
+      const priorPhaseStart = bolt?.since;
       // Trigger on the magazine seating motion. Manual and automatic
       // reloads share the same clock, and a dropped gun can't finish one.
       const seat = state.reloadUntil - 0.42 * def.reloadSeconds;
-      if (state.reloadUntil && gun.time < seat && now >= seat)
+      if (!bolt && state.reloadUntil && gun.time < seat && now >= seat)
         range.reloadAction(weapon, ctx.camera.position);
       gun.time = now;
-      gun.autoAim = ctx.autoAim;
-      if (ctx.secondaryPressed) {
+      if (ctx.secondaryPressed && def.secondary) {
         state.secondary = !state.secondary;
         gun.lock = -1;
       }
       const wasReloading = !!state.reloadUntil;
       if (ctx.reloadPressed) reloadWeapon(state, weapon, now);
       const inBay = inRange(ctx.camera.position);
-      if (!ctx.autoAim || !inBay) gun.lock = -1;
+      if (!ctx.autoAim || !inBay || screens.hovered) gun.lock = -1;
+      if (gun.lock >= 0 && !range.canAimAt(gun.lock)) gun.lock = -1;
       if (gun.lock >= 0) {
         const target = range.target(gun.lock, rangeTime);
         if (
-          !range.canAimAt(gun.lock) ||
           !target.visible ||
           target.point
             .sub(ctx.camera.position)
@@ -150,6 +160,7 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       // Capture CMP follow-lock by pointing the manual reticle at a target.
       if (
         inBay &&
+        !screens.hovered &&
         weapon === "cmp150" &&
         state.secondary &&
         ctx.manualAim &&
@@ -157,7 +168,7 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       ) {
         // Several distant faces can fit in the same cone. Prefer the one under the reticle.
         let best = 0.999;
-        for (const i of TARGETS.keys()) {
+        for (const i of range.indices) {
           const target = range.target(i, rangeTime);
           if (!range.canAimAt(i) || !target.visible) continue;
           const alignment = target.point
@@ -191,7 +202,11 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
         now,
         ctx.delta,
       );
-      const firing = ctx.firing && (!range.run || rangeTime >= range.run.start);
+      const firing =
+        ctx.firing &&
+        !screens.hovered &&
+        (!range.run || rangeTime >= range.run.start);
+      if (firing) lowered.current = 0;
       // Ease in and out on the movement clock. Keep the weapon shouldered
       // between shots, even for short taps while sprint is toggled on.
       gun.sprint = sprintProgress(gun, ctx.delta);
@@ -215,7 +230,6 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           if (weapon === "dragon" && state.ammo > 0) {
             const data = {
               ammo: 0,
-              reserve: state.reserve,
               mine: true,
               launcher: range.myId,
               armedAt: rangeTime + 0.8,
@@ -267,42 +281,66 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
             `${ctx.id}:${ctx.tick}`,
             ctx.camera.position,
             pose.muzzle,
-            pose.forward,
+            pose.shotDirection(ctx.handling.spread),
             cast,
             weapon === "falcon9"
               ? ray.set(1, 0, 0).applyQuaternion(pose.rotation)
               : undefined,
           );
-          recoil.kick(
+          const kick = recoil.kick(
             ctx.handling,
             ctx.camera.quaternion,
             def,
             now,
             armStrength,
           );
+          ctx.handling.spread = gun.spread.kick(kick);
         }
+      }
+      if (bolt?.cue === "eject") {
+        // Use the current pose, since the player can turn during the cycle.
+        pose.solve(
+          def,
+          gun,
+          ctx.camera,
+          direction,
+          range,
+          cast,
+          0,
+          ctx.constrain,
+          MathUtils.smoothstep(lowered.current, 0, 1),
+        );
+        range.ejectBrass(pose.position, pose.rotation);
+      } else if (bolt?.cue) {
+        range.reloadAction(weapon, ctx.camera.position, bolt.cue);
       }
       const data = entityGameData.current.get(ctx.id);
       // Replicate one epoch timestamp for both automatic and manual reloads.
       // A fresh ownership epoch cancels an interrupted reload on pickup.
       const reloadChanged =
-        weapon === "cmp150" &&
+        (weapon === "cmp150" || weapon === "dragon") &&
         (!!state.reloadUntil !== wasReloading ||
           (!state.reloadUntil && typeof data?.reloadAt === "number"));
       if (
+        (bolt &&
+          (gun !== previous ||
+            data?.boltPhase !== bolt.phase ||
+            priorPhaseStart !== bolt.since)) ||
         reloadChanged ||
         fired ||
         data?.ammo !== state.ammo ||
-        data.reserve !== state.reserve ||
         data.secondary !== state.secondary
       ) {
         const next: Record<string, unknown> = {
           ...data,
           ...(fired ? { lastFire: rangeTime } : {}),
           ammo: state.ammo,
-          reserve: state.reserve,
           secondary: state.secondary,
         };
+        if (bolt) {
+          next.boltPhase = bolt.phase;
+          next.boltAt = rangeTime - (now - bolt.since);
+        }
         if (reloadChanged) {
           if (state.reloadUntil) next.reloadAt = rangeTime;
           else delete next.reloadAt;

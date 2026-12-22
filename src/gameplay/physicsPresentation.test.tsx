@@ -460,7 +460,7 @@ it("records the 60 FPS walking and basketball release reference", async () => {
     // Stay just beyond each step boundary despite floating point rounding.
     advance(frame / 60 + 1e-6);
     if (frame === 1) startZ = camera.position.z;
-    if (frame === 31) expect(startZ - camera.position.z).toBeCloseTo(2.5, 4);
+    if (frame === 31) expect(startZ - camera.position.z).toBeCloseTo(2.125, 4);
   }
   expect(ball.isDynamic()).toBe(true);
   // Relative to the eye, before the first dynamic step. Rapier uses f32.
@@ -642,8 +642,21 @@ it.each([
       for (let n = 0; n < 5; n++) step();
     }
     expect(api.grabCandidateRef.current).toBe(id);
+    const source = new Vector3(x, y, z);
+    const visual = api.visualRefs.current[id]!;
     step(true);
+    const firstStep = visual.getWorldPosition(new Vector3());
+    expect(firstStep.distanceTo(source)).toBeGreaterThan(0);
+    expect(firstStep.distanceTo(source)).toBeLessThan(0.08);
+    expect(firstStep.distanceTo(api.heldPose.current.position)).toBeLessThan(
+      1e-5,
+    );
     step();
+    const nextStep = visual.getWorldPosition(new Vector3());
+    expect(nextStep.distanceTo(source)).toBeGreaterThan(
+      firstStep.distanceTo(source),
+    );
+    expect(nextStep.distanceTo(source)).toBeLessThan(0.25);
     expect(api.heldEntityRef.current).toBe(id);
     expect(api.rackSlots.current[id]).toBe(-1);
     camera.lookAt(destination.x, ball ? RACK_HEIGHT - 0.04 : 0.94, z);

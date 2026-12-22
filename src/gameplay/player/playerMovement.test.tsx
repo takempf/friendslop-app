@@ -127,13 +127,13 @@ it("replays the same movement trajectory across display schedules", async () => 
   const floor = reference[59][1];
   const apex = (start: number, end: number) =>
     Math.max(...reference.slice(start, end).map((p) => p[1])) - floor;
-  // Record the original 60 FPS tuning before comparing any other schedule.
+  // Record the 60 FPS tuning before comparing any other schedule.
   expect(apex(60, 96)).toBeCloseTo(0.18075, 4);
   expect(apex(96, 180)).toBeCloseTo(0.97676, 4);
   expect(reference.at(-1)).toEqual([
-    expect.closeTo(0.29463, 4),
+    expect.closeTo(0.25043, 4),
     expect.closeTo(floor, 3),
-    expect.closeTo(-2.4738, 4),
+    expect.closeTo(-2.09835, 4),
   ]);
   for (const fps of [30, 60, 120, 144, 240]) {
     for (const stalls of [false, true]) {
@@ -170,16 +170,16 @@ it("shows look immediately and applies the resolved heading only to eligible tic
   advance(0.018);
   advance(0.034);
   expect(camera.quaternion.angleTo(turned)).toBeCloseTo(0, 6);
-  expect(positions[1][0]).toBeCloseTo(-5 / 60, 5);
+  expect(positions[1][0]).toBeCloseTo(-4.25 / 60, 5);
   expect(positions[1][2]).toBeCloseTo(0, 5);
   // A turn seen on the 70 ms frame must not rotate ticks at 50 and 66.7 ms.
   yaw = -Math.PI / 2;
   advance(0.07);
-  expect(positions[3][0]).toBeCloseTo((-3 * 5) / 60, 5);
+  expect(positions[3][0]).toBeCloseTo((-3 * 4.25) / 60, 5);
   expect(positions[3][2]).toBeCloseTo(0, 5);
   yaw = 0;
   advance(0.084);
-  expect(positions[4][2]).toBeCloseTo(-5 / 60, 5);
+  expect(positions[4][2]).toBeCloseTo(-4.25 / 60, 5);
 });
 
 it("interpolates the eye between ticks and cancels unsimulated actions on menu entry", async () => {
@@ -197,7 +197,7 @@ it("interpolates the eye between ticks and cancels unsimulated actions on menu e
   advance(1.025);
   expect(positions).toHaveLength(steps);
   // The ground contact changes the body's speed slightly during each step.
-  expect(distance).toBeCloseTo(-7.5 / 60, 2);
+  expect(distance).toBeCloseTo(-6.375 / 60, 2);
   expect(camera.position.z).toBeCloseTo((z + positions.at(-1)![2]) / 2, 5);
   key(1026, "Space", true);
   key(1027, "KeyD", true);
@@ -215,7 +215,7 @@ it("interpolates the eye between ticks and cancels unsimulated actions on menu e
   const previous = positions.at(-1)![2];
   key(1171, "KeyW", true);
   advance(1.19);
-  expect(positions.at(-1)![2] - previous).toBeCloseTo(-5 / 60, 2);
+  expect(positions.at(-1)![2] - previous).toBeCloseTo(-4.25 / 60, 2);
 });
 it("keeps sprint speed with reduced motion and disables both camera effects", async () => {
   const previous = gameConfig.reduceCameraMotion;
@@ -233,10 +233,10 @@ it("keeps sprint speed with reduced motion and disables both camera effects", as
   advance(0.051);
   expect(camera.fov).toBe(base);
   expect(camera.rotation.z).toBeCloseTo(0, 8);
-  expect(positions[2][0]).toBeCloseTo((2 * 7.5) / 60, 5);
+  expect(positions[2][0]).toBeCloseTo((2 * 6.375) / 60, 5);
   gameConfig.reduceCameraMotion = false;
   advance(0.068);
   expect(camera.fov).toBeGreaterThan(base);
   expect(camera.rotation.z).toBeLessThan(0);
-  expect(positions[3][0] - positions[2][0]).toBeCloseTo(7.5 / 60, 5);
+  expect(positions[3][0] - positions[2][0]).toBeCloseTo(6.375 / 60, 5);
 });

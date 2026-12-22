@@ -11,7 +11,7 @@ import {
   PEGS,
   POOL,
 } from "@/constants/lab";
-import { impactPanels, LANES, RANGE, TARGETS } from "@/constants/range";
+import { impactPanels, RANGE, TARGETS } from "@/constants/range";
 import { materialBurst, materialView } from "./materials";
 import { timber, timberView } from "./timber";
 
@@ -147,25 +147,19 @@ export function setShot(
       focus.set(x + 6 * pan, 4 + 2 * pan, z + 17);
       break;
     case "range": {
-      const lane = Math.min(LANES.length - 1, Math.floor(t / 3));
-      const near = TARGETS[lane],
-        far = TARGETS[lane + LANES.length];
-      const start = lane * 3;
-      const move = lane === 0 ? 1 : ease(start - 0.05, start + 1.15);
+      // Sweep left to right from the center station. Alternate between
+      // chipping the outside ring and breaking the next face in one shot.
+      const order = [1, 3, 4, 5, 0, 2];
+      const pair = Math.min(2, Math.floor(t / 3));
+      const start = pair * 3;
       const aim = ease(start + 1.63, start + 2);
-      camera.position.set(
-        LANES[lane] - RANGE.laneWidth * (1 - move),
-        eye,
-        RANGE.firingLine + 3.15,
-      );
-      focus.copy(near).lerp(far, aim);
-      // Exercise normal hits on the near white ring and bullseyes at distance.
-      focus.y += 0.26 * (1 - aim);
-      if (lane > 0)
-        focus.lerp(
-          TARGETS[lane + LANES.length - 1],
-          1 - ease(start, start + 0.7),
-        );
+      camera.position.set(RANGE.x, eye, RANGE.firingLine + 1.25);
+      focus
+        .copy(TARGETS[order[pair * 2]])
+        .lerp(TARGETS[order[pair * 2 + 1]], aim);
+      focus.y += 0.48 * (1 - aim);
+      if (pair > 0)
+        focus.lerp(TARGETS[order[pair * 2 - 1]], 1 - ease(start, start + 0.7));
       break;
     }
     case "load":

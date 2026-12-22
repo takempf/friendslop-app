@@ -31,6 +31,7 @@ import {
   HELD_BALL_COLLISION_GROUPS,
 } from "@/constants/physics";
 import { gameConfig } from "@/config";
+import { INTERACTION_RANGE } from "@/constants/basketball";
 import { aimState } from "@/engine/targeting/aimState";
 import { autoAimEnabled } from "@/engine/targeting/assistPolicy";
 
@@ -157,8 +158,11 @@ export function useEquipmentController({
       secondsAhead,
       view.quaternion,
     );
+    // Solve the grip first. A sweep from the eye to the starting pose
+    // would pull a seated ball through the lip of its recess on frame one.
+    heldPose.current.blendPickup(position, rotation, delta, secondsAhead);
     heldPose.current.set(id, position, rotation);
-    heldPose.current.direction.copy(direction);
+    heldPose.current.setAim(direction, handling.spread);
   }
 
   function detach(
@@ -201,10 +205,16 @@ export function useEquipmentController({
     body.setBodyType(rapier.RigidBodyType.KinematicPositionBased, true);
     body.collider(0)?.setCollisionGroups(HELD_BALL_COLLISION_GROUPS);
     const q = body.rotation();
-    relativeRotation.current
-      .copy(orientation)
-      .invert()
-      .multiply(rotation.set(q.x, q.y, q.z, q.w));
+    position.copy(body.translation());
+    rotation.set(q.x, q.y, q.z, q.w).normalize();
+    // Reserve balls and replay cuts can start in storage or another room.
+    if (
+      !EQUIPMENT[id].automatic &&
+      position.distanceToSquared(stepView.position) <= INTERACTION_RANGE ** 2
+    )
+      heldPose.current.beginPickup(id, position, rotation);
+    else heldPose.current.finishPickup();
+    relativeRotation.current.copy(orientation).invert().multiply(rotation);
     if (!behaviors[EQUIPMENT[id].kind].preserveStateOnTransfer)
       entityGameData.current.delete(id);
   }
@@ -279,6 +289,13 @@ export function useEquipmentController({
     toolView.quaternion.copy(view?.orientation ?? camera.quaternion);
     toolView.projectionMatrix.copy(view?.projection ?? camera.projectionMatrix);
     const { buttons } = command.frame;
+    const firing =
+      action === "fire" ||
+      (!action &&
+        !screenTrigger.current &&
+        (buttons.fire || buttons.chargeThrow));
+    // A quick shot still leaves the aimed barrel on its original input tick.
+    if (firing) heldPose.current.finishPickup();
     behavior.use({
       camera: toolView,
       id,
@@ -292,11 +309,7 @@ export function useEquipmentController({
       manualAim: view?.manual ?? aimState.isManualAiming,
       sprinting,
       delta,
-      firing:
-        action === "fire" ||
-        (!action &&
-          !screenTrigger.current &&
-          (buttons.fire || buttons.chargeThrow)),
+      firing,
       firePressed: action === "fire",
       reloadPressed: action === "reload",
       secondaryPressed: action === "secondary",

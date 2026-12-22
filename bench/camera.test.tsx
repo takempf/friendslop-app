@@ -17,6 +17,7 @@ import {
 import { FrameTrace, summarizeTiming } from "@/gameplay/frameTrace";
 import { metrics } from "@/gameplay/metrics";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
+import { WALK_SPEED } from "@/gameplay/player/playerMovement";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { InputManager } from "@/engine/input/InputManager";
@@ -73,7 +74,8 @@ test.each(cases)(
     let elapsed = PHYSICS_STEP + 0.003;
     const mount = await createPhysicsScene(elapsed);
     // Allow for the entire walk even on long, low-refresh captures.
-    const floorDepth = 10 + (5 * ms.reduce((sum, dt) => sum + dt, 0)) / 1000;
+    const floorDepth =
+      10 + (WALK_SPEED * ms.reduce((sum, dt) => sum + dt, 0)) / 1000;
     const trace = new FrameTrace();
     metrics.trace = trace;
     onTestFinished(() => {
@@ -122,13 +124,13 @@ test.each(cases)(
     await mount(scene(true));
     for (let i = 0; i < 30; i++) render(PHYSICS_STEP);
 
-    // Ground friction slightly reduces the commanded 5 m/s. Measure settled
+    // Ground friction slightly reduces the commanded walking speed. Measure settled
     // body speed independently of the camera and the measured intervals.
     const start = bodyZ;
     render(PHYSICS_STEP);
     const cmPerSecond = (100 * (start - bodyZ)) / PHYSICS_STEP;
-    expect(cmPerSecond).toBeGreaterThan(480);
-    expect(cmPerSecond).toBeLessThan(510);
+    expect(cmPerSecond).toBeGreaterThan(100 * WALK_SPEED - 20);
+    expect(cmPerSecond).toBeLessThan(100 * WALK_SPEED + 10);
     trace.finish(elapsed * 1000, 0, 0, camera);
     const errors: number[] = [];
     const cpu: number[] = [];

@@ -5,6 +5,7 @@ import { WorldAudio } from "@/engine/audio/WorldAudio";
 import { WorldProps } from "@/gameplay/props/WorldProps";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { FiringRange } from "@/games/firingRange/FiringRange";
+import { dragonMaps } from "@/games/firingRange/weapons/dragonFinish";
 import { Physics } from "@react-three/rapier";
 import { HilltopFacility } from "@/world/summit/HilltopFacility";
 import { createArchitecture } from "@/world/summit/architecture/architecture";
@@ -38,9 +39,10 @@ interface GameSceneProps {
   };
 }
 
-/** Let Rapier and the moon texture suspend before allocating the level.
+/** Let Rapier and the scene textures suspend before allocating the level.
  * React retries an uncommitted subtree from scratch on each suspension. */
 export function GameScene(props: GameSceneProps) {
+  useLoader.preload(TextureLoader, dragonMaps);
   return (
     <Physics
       gravity={[0, GRAVITY, 0]}
@@ -61,6 +63,7 @@ function LoadedScene({
   benchmark,
 }: GameSceneProps) {
   const moonSurface = useLoader(TextureLoader, moonUrl);
+  useLoader(TextureLoader, dragonMaps);
   const [palette] = useState(makePalette);
   const [architecture] = useState(() => createArchitecture(palette));
   useEffect(() => () => architecture.dispose(), [architecture]);
@@ -82,6 +85,7 @@ function LoadedScene({
       <PartlyCloudySky
         moonSurface={moonSurface}
         casters={architecture.casters}
+        lighting={palette.lighting}
         sky={sky}
         sunMask={post}
         time={benchmark?.skyTime}

@@ -14,6 +14,8 @@ const identity = new Quaternion();
  * behind. Both a change of aim and a shot act on the same damped spring. */
 export class HeldAim {
   readonly direction = new Vector3(0, 0, -1);
+  /** Radius of the shot cone at one metre from the muzzle. */
+  spread = 0;
   private readonly goal = new Vector3();
   private readonly lastTurn = new Vector3();
   private readonly previewGoal = new Vector3();
@@ -32,6 +34,7 @@ export class HeldAim {
     // Seconds to peak response. Extra reach makes a long barrel slower to turn.
     this.rate = 1 / (0.009 + 0.009 * massKg + 0.024 * lengthM);
     this.direction.set(0, 0, -1).applyQuaternion(orientation);
+    this.spread = 0;
     this.goal.copy(this.direction);
     this.lastTurn.set(0, 0, 0);
     this.previewInterval = 0;

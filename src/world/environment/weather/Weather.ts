@@ -156,6 +156,10 @@ function blend(out: Conditions, a: Conditions, b: Conditions, t: number) {
 
 // Whole repeats of the noise volume and the precipitation volumes.
 const period = 69120;
+const strikeIntervalMs = 31_000;
+const flashPeakMs = 16;
+const flashFadeMs = 144;
+
 export class Weather {
   private readonly fronts: Condition[];
   private readonly offsets = [0];
@@ -274,15 +278,16 @@ export class Weather {
       0.83 +
       0.12 * Math.sin((time * Math.PI) / 4) +
       0.05 * Math.sin(time * Math.PI * 1.25);
-    const pulse = mod(epoch, 31000) / 1000;
-    const flash = lightning
-      ? w.storm * smoothstep(pulse, 0, 0.3) * (1 - smoothstep(pulse, 0.3, 1.4))
-      : 0;
+    // Instant onset, about one full frame at 60 Hz, then a short afterglow.
+    // Use the room clock so a late frame never stretches the flash.
+    const ageMs = mod(epoch, strikeIntervalMs);
+    const fade = MathUtils.clamp((ageMs - flashPeakMs) / flashFadeMs, 0, 1);
+    const flash = lightning ? w.storm * (1 - fade) ** 3 : 0;
     this.sky.set(
       opacity,
       w.storm,
       flash,
-      Math.sin(Math.floor(epoch / 31000) * 13.7) * 0.85,
+      Math.sin(Math.floor(epoch / strikeIntervalMs) * 13.7) * 0.85,
     );
     this.clouds.set(
       w.cover,

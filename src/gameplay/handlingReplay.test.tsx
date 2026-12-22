@@ -153,9 +153,10 @@ it("projects the same trailing aim for the HUD, rifle and live round across a de
   expect(muzzle.distanceTo(new Vector3().fromArray(from))).toBeLessThan(
     0.00001,
   );
-  expect(
-    axis.distanceTo(new Vector3().fromArray(velocity).normalize()),
-  ).toBeLessThan(0.00001);
+  const error = Math.tan(axis.angleTo(new Vector3().fromArray(velocity)));
+  expect(error).toBeGreaterThan(0);
+  expect(error).toBeLessThanOrEqual(pose.spread);
+  expect(pose.spread).toBeGreaterThan(WEAPONS.dragon.restSpread);
   expect(axis.x).toBeGreaterThan(-0.06);
   expect(camera.getWorldDirection(new Vector3()).x).toBeLessThan(-0.14);
 
@@ -174,14 +175,17 @@ it("projects the same trailing aim for the HUD, rifle and live round across a de
   expect(dot.style.transform).toContain("48px");
   checkRing();
   // Change the projection and drawing buffer while scoped. Once the
-  // handling spring settles, a live round should reach the dot in CSS pixels.
+  // handling spring settles, a live round should land within the ring in CSS pixels.
   const fov = gameConfig.fov;
   onTestFinished(() => {
     gameConfig.fov = fov;
   });
   gameConfig.fov = 96;
   setDpr(2);
-  while (frame < 66) tick();
+  while (frame < 65) tick();
+  expect(pose.spread).toBe(WEAPONS.dragon.restSpread);
+  const settledRadius = parseFloat(ring.style.getPropertyValue("--aim-radius"));
+  tick();
   checkRing();
   expect(shots).toHaveBeenCalledTimes(2);
   const shot = shots.mock.calls[1][0];
@@ -195,8 +199,12 @@ it("projects the same trailing aim for the HUD, rifle and live round across a de
     camera,
   );
   const [dx, dy] = dot.style.transform.match(/[-.\d]+px/g)!.map(parseFloat);
-  expect(Math.abs(point.x * 400 - dx)).toBeLessThan(0.5);
-  expect(Math.abs(-point.y * 300 - dy)).toBeLessThan(0.5);
+  const radius = parseFloat(ring.style.getPropertyValue("--aim-radius"));
+  const offset = Math.hypot(point.x * 400 - dx, -point.y * 300 - dy);
+  expect(offset).toBeGreaterThan(0);
+  expect(offset).toBeLessThanOrEqual(settledRadius);
+  expect(pose.spread).toBeGreaterThan(WEAPONS.dragon.restSpread);
+  expect(radius).toBeGreaterThan(settledRadius);
   tick();
   expect(dot.style.transform).toBe("");
 });

@@ -10,22 +10,23 @@ export const RANGE = {
   ceiling: 12,
   firingLine: -42,
   laneWidth: 7,
+  counterHeight: 1.1,
   railHeight: 5,
   rackZ: -35,
   rackOffset: -1.85,
 } as const;
 
 export const RANGE_DESK: [number, number, number] = [
-  RANGE.x - RANGE.halfWidth + 0.95,
-  1.64,
-  (RANGE.entrance + RANGE.firingLine) / 2,
+  RANGE.x - 2.32,
+  RANGE.counterHeight + 0.69,
+  RANGE.firingLine,
 ];
 
 // Looking east from the racks, +Z runs left to right across the four samples.
 export const impactBay = {
   face: RANGE.x + RANGE.halfWidth - RANGE.wallInset - 0.38,
   y: 1.6,
-  z: RANGE_DESK[2],
+  z: (RANGE.entrance + RANGE.firingLine) / 2,
   height: 1.9,
   width: 1.56,
   pitch: 1.78,
@@ -42,31 +43,56 @@ export const impactPanels = (
   z: impactBay.z + (i - (panels.length - 1) / 2) * impactBay.pitch,
 }));
 
-export function trialButton(lane: number): [number, number, number] {
-  return [LANES[lane], 0.84, RANGE.firingLine + 0.5];
+export const TARGET_RADIUS = 0.68;
+// Paint, hit testing and the terminal legend share the same zones.
+export const RINGS = [
+  { radius: 1 / 3, color: "#ff4826", damage: 4, points: 20 },
+  { radius: 2 / 3, color: "#163984", damage: 2, points: 5 },
+  { radius: 1, color: "#fff9df", damage: 1, points: 1 },
+] as const;
+
+function face(offset: number, y: number, distance: number) {
+  return { x: RANGE.x + offset, y, z: RANGE.firingLine - distance, distance };
 }
 
-export const LANES = [-1, 0, 1].map((side) => RANGE.x + side * RANGE.laneWidth);
-export const TARGET_RADIUS = 0.68;
-// Fraction of the face radius, shared by the paint and impact test.
-export const BULLSEYE_RADIUS_RATIO = 0.2;
-export const TARGETS = [8, 14, 20, 30, 40, 50].map((distance, index) => {
-  const lane = index % LANES.length;
-  const near = index < LANES.length;
-  return {
-    lane,
-    distance,
-    x: LANES[lane] + (near ? 1.55 : -1.55),
-    y: near ? 1.8 : 2.55,
-    z: RANGE.firingLine - distance,
-    // The four practice plates use IDs 2–5.
-    plateId: 6 + index,
-  };
-});
+// The first wave also forms the near part of the free practice layout.
+const near = [
+  face(1.55, 1.8, 8),
+  face(-11.5, 1.8, 14),
+  face(11.5, 2.6, 20),
+  face(-5.8, 2.8, 20),
+  face(-1.8, 1.6, 14),
+];
+export const TARGETS = [...near, face(4, 2.55, 50)].map((target, index) => ({
+  ...target,
+  // Keep network IDs stable. Retired court and range plates used IDs 0–5.
+  plateId: 6 + index,
+}));
 
-export const LANE_TARGETS = LANES.map((_, lane) =>
-  TARGETS.flatMap((target, i) => (target.lane === lane ? [i] : [])),
-);
+export const WAVE_SIZE = near.length;
+function row(distance: number, spacing: number, alternate: boolean) {
+  return Array.from({ length: WAVE_SIZE }, (_, i) =>
+    face((i - 2) * spacing, (i % 2 === 0) === alternate ? 2.75 : 1.8, distance),
+  );
+}
+
+export const RANGE_MODES = [
+  {
+    name: "Stationary",
+    seconds: 60,
+    targets: [...near, ...row(30, 5.75, true)],
+  },
+  {
+    name: "Moving",
+    seconds: 120,
+    targets: [14, 20, 30, 45].flatMap((d, i) => row(d, 5.4, i % 2 === 0)),
+  },
+  {
+    name: "Long range",
+    seconds: 180,
+    targets: [30, 40, 50, 60, 75, 90].flatMap((d, i) => row(d, 5, i % 2 === 0)),
+  },
+];
 
 export function inRange(p: { x: number; z: number }) {
   return (

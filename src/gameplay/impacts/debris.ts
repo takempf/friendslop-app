@@ -14,7 +14,12 @@ import {
 import { DEBRIS_COLLISION_GROUPS } from "@/constants/physics";
 import { usePhysicsAnimation } from "@/engine/physics/usePhysicsAnimation";
 import { randomStream } from "@/world/summit/architecture/geometry";
-import { ceramicGeometry, ceramicMaterial, fracture } from "./ceramic";
+import {
+  ceramicDisc,
+  ceramicGeometry,
+  ceramicMaterial,
+  fracture,
+} from "./ceramic";
 import { CeramicParticles } from "./ceramicParticles";
 import type { Contact } from "@/world/summit/plates";
 
@@ -24,7 +29,6 @@ interface Strike {
   point: Vector3;
   contact?: Contact;
   angle?: number;
-  backed?: boolean;
   velocity?: Vector3;
   spin?: number;
 }
@@ -107,15 +111,16 @@ class Debris {
   private radius: number;
   private thickness: number;
 
-  constructor(radius: number, thickness: number, ink: Texture) {
+  constructor(
+    radius: number,
+    thickness: number,
+    ink: Texture,
+    environment?: Texture,
+  ) {
     this.radius = radius;
     this.thickness = thickness;
-    this.material = ceramicMaterial(ink);
-    this.face = ceramicGeometry(radius, thickness).translate(
-      0,
-      0,
-      -thickness / 2,
-    );
+    this.material = ceramicMaterial(ink, environment);
+    this.face = ceramicDisc(radius, thickness);
     this.group.add(this.particles.flakes, this.particles.dust);
   }
 
@@ -129,7 +134,7 @@ class Debris {
     const batch = new BatchedMesh(
       1,
       this.face.attributes.position.count,
-      0,
+      this.face.index!.count,
       this.material,
     );
     batch.perObjectFrustumCulled = false;
@@ -154,7 +159,7 @@ class Debris {
     strike: Strike,
     broken: boolean,
   ) {
-    const { point, angle = 0, contact, velocity, spin = 0, backed } = strike;
+    const { point, angle = 0, contact, velocity, spin = 0 } = strike;
     const { radius, thickness } = this;
     const hit = new Vector2();
     if (contact && Number.isFinite(contact.x) && Number.isFinite(contact.y))
@@ -191,13 +196,8 @@ class Debris {
         : 0;
     const radialSpeed = Math.sqrt(impulse);
     // Split one round between the pieces meeting at the crack junction.
-    // Steel backing absorbs most of the impulse and redirects the rest.
     const count = cells.filter((cell) => cell.atHit).length;
-    const share = count ? ((backed ? 0.2 : 1) * impulse) / count : 0;
-    if (backed && shot) {
-      const normal = new Vector3(0, 0, 1).applyQuaternion(rotation);
-      if (shot.dot(normal) < 0) shot.reflect(normal);
-    }
+    const share = count ? impulse / count : 0;
     // Each burst owns its geometry for the full five seconds, including
     // when the entire target bank goes down in quick succession.
     const vertexCount = cells.reduce(
@@ -243,7 +243,7 @@ class Debris {
       const spread = delta
         .normalize()
         .multiplyScalar(energy * (1.5 + 2 * random() + energy * radialSpeed));
-      const normal = (backed ? 1 : -1) * energy * (1.3 + 2.6 * random());
+      const normal = -energy * (1.3 + 2.6 * random());
       const launch = new Vector3(
         spread.x,
         spread.y,
@@ -322,9 +322,13 @@ class Debris {
         p.position.copy(p.body.translation());
         p.rotation.copy(p.body.rotation());
         if (!p.body.isSleeping()) deckContact(p);
+        // Thick pieces can rock in a shallow stack after landing. Allow a
+        // fraction of their depth in residual motion once they're on deck.
+        const settled = burst.age > 2 && p.position.y < 3 * this.thickness;
+        const tolerance = settled ? 0.2 * this.thickness : 0.005;
         if (
-          p.position.distanceToSquared(p.previous) > 0.005 ** 2 ||
-          Math.abs(p.rotation.dot(p.before)) < 0.9998
+          p.position.distanceToSquared(p.previous) > tolerance ** 2 ||
+          Math.abs(p.rotation.dot(p.before)) < (settled ? 0.9995 : 0.9998)
         )
           still = false;
       }
@@ -370,9 +374,12 @@ export function useCeramic(
   radius: number,
   thickness: number,
   ink: () => Texture,
+  environment?: Texture,
 ) {
   const { rapier, world } = useRapier();
-  const [debris] = useState(() => new Debris(radius, thickness, ink()));
+  const [debris] = useState(
+    () => new Debris(radius, thickness, ink(), environment),
+  );
   useLayoutEffect(() => debris.prewarm(), [debris]);
   useLayoutEffect(() => () => debris.dispose(world), [debris, world]);
   usePhysicsAnimation(

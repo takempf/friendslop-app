@@ -41,6 +41,10 @@
   filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8));
 }
 
+.assistCircleSvg circle {
+  r: var(--aim-radius, 8.5px);
+}
+
 .rackCue {
   display: none;
 }

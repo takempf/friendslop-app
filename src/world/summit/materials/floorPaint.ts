@@ -52,6 +52,18 @@ const strokes = /* glsl */ `
   }
 `;
 
+// One world-space grid runs through both thresholds and all the lab slabs.
+// Use the same filtered joints in the floor and its reflection in glass.
+const slab =
+  strokes +
+  /* glsl */ `
+  float groutCoverage(vec2 p) {
+    vec2 d = p - vec2(${gates.lab.center[0].toFixed(2)}, ${gates.range.center[2].toFixed(2)});
+    return max(dashes(d.x,.007,3.), dashes(d.y,.007,3.));
+  }
+  const vec3 groutColor = ${rgb("#989a9b")};
+`;
+
 const court = /* glsl */ `
   uniform sampler2D courtLogo;
   uniform sampler2D courtLettering;
@@ -135,41 +147,8 @@ const court = /* glsl */ `
 `;
 
 const atrium = /* glsl */ `
-  vec4 route(vec2 p, float span, vec3 color, int icon) {
-    float edge = stripe(p.y-span*0.5,span);
-    float paint = edge*stripe(p.x,1.36);
-
-    float white = 0.;
-    for (int i=0; i<3; ++i) {
-      float offset = p.y-1.3-2.7*float(i);
-      white = max(white,stripe(offset-abs(p.x)*0.8,0.11)*stripe(p.x,.78));
-    }
-    vec2 q = (p-vec2(0.,span-1.22))/0.48;
-    float r = length(q);
-    float symbol = stripe(r-0.93,0.115);
-    if (icon==0) {
-      q = mat2(0.896,0.444,-0.444,0.896)*q;
-      float seams = max(stripe(q.x,0.115),stripe(q.y,0.115));
-      seams = max(seams,stripe(abs(q.x)-0.32-0.44*q.y*q.y,0.115));
-      symbol = max(symbol,seams*step(r,0.93));
-    } else if(icon==2) {
-      vec2 axle = q-vec2(0.,-.92);
-      float cable = stripe(dot(axle,vec2(.935,.354)),.082)*stripe(q.y+.39,1.06);
-      symbol = max(symbol,max(cable,stripe(length(q-vec2(-.41,.14)),.54)));
-    } else {
-      symbol = max(symbol,max(stripe(r-0.47,0.115),stripe(r,0.32)));
-      symbol = max(symbol,rectInk(vec2(min(abs(q.x),abs(q.y)),max(abs(q.x),abs(q.y))-0.84),vec2(0.12,0.52)));
-    }
-    return vec4(mix(color,vec3(1.),max(white,symbol)),0.94*paint);
-  }
   vec4 floorInk(vec2 point) {
-    vec2 a = point-vec2(${gates.court.center[0].toFixed(2)},${gates.court.center[2].toFixed(2)});
-    vec2 b = point-vec2(${gates.range.center[0].toFixed(2)},${gates.range.center[2].toFixed(2)});
-    vec4 orange = route(-a,9.4,${rgb(signal.orange)},0);
-    vec4 blue = route(b,9.4,${rgb(signal.blue)},1);
-    vec2 c=point-vec2(${gates.lab.center[0].toFixed(2)},${gates.lab.center[2].toFixed(2)});
-    vec4 green=route(vec2(-c.y,c.x),6.65,${rgb(signal.green)},2);
-    return green.a>max(orange.a,blue.a)?green:(orange.a > blue.a ? orange : blue);
+    return vec4(0.);
   }
 `;
 
@@ -177,16 +156,14 @@ const range = /* glsl */ `
   vec4 floorInk(vec2 point) {
     float down = ${RANGE.firingLine.toFixed(2)} - point.y;
     float across = point.x - ${RANGE.x.toFixed(2)};
-    const float lane = ${RANGE.laneWidth.toFixed(2)};
+    const float halfWidth = ${(RANGE.halfWidth - RANGE.pierInset - 0.25).toFixed(2)};
     const float span = ${(RANGE.firingLine - RANGE.back).toFixed(2)};
-    float u = mod(across + 0.5*lane, lane) - 0.5*lane;
-    float inside = stripe(across, 3.*lane);
     float run = stripe(down-span*0.5,span-0.5);
-    float border = dashes(across-0.5*lane,0.09,lane)*stripe(across,3.*lane+0.2);
-    float gapToEdge = 0.5*lane-abs(u);
+    float gapToEdge = halfWidth-abs(across);
+    float border = stripe(gapToEdge,0.09);
     float ticks = max(dashes(down,0.05,1.)*stripe(gapToEdge-0.28,0.24),
                       dashes(down,0.09,5.)*stripe(gapToEdge-0.56,0.8));
-    return vec4(${rgb("#303a41")},max(ticks*inside,border)*run);
+    return vec4(${rgb("#a4afb4")},max(ticks,border)*run);
   }
 `;
 
@@ -209,8 +186,8 @@ const lab = /* glsl */ `
   }
 `;
 export const floorPaint = {
-  lab: strokes + lab,
+  lab: slab + lab,
   court: strokes + court,
-  atrium: strokes + atrium,
-  range: strokes + range,
+  atrium: slab + atrium,
+  range: slab + range,
 };

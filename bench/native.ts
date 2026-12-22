@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { basename } from "node:path";
 import { vi } from "vitest";
 import { TextureLoader, Texture } from "three";
 
@@ -87,14 +88,18 @@ export async function offscreen(width: number, height: number) {
     canvas.getContext("2d").drawImage(image, 0, 0);
     return canvas;
   }
-  const moon = await surface("src/world/environment/sky/moon.webp");
-  const logo = await surface("public/friend-slop-3d.avif");
+  const images = new Map(
+    await Promise.all(
+      [
+        "src/world/environment/sky/moon.webp",
+        "public/friend-slop-3d.avif",
+        "src/assets/models/weapons/Dragon-color.webp",
+        "src/assets/models/weapons/Dragon-finish.webp",
+      ].map(async (path) => [basename(path), await surface(path)] as const),
+    ),
+  );
   vi.spyOn(TextureLoader.prototype, "load").mockImplementation((url, done) => {
-    const image = url.includes("moon")
-      ? moon
-      : url.endsWith("friend-slop-3d.avif")
-        ? logo
-        : null;
+    const image = images.get(basename(url));
     if (!image) throw Error(url);
     const texture = new Texture(image);
     texture.needsUpdate = true;

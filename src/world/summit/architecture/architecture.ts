@@ -5,7 +5,6 @@ import {
   MeshDepthMaterial,
   Scene,
   type Camera,
-  type Material,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { batchPieces } from "./geometry";
@@ -30,6 +29,7 @@ function partition(zone: Zone, piece: Piece): Zone | undefined {
 }
 
 function fineDetail(piece: Piece) {
+  if ("geometry" in piece) return !!piece.coarse;
   if ("baseboard" in piece) return false;
   if ("sides" in piece)
     return Math.max(piece.base, piece.tip) < 0.03 && piece.sides > 6;
@@ -54,12 +54,16 @@ function batches() {
       const detail = fineDetail(piece);
       // Limit subdivision to the long wings and small, dense trim.
       const axis = room.zone === "range" ? 2 : 0;
-      const middle =
+      let middle =
         "center" in piece
           ? piece.center[axis]
           : "from" in piece
             ? (piece.from[axis] + piece.to[axis]) / 2
             : 0;
+      if ("geometry" in piece && detail) {
+        piece.geometry.computeBoundingSphere();
+        middle = piece.geometry.boundingSphere!.center.getComponent(axis);
+      }
       const split =
         detail ||
         ((room.zone === "range" || room.zone === "lab") &&
@@ -93,9 +97,7 @@ function batches() {
 // The sun sees the full structure regardless of the player's view. Merge
 // small fixtures by room for the depth pass. Large walls keep sharing their
 // camera buffers and can still be culled individually by the light camera.
-export function createArchitecture(
-  palette: Pick<Palette, "materials" | "glass">,
-) {
+export function createArchitecture(palette: Pick<Palette, "material">) {
   const depth = new MeshDepthMaterial({ side: BackSide, colorWrite: false });
   const casters = new Scene();
   const fixtures = new Map<Zone, BufferGeometry[]>();
@@ -107,9 +109,7 @@ export function createArchitecture(
   }
   const pieces = batches().map((batch) => {
     const { geometry, finish, zone } = batch;
-    const material: Material =
-      finish === "glass" ? palette.glass[zone] : palette.materials[finish];
-    const mesh = new Mesh(geometry, material);
+    const mesh = new Mesh(geometry, palette.material(zone, finish));
     mesh.name = "architecture:" + zone + ":" + finish;
     mesh.receiveShadow = finish !== "glass";
     mesh.matrixAutoUpdate = false;

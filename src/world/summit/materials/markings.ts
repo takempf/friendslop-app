@@ -1,5 +1,5 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
-import { BULLSEYE_RADIUS_RATIO } from "@/constants/range";
+import { RINGS } from "@/constants/range";
 import { gameFont } from "@/utils/gameFont";
 import { gates } from "@/world/summit/fixtures/fixtures";
 
@@ -74,72 +74,26 @@ export function courtLettering() {
 // Ceramic UVs use the left half for the face, the right for the reverse.
 export function targetInk() {
   const { map, ctx } = sheet(1024, 512);
-  ctx.fillStyle = "#fffaf1";
+  ctx.fillStyle = RINGS[2].color;
   ctx.fillRect(0, 0, 1024, 512);
-  const dark = "#17212d";
   ctx.translate(256, 256);
   ctx.scale(256, 256);
-  // Kiln-fired clay on the unglazed back, with a pressed foot ring.
+  // Kiln-fired clay on the unglazed back.
   ctx.fillStyle = "#d6b99c";
   ctx.fillRect(1, -1, 2, 2);
   ctx.save();
   ctx.translate(2, 0);
-  ctx.lineWidth = 0.016;
-  for (const [r, color] of [
-    [0.883, "#f2d9be"],
-    [0.9, "#b69881"],
-  ] as const) {
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, 2 * Math.PI);
-    ctx.strokeStyle = color;
-    ctx.stroke();
-  }
   ctx.fillStyle = "#bc3913";
   ctx.rotate(Math.PI / 4);
   ctx.fillRect(-0.068, -0.62, 0.136, 1.24);
   ctx.fillRect(-0.62, -0.068, 1.24, 0.136);
   ctx.restore();
-  for (const [radius, color] of [
-    [1, dark],
-    [0.97, "#fffaf1"],
-    [0.8, "#18529d"],
-    [0.5, dark],
-    [0.485, "#fffaf1"],
-    [BULLSEYE_RADIUS_RATIO + 0.015, dark],
-    [BULLSEYE_RADIUS_RATIO, "#e5352f"],
-  ] as const) {
+  for (const { radius, color } of RINGS.toReversed()) {
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, 2 * Math.PI);
     ctx.fillStyle = color;
     ctx.fill();
   }
-  ctx.fillStyle = dark;
-  for (let i = 0; i < 32; i++) {
-    ctx.fillRect(-0.008, -0.945, 0.016, i % 4 === 0 ? 0.1 : 0.045);
-    ctx.rotate(Math.PI / 16);
-  }
-  return map;
-}
-
-// Split diamonds distinguish breakable targets from scoring rings.
-export function plateInk() {
-  const { map, ctx } = sheet(512, 256);
-  ctx.fillStyle = "#f9fbff";
-  ctx.fillRect(0, 0, 512, 256);
-  ctx.strokeStyle = "#243345";
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(128, 128, 118, 0, 2 * Math.PI);
-  ctx.stroke();
-  ctx.translate(128, 128);
-  ctx.rotate(Math.PI / 4);
-  ctx.strokeStyle = signal.orange;
-  ctx.lineWidth = 32;
-  ctx.strokeRect(-56, -56, 112, 112);
-  ctx.fillStyle = "#233143";
-  ctx.fillRect(-16, -16, 32, 32);
-  ctx.fillStyle = "#f9fbff";
-  ctx.fillRect(17, -76, 9, 152);
   return map;
 }
 
@@ -195,39 +149,6 @@ function symbol(
     }
   }
   ctx.restore();
-}
-
-export function directionsInk(returning = false) {
-  const { map, ctx } = sheet(1536, 144);
-  ctx.font = gameFont(50, 800);
-  ctx.textBaseline = "middle";
-  const order = [gates.court, gates.lab, gates.range];
-  if (returning) order.reverse();
-  for (const [i, gate] of order.entries()) {
-    ctx.save();
-    ctx.translate(i * 512, 72);
-    ctx.fillStyle = "#fafbff";
-    if (i) ctx.fillRect(0, -46, 2, 92);
-    ctx.fillText(
-      returning && gate === gates.lab ? "GALLERY" : gate.label,
-      124,
-      4,
-      340,
-    );
-    ctx.translate(68, 0);
-    ctx.rotate((i * Math.PI) / 2);
-    ctx.lineWidth = 12;
-    ctx.strokeStyle = signal[gate.accent];
-    ctx.beginPath();
-    ctx.moveTo(0, -33);
-    ctx.lineTo(-33, 0);
-    ctx.lineTo(0, 33);
-    ctx.moveTo(-32, 0);
-    ctx.lineTo(42, 0);
-    ctx.stroke();
-    ctx.restore();
-  }
-  return map;
 }
 
 export function gateInk(gate: Gate, returning: boolean, height: number) {

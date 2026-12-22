@@ -6,7 +6,11 @@ import type {
 } from "@/engine/networking/ISharedWorld";
 import type { HeldProp } from "@/gameplay/equipment/EquipmentBehavior";
 import { IMPACT_SCOPE, SHOT_SCOPE } from "@/gameplay/impacts/events";
-import { shotImpulse, stoneImpact } from "@/gameplay/equipment/weapons";
+import {
+  isWeapon,
+  shotImpulse,
+  stoneImpact,
+} from "@/gameplay/equipment/weapons";
 import type { SummitProps } from "@/world/summit/props";
 import { isImpactSurface } from "@/gameplay/impacts/impactSurface";
 import { crateFaces, sheetHealth } from "./crate";
@@ -14,7 +18,13 @@ import { blastContacts, ignitionChain } from "./blast";
 
 const field = "summit-pull:v2";
 const fractures = "summit-wood:v2";
-const panelDamage = { falcon9: 1, cmp150: 1, dragon: 2, blast: sheetHealth };
+const panelDamage = {
+  falcon9: 1,
+  cmp150: 1,
+  dragon: 2,
+  b36: sheetHealth,
+  blast: sheetHealth,
+};
 const checkpoints = "summit-props:v1";
 function point(value: unknown): value is [number, number, number] {
   return (
@@ -110,8 +120,7 @@ function impact(
     if (owner === me) ignite(props, shared, me, end);
     return;
   }
-  if (weapon !== "falcon9" && weapon !== "dragon" && weapon !== "cmp150")
-    return;
+  if (!isWeapon(weapon)) return;
   const direction = point(incoming)
     ? new Vector3(...incoming)
     : end.clone().sub(new Vector3(...from));
@@ -291,7 +300,7 @@ export class PropSession {
         typeof id !== "string" ||
         cue.explosion ||
         cue.kind === "melee" ||
-        (weapon !== "falcon9" && weapon !== "dragon" && weapon !== "cmp150") ||
+        !isWeapon(weapon) ||
         !point(normal) ||
         !point(to)
       )
@@ -380,10 +389,7 @@ export class PropSession {
           typeof face !== "number" ||
           typeof id !== "string" ||
           (prop >= this.props.labStart && labEpoch !== this.epoch) ||
-          (weapon !== "falcon9" &&
-            weapon !== "cmp150" &&
-            weapon !== "blast" &&
-            weapon !== "dragon") ||
+          (!isWeapon(weapon) && weapon !== "blast") ||
           typeof owner !== "number" ||
           typeof time !== "number" ||
           !point(hit) ||

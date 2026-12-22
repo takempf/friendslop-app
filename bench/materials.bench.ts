@@ -144,10 +144,7 @@ test("renders and times the particle and decal layers on each range panel", asyn
   const cast = surfaceQuery([room], "all");
   const meshes = batchRoom(room).map(
     ({ geometry, finish }) =>
-      new Mesh(
-        geometry,
-        finish === "glass" ? palette.glass.range : palette.materials[finish],
-      ),
+      new Mesh(geometry, palette.material(room.zone, finish)),
   );
   const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
   const props = new PropWorld(RAPIER, world);

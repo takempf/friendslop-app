@@ -5,6 +5,7 @@ import {
   TrimeshCollider,
 } from "@react-three/rapier";
 import { useFrame } from "@react-three/fiber";
+import { LightPanel } from "./lighting/LightPanel";
 import { createPanelLights } from "./lighting/panelLights";
 import { HOOPS } from "@/constants/basketball";
 import { BasketballHoop } from "@/games/basketball/hoop/BasketballHoop";
@@ -14,7 +15,6 @@ import { TimeScreen } from "@/games/basketball/displays/TimeScreen";
 import { Basketballs } from "@/games/basketball/ball/Basketballs";
 import { Scoreboard } from "@/games/basketball/displays/Scoreboard";
 import { ScoreTicker } from "@/games/basketball/displays/ScoreTicker";
-import { PlateMount, PracticePlates } from "./PracticePlates";
 import { GateSigns } from "./fixtures/GateSigns";
 import { RoomContents } from "./RoomContents";
 import type { Architecture } from "./architecture/architecture";
@@ -45,24 +45,15 @@ function Structure({ architecture }: { architecture: Architecture }) {
             ),
           )}
           {room.colliders.map(
-            ({ center, size: [x, y, z], restitution, plate, finish }, i) =>
-              plate ? (
-                <PlateMount
-                  key={i}
-                  id={plate.id}
-                  center={center}
-                  size={[x, y, z]}
-                  restitution={restitution}
-                />
-              ) : (
-                <CuboidCollider
-                  ref={impactRef(finish)}
-                  key={i}
-                  position={center}
-                  args={[x / 2, y / 2, z / 2]}
-                  restitution={restitution}
-                />
-              ),
+            ({ center, size: [x, y, z], restitution, finish }, i) => (
+              <CuboidCollider
+                ref={impactRef(finish)}
+                key={i}
+                position={center}
+                args={[x / 2, y / 2, z / 2]}
+                restitution={restitution}
+              />
+            ),
           )}
         </RigidBody>
       ))}
@@ -70,9 +61,12 @@ function Structure({ architecture }: { architecture: Architecture }) {
   );
 }
 
-function CeilingLights() {
-  const [lights] = useState(createPanelLights);
-  useFrame(({ camera }) => lights.update(camera.position.x, camera.position.z));
+function CeilingLights({ lighting }: Pick<Palette, "lighting">) {
+  const [lights] = useState(() => createPanelLights(lighting));
+  useFrame(({ camera }, dt) => {
+    lighting.update(dt);
+    lights.update(camera.position.x, camera.position.z);
+  });
   return <primitive object={lights.group} />;
 }
 
@@ -90,11 +84,13 @@ export const HilltopFacility = memo(function HilltopFacility({
   return (
     <group>
       <Structure architecture={architecture} />
-      <RoomContents zone="range">
-        <PracticePlates />
-      </RoomContents>
       <GateSigns />
-      <CeilingLights />
+      <CeilingLights lighting={palette.lighting} />
+      {rooms.map(({ zone }) => (
+        <RoomContents key={zone} zone={zone}>
+          <LightPanel zone={zone} light={palette.lighting[zone]} />
+        </RoomContents>
+      ))}
       <RoomContents zone="court">
         <ScoreTicker live={liveScores} />
         <Scoreboard />

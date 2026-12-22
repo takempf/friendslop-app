@@ -154,33 +154,18 @@ export function bakeSpill(
 ) {
   const { position, normal } = geometry.attributes;
   const spill = new Float32BufferAttribute(
-    new Float32Array(position.count * 3),
-    3,
+    new Float32Array(position.count * 4),
+    4,
   );
-  const { court, range, lab } = gates;
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
       y = position.getY(i),
       z = position.getZ(i);
     const up = normal.getY(i);
-    // The entrances are unlit. Confine reflected colour to the maple and
-    // painted routes at floor level, fading before the concrete jambs.
-    const floorBounce = zone === "atrium" ? falloff(y, 2) : 0;
-    const gold =
-      floorBounce *
-      falloff(z - court.center[2], 5) *
-      falloff(gap(x - court.center[0], court.width / 2), 4);
-    const cobalt =
-      floorBounce *
-      falloff(z - range.center[2], 6) *
-      falloff(x - range.center[0], range.width / 2);
-    const jade =
-      floorBounce *
-      falloff(x - lab.center[0], 5) *
-      falloff(z - lab.center[2], lab.width / 2);
-    let white = 0,
-      warm = gold * 0.62,
-      cool = cobalt * 0.84;
+    let daylight = 0,
+      white = 0,
+      warm = 0,
+      cool = 0;
     if (zone !== "range") {
       const distance = panelDistance(zone, x, z);
       const wash =
@@ -194,9 +179,8 @@ export function bakeSpill(
           : zone === "lab"
             ? Infinity
             : 14 - x;
-      const daylight = falloff(windowDistance, 5) * (1 - falloff(y, 2));
-      cool += wash * 0.05 + daylight * 0.1;
-      white += daylight * 0.16;
+      daylight = falloff(windowDistance, 5) * (1 - falloff(y, 2));
+      cool = wash * 0.05;
       if (zone === "court") {
         // Maple bounce on vertical faces, and warm strips in the ball niches.
         const bounce = (1 - Math.abs(up)) * falloff(y, 4.2);
@@ -216,11 +200,7 @@ export function bakeSpill(
         normal.getX(i) * (x - RANGE.x) < 0
           ? falloff(rangeStrip.height - y, 2.45)
           : 0;
-      const panel = gap(
-        ((z - RANGE.back) % 12) - 6,
-        z > RANGE.firingLine ? 4.5 : 2.25,
-      );
-      const wash = falloff(panel, 6) * falloff(gap(side - 5.5, 4.5), 5);
+      const wash = falloff(panelDistance(zone, x, z), RANGE.halfWidth);
       white =
         0.13 +
         1.65 * cove +
@@ -229,11 +209,12 @@ export function bakeSpill(
     }
     const gain =
       (0.8 + 0.2 * up) * (1 - 0.38 * falloff(y, 0.85) * (1 - Math.abs(up)));
-    spill.setXYZ(
+    spill.setXYZW(
       i,
       gain * (white + warm + 0.028 * cool),
-      gain * (white + 0.18 * warm + 0.22 * cool + 0.54 * jade),
-      gain * (1.05 * white + 0.025 * warm + cool + 0.28 * jade),
+      gain * (white + 0.18 * warm + 0.22 * cool),
+      gain * (1.05 * white + 0.025 * warm + cool),
+      gain * daylight,
     );
   }
   geometry.setAttribute("spill", spill);
@@ -334,17 +315,24 @@ export function applySpill(material: MeshStandardMaterial) {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec3 spill;\nvarying vec3 vSpill;",
+        "#include <common>\nattribute vec4 spill;\nvarying vec4 vSpill;",
       )
       .replace(
         "#include <begin_vertex>",
         "#include <begin_vertex>\nvSpill=spill;",
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vSpill;")
+      .replace("#include <common>", "#include <common>\nvarying vec4 vSpill;")
       .replace(
         "#include <lights_fragment_end>",
-        "#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += material.diffuseContribution * vSpill;",
+        `#include <lights_fragment_end>
+        // The skylight in the fourth channel bypasses the wall switch.
+        vec3 spillLight = vSpill.rgb;
+        #ifdef ROOM_LAMP_TINT
+          spillLight *= ROOM_LAMP_TINT;
+        #endif
+        spillLight += vec3(.1628, .182, .268) * vSpill.a;
+        reflectedLight.indirectDiffuse += material.diffuseContribution * spillLight;`,
       );
     applyPanelLighting(shader);
   };

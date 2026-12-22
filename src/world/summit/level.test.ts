@@ -15,12 +15,11 @@ import {
   inFiringBay,
 } from "@/games/firingRange/trials/trials";
 import {
-  LANES,
+  RANGE_MODES,
   RANGE,
   TARGETS,
   TARGET_RADIUS,
   RANGE_DESK,
-  trialButton,
 } from "@/constants/range";
 import {
   DROP_RESET,
@@ -34,7 +33,10 @@ import { EQUIPMENT, LAB_GUNS } from "@/gameplay/equipment/equipment";
 import { atriumSpawn, rooms, type Point } from "./layout";
 import {
   BALL_RADIUS,
+  BOARD_HEIGHT,
+  BOARD_WIDTH,
   BOARD_THICKNESS,
+  SCREEN_THICKNESS,
   BOARD_Y,
   COURT,
   HOOPS,
@@ -50,9 +52,9 @@ import {
   RESET_BUTTON_SIZE,
 } from "@/constants/basketball";
 import { courtHeight } from "./fixtures/court";
+import { createRoomLights } from "./lighting/roomLights";
 import { createPanelLights } from "./lighting/panelLights";
 import { gates, rangeBase, rangePanel, rangeStrip } from "./fixtures/fixtures";
-import { plates } from "./plates";
 import { batchRoom, surfaceQuery } from "./architecture/geometry";
 import { bakeSpill } from "./lighting/lighting";
 import { createLandscape, WATER_Y } from "@/world/environment/terrain/terrain";
@@ -74,19 +76,10 @@ beforeAll(async () => {
     for (const {
       center,
       size: [x, y, z],
-      plate,
       restitution,
     } of room.colliders)
       world.createCollider(
-        (plate
-          ? RAPIER.ColliderDesc.cylinder(z / 2, x / 2).setRotation({
-              x: Math.SQRT1_2,
-              y: 0,
-              z: 0,
-              w: Math.SQRT1_2,
-            })
-          : RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2)
-        )
+        RAPIER.ColliderDesc.cuboid(x / 2, y / 2, z / 2)
           .setTranslation(...center)
           .setRestitution(restitution),
       );
@@ -200,12 +193,49 @@ it("supports both lab monitors on rounded desks clear of the screen faces", () =
         ray([x + 0.4, y, z + offset], [x + 0.4, 0, z + offset])?.timeOfImpact,
       ).toBeCloseTo(y - surface, 4);
     }
-    // The foot is thin at the leading edge and bends upward into the neck.
-    const height = (dx: number) =>
-      y - ray([x + dx, y, z], [x + dx, 0, z])!.timeOfImpact;
-    expect(height(0.25)).toBeGreaterThan(surface);
-    expect(height(-0.18)).toBeGreaterThan(height(0.25));
-    expect(height(-0.18)).toBeLessThan(y);
+  }
+});
+
+it("seats both open rings on each desk and tilted screen, including their colliders", () => {
+  const surface = surfaceQuery(rooms, "all");
+  for (const screen of [LAB.reset, DROP_RESET, RANGE_DESK]) {
+    const [x, , z] = screen;
+    const front = screen === RANGE_DESK;
+    const height = front ? RANGE.counterHeight : 0.77;
+    const back = new Vector3(
+      0,
+      -Math.sin(LAB.screenTilt),
+      -Math.cos(LAB.screenTilt),
+    ).applyAxisAngle(new Vector3(0, 1, 0), front ? 0 : Math.PI / 2);
+    for (const offset of [-0.26, 0, 0.26]) {
+      const side = front
+        ? new Vector3(offset, 0, 0)
+        : new Vector3(0, 0, offset);
+      const above = new Vector3(x, height + 0.12, z).add(side);
+      const down = new Vector3(0, -1, 0);
+      const expected = offset === 0 ? 0.12 : 0.12 - 0.052;
+      expect(
+        surface(new Raycaster(above, down, 0, 0.15))?.distance,
+      ).toBeCloseTo(expected, 4);
+      expect(
+        ray(above.toArray(), above.clone().add(down).toArray())?.timeOfImpact,
+      ).toBeCloseTo(expected, 4);
+
+      // The display itself is mounted separately. Probe from its centre plane.
+      const start = new Vector3(...screen).add(side);
+      const mount = surface(new Raycaster(start, back, 0, 0.1));
+      const hit = ray(
+        start.toArray(),
+        start.clone().addScaledVector(back, 0.1).toArray(),
+      );
+      if (!offset) {
+        expect(mount).toBeUndefined();
+        expect(hit).toBeNull();
+      } else {
+        expect(mount?.distance).toBeCloseTo(SCREEN_THICKNESS / 2, 4);
+        expect(hit?.timeOfImpact).toBeCloseTo(SCREEN_THICKNESS / 2, 4);
+      }
+    }
   }
 });
 
@@ -261,7 +291,7 @@ it("rounds the exposed obsidian edges at the firing line and supports gear acros
         Math.abs(x - RANGE.x) <= 1.5 * RANGE.laneWidth &&
         Math.abs(z - RANGE.firingLine) < 2.1,
     );
-  expect(slabs).toHaveLength(7);
+  expect(slabs).toHaveLength(3);
   expect(slabs.every((p) => p.finish === "obsidian")).toBe(true);
 
   const batches = batchRoom(range);
@@ -306,13 +336,13 @@ it("rounds the exposed obsidian edges at the firing line and supports gear acros
   }
 });
 
-it("opens all three booths onto two targets and contains each shot at the new backstop", () => {
+it("opens one central booth onto the practice field and contains each shot at the backstop", () => {
   const room = rooms.find((r) => r.zone === "range")!;
   expect(room.floor.size).toEqual([28, 0.5, 120]);
   expect(RANGE.firingLine - RANGE.back).toBeGreaterThan(100);
-  for (const [i, { lane }] of TARGETS.entries()) {
+  for (const i of TARGETS.keys()) {
     const target = targetAt(i, undefined, 0).point;
-    const x = LANES[lane];
+    const x = RANGE.x;
     const firingPoint: Point = [x, 1.04, RANGE.firingLine + 1.4];
     walk(
       [RANGE.x, 1.04, RANGE.firingLine + 3],
@@ -326,57 +356,78 @@ it("opens all three booths onto two targets and contains each shot at the new ba
         ?.timeOfImpact,
     ).toBeCloseTo(firingPoint[2] - RANGE.back - 0.8, 3);
   }
-  for (const id of [16, 17, 18, 19, 20, 21]) {
+  for (const id of [16, 17, 18, 19, 20, 21, 26, 27]) {
     const [x, y, z] = EQUIPMENT[id].spawn;
     expect(ray([x, y, z], [x, -1, z])?.timeOfImpact).toBeCloseTo(y - 0.91);
   }
 });
-it("lets a player reach the range terminal and all three start buttons", () => {
-  const eye: Point = [RANGE_DESK[0] + 1.8, 1.83, RANGE_DESK[2]];
+it("puts the range terminal on the counter within reach of the central aisle", () => {
+  const eye: Point = [RANGE.x, 1.83, RANGE.firingLine + 1.2];
   walk(
     [RANGE.x, 1.04, RANGE.entrance - 2],
-    [eye[0], 1.04, RANGE.entrance - 2],
     [eye[0], 1.04, eye[2]],
+    [RANGE_DESK[0], 1.04, eye[2]],
   );
   expect(ray(eye, RANGE_DESK)).toBeNull();
-  for (const [lane, x] of LANES.entries()) {
-    const button = trialButton(lane);
-    const from: Point = [x, 1.83, RANGE.firingLine + 1.6];
-    expect(
-      new Vector3(...from).distanceTo(new Vector3(...button)),
-    ).toBeLessThan(2.5);
-    expect(ray(from, button)).toBeNull();
-  }
+  expect(
+    new Vector3(...eye).distanceTo(new Vector3(...RANGE_DESK)),
+  ).toBeLessThan(2.66);
+  expect(RANGE_DESK[1] - BOARD_HEIGHT / 2).toBeGreaterThan(RANGE.counterHeight);
+  expect(Math.abs(RANGE_DESK[0] - RANGE.x) + BOARD_WIDTH / 2).toBeLessThan(
+    RANGE.laneWidth / 2 - 0.16,
+  );
 });
-it("keeps moving targets clear of the practice plate stands throughout each run", () => {
-  for (const [index, { lane }] of TARGETS.entries()) {
-    const trial = createTrial(1, "Tester", "dragon", lane, 0);
-    const origin: Point = [LANES[lane], 1.83, RANGE.firingLine + 1.4];
-    for (let t = trial.start; t < trial.end; t += 0.1) {
-      const { point, angle } = targetAt(index, trial, t);
-      // Check both edges of a rotating target as well as its centre.
-      for (const edge of [-TARGET_RADIUS, 0, TARGET_RADIUS]) {
-        const p: Point = [
-          point.x + edge * Math.cos(angle),
-          point.y,
-          point.z - edge * Math.sin(angle),
-        ];
-        const obstacle = ray(origin, p);
-        if (obstacle)
-          throw Error(
-            `Lane ${lane} blocked at ${t}s by ${JSON.stringify(obstacle.collider.translation())}`,
-          );
+it("keeps all three courses clear of the counter screen and range fixtures", () => {
+  const origin: Point = [RANGE.x, 1.83, RANGE.firingLine + 1.4];
+  const screen = world.createCollider(
+    RAPIER.ColliderDesc.cuboid(
+      BOARD_WIDTH / 2,
+      BOARD_HEIGHT / 2,
+      SCREEN_THICKNESS / 2,
+    )
+      .setTranslation(...RANGE_DESK)
+      .setRotation({
+        x: -Math.sin(LAB.screenTilt / 2),
+        y: 0,
+        z: 0,
+        w: Math.cos(LAB.screenTilt / 2),
+      }),
+  );
+  world.step();
+  try {
+    for (const [mode, course] of RANGE_MODES.entries()) {
+      const trial = createTrial(1, "Tester", "dragon", mode, 0);
+      for (const index of course.targets.keys()) {
+        for (let t = trial.start; t < trial.start + 12; t += 0.1) {
+          const { point, angle } = targetAt(index, trial, t);
+          for (const edge of [-TARGET_RADIUS, 0, TARGET_RADIUS]) {
+            const p: Point = [
+              point.x + edge * Math.cos(angle),
+              point.y,
+              point.z - edge * Math.sin(angle),
+            ];
+            const obstacle = ray(origin, p);
+            if (obstacle)
+              throw Error(
+                `${course.name} target ${index} blocked at ${t}s by ${JSON.stringify(obstacle.collider.translation())}`,
+              );
+          }
+        }
       }
     }
+  } finally {
+    world.removeCollider(screen, false);
+    world.step();
   }
 });
 
-it("lets a player hit each ceramic face from the playing area", () => {
-  const eye: Point = [RANGE.x, 1.83, RANGE.firingLine + 1.4];
-  for (const { face } of plates) {
-    const distance = new Vector3(...eye).distanceTo(new Vector3(...face));
-    const end = new Vector3(...face).lerp(new Vector3(...eye), -0.03);
-    expect(ray(eye, end.toArray())?.timeOfImpact).toBeCloseTo(distance, 3);
+it("leaves both sides of the lane clear of the old plates and supports", () => {
+  for (const side of [-1, 1]) {
+    const x = RANGE.x + (side * RANGE.laneWidth) / 2;
+    for (const y of [0.6, 1.68, 3.48, 4.5])
+      expect(
+        ray([x, y, RANGE.firingLine - 1], [x, y, RANGE.firingLine - 13]),
+      ).toBeNull();
   }
 });
 
@@ -840,7 +891,7 @@ it("aligns downward area lights with the faces of each bank of ceiling panels", 
   expect(group.children).toHaveLength(6);
   for (const room of rooms) {
     expect(room.diffusers).toHaveLength(
-      { court: 4, atrium: 2, range: 20, lab: 9 }[room.zone],
+      { court: 1, atrium: 2, range: 1, lab: 9 }[room.zone],
     );
     for (const {
       center: [x, y, z],
@@ -879,11 +930,92 @@ it("aligns downward area lights with the faces of each bank of ceiling panels", 
   }
 });
 
-it("keeps the concrete ceiling and all four light banks solid", () => {
+it.each([30, 60, 120])(
+  "retargets a room fade without a jump at %i fps",
+  (fps) => {
+    const lights = createRoomLights();
+    const { range } = lights;
+    const panel = range.diffuser.clone();
+    const strip = range.strip.clone();
+    function advance() {
+      for (let i = 0; i < fps / 10; i++) lights.update(1 / fps);
+    }
+
+    range.set({ ...range.settings, mode: "color", hue: 0, saturation: 1 });
+    advance();
+    expect(range.tint.g).toBeCloseTo(0.5);
+    const midway = range.tint.clone();
+    range.set({ ...range.settings, hue: 2 / 3 });
+    expect(range.tint).toEqual(midway);
+    advance();
+    expect(range.tint.r).toBeCloseTo(0.5);
+    expect(range.tint.g).toBeCloseTo(0.25);
+    expect(range.tint.b).toBeCloseTo(0.75);
+    expect(range.diffuser).toEqual(panel.multiply(range.tint));
+    expect(range.strip).toEqual(strip.multiply(range.tint));
+    // Receiving the same setting on release must not extend the fade.
+    range.receive({ ...range.settings });
+    advance();
+    expect(range.tint.getHex()).toBe(0x0000ff);
+    range.set({ ...range.settings, mode: "white" });
+    advance();
+    range.set({ ...range.settings, on: false });
+    advance();
+    expect(range.tint.getHex()).toBe(0);
+  },
+);
+
+it("keeps color and power with the correct room as the six area lights move between fixtures", () => {
+  const lighting = createRoomLights();
+  lighting.range.set({ ...lighting.range.settings, on: false });
+  lighting.lab.set({ ...lighting.lab.settings, mode: "color", hue: 0.6 });
+  lighting.court.set({ ...lighting.court.settings, warmth: 1 });
+  lighting.update(0.1);
+  expect(lighting.lab.tint.r).toBeLessThan(1);
+  expect(lighting.court.tint.b).toBeLessThan(1);
+  const lights = createPanelLights(lighting);
+  for (const room of rooms) {
+    const control = lighting[room.zone];
+    for (const {
+      center: [x, , z],
+    } of room.diffusers) {
+      lights.update(x, z);
+      const lamp = lights.group.children.find(
+        (o) => o.position.x === x && o.position.z === z,
+      ) as RectAreaLight;
+      expect(lamp.intensity > 0).toBe(control.settings.on);
+      expect(lamp.color.equals(control.diffuser)).toBe(true);
+    }
+  }
+});
+
+it("keeps one panelled range light active all the way down the lane", () => {
+  const range = rooms.find((room) => room.zone === "range")!;
+  const [{ center, size }] = range.diffusers;
+  expect(center[0]).toBe(RANGE.x);
+  expect(center[2]).toBe((RANGE.entrance + RANGE.back) / 2);
+  expect(size[2]).toBeGreaterThan(RANGE.entrance - RANGE.back - 7);
+  expect(size[2]).toBeGreaterThan(10 * size[0]);
+  const panels = range.pieces.filter((piece) => "grid" in piece);
+  expect(panels).toHaveLength(1);
+  expect(panels[0].size).toEqual([size[0], 0.04, size[2]]);
+
+  const lights = createPanelLights();
+  for (const z of [RANGE.entrance - 3, RANGE.firingLine, RANGE.back + 3]) {
+    lights.update(RANGE.x, z);
+    const lamp = lights.group.children.find((l) => l.position.z === center[2]);
+    expect(lamp).toBeInstanceOf(RectAreaLight);
+    expect((lamp as RectAreaLight).intensity).toBeGreaterThan(1);
+  }
+});
+
+it("keeps the court light solid across midcourt and leaves a concrete border", () => {
   const { x, z } = COURT;
-  expect(ray([x, 1, z], [x, 13, z])?.timeOfImpact).toBeCloseTo(courtHeight - 1);
-  for (const u of [x - 8.25, x + 8.25])
-    for (const v of [z - 5.25, z + 5.25])
+  expect(ray([x, 1, z + 10.5], [x, 13, z + 10.5])?.timeOfImpact).toBeCloseTo(
+    courtHeight - 1,
+  );
+  for (const u of [x - 15, x, x + 15])
+    for (const v of [z - 9, z, z + 9])
       expect(ray([u, 1, v], [u, 13, v])?.timeOfImpact).toBeCloseTo(
         courtHeight - 1.06,
       );
@@ -1132,32 +1264,20 @@ it("merges room details by finish and keeps every vertex finite", () => {
     }
   }
 });
-it("bakes distinct light spill into the white atrium floor by each gate", () => {
+it("keeps the atrium floor lighting neutral up to all three gates", () => {
   const meshes = batchRoom(rooms.find(({ zone }) => zone === "atrium")!);
-  const { position, spill } = meshes.find(({ finish }) => finish === "tile")!
+  const { normal, spill } = meshes.find(({ finish }) => finish === "tile")!
     .geometry.attributes;
-  const near = (x: number, z: number) => {
-    const p = new Vector3(x, 0, z);
-    let closest = Infinity,
-      index = 0;
-    for (let i = 0; i < position.count; i++) {
-      const d = new Vector3()
-        .fromBufferAttribute(position, i)
-        .distanceToSquared(p);
-      if (d < closest) {
-        index = i;
-        closest = d;
-      }
-    }
-    return new Vector3().fromBufferAttribute(spill, index);
-  };
-  const court = near(COURT.x, COURT.entryZ),
-    range = near(RANGE.x, RANGE.entrance),
-    center = near(6, -20);
-  expect(court.x).toBeGreaterThan(court.z * 2);
-  expect(range.z).toBeGreaterThan(range.x * 2);
-  expect(center.x).toBeLessThan(court.x);
-  expect(center.z).toBeLessThan(range.z);
+  let maxRatio = 0;
+  for (let i = 0; i < spill.count; i++) {
+    if (normal.getY(i) < 0.99) continue;
+    const r = spill.getX(i),
+      g = spill.getY(i),
+      b = spill.getZ(i);
+    maxRatio = Math.max(maxRatio, Math.max(r, g, b) / Math.min(r, g, b));
+  }
+  expect(maxRatio).toBeGreaterThanOrEqual(1);
+  expect(maxRatio).toBeLessThan(1.1);
   meshes.forEach(({ geometry }) => geometry.dispose());
 });
 

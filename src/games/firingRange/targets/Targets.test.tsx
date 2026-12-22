@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
+import { RANGE, TARGET_RADIUS, TARGETS, WAVE_SIZE } from "@/constants/range";
 import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
 import { extend } from "@react-three/fiber";
 import { useEffect } from "react";
@@ -66,6 +66,22 @@ async function setup() {
             position={[RANGE.x, -0.25, (RANGE.entrance + RANGE.back) / 2]}
             restitution={0.5}
           />
+          {/* Edge targets can send chips beyond the deck without the side walls. */}
+          {[-1, 1].map((side) => (
+            <CuboidCollider
+              key={side}
+              args={[
+                RANGE.wallInset,
+                RANGE.ceiling / 2,
+                (RANGE.entrance - RANGE.back) / 2,
+              ]}
+              position={[
+                RANGE.x + side * RANGE.halfWidth,
+                RANGE.ceiling / 2,
+                (RANGE.entrance + RANGE.back) / 2,
+              ]}
+            />
+          ))}
         </RigidBody>
         <Targets />
       </>
@@ -96,6 +112,33 @@ async function setup() {
   };
 }
 
+it("spans each target height with one thin, smooth rod", async () => {
+  const { scene, advance } = await setup();
+  advance(0);
+  const rods = scene.getObjectByName("range:rods") as InstancedMesh;
+  const { position, normal } = rods.geometry.attributes;
+  expect(rods.geometry.index!.count / 3).toBeLessThanOrEqual(16);
+  for (let i = 0; i < position.count; i++) {
+    const radial = new Vector3(position.getX(i), 0, position.getZ(i));
+    expect(radial.length()).toBeLessThan(0.015);
+    expect(
+      radial.normalize().dot(new Vector3().fromBufferAttribute(normal, i)),
+    ).toBeCloseTo(1, 5);
+  }
+
+  const matrix = new Matrix4();
+  expect(rods.count).toBe(TARGETS.length);
+  for (const [i, target] of TARGETS.entries()) {
+    rods.getMatrixAt(i, matrix);
+    const top = new Vector3(0, 0.5, 0).applyMatrix4(matrix);
+    const bottom = new Vector3(0, -0.5, 0).applyMatrix4(matrix);
+    expect(top.y).toBeCloseTo(RANGE.railHeight - 0.16);
+    expect(bottom.x).toBeCloseTo(target.x);
+    expect(bottom.y).toBeCloseTo(target.y + 0.91);
+    expect(bottom.z).toBeCloseTo(target.z);
+  }
+});
+
 it("renders debris once per break, keeps the carrier, and restores the face after practice and a trial", async () => {
   const { range, scene, advance, eye, downrange, camera, bars } = await setup();
   const face = scene.getObjectByName("range:targets") as InstancedMesh;
@@ -111,6 +154,7 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   const size = face.geometry.boundingBox!.getSize(new Vector3());
   expect(size.x).toBeCloseTo(TARGET_RADIUS * 2, 5);
   expect(size.y).toBeCloseTo(size.x, 5);
+  expect(size.z).toBeCloseTo(0.05, 5);
   let now = 100;
   const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
   onTestFinished(() => {
@@ -123,7 +167,7 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   const version = face.instanceMatrix.version;
   advance(0.01);
   expect(face.instanceMatrix.version).toBe(version);
-  const white = eye.clone().add(new Vector3(0.25, 0, 0));
+  const white = eye.clone().add(new Vector3(0.5, 0, 0));
   for (let i = 1; i <= 4; i++) {
     range.shoot(white, downrange, 100, now, "falcon9");
     advance(0.01 + i * 0.005);
@@ -154,24 +198,31 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   expect(fill.style.transform).toBe("scaleX(1)");
   range.start("falcon9", 0, now, eye);
   advance(0.08);
-  expect(face.count).toBe(TARGETS.length - 2);
+  expect(face.count).toBe(0);
   expect([...bars].every((bar) => bar.hidden)).toBe(true);
   expect(sound).toHaveBeenCalledOnce();
   now += 3;
   advance(0.1);
-  expect(face.count).toBe(TARGETS.length);
-  for (let i = 1; i <= 2; i++) {
-    now += 0.3;
-    range.shoot(eye, downrange, 100, now, "falcon9");
-    advance(0.1 + i * 0.02);
-    if (i === 1) expect(fill.style.transform).toBe("scaleX(0.5)");
-  }
+  expect(face.count).toBe(WAVE_SIZE);
+  expect(clamps.count).toBe(WAVE_SIZE);
+  now += 0.3;
+  range.shoot(eye, downrange, 100, now, "falcon9");
+  advance(0.12);
   expect(sound).toHaveBeenCalledTimes(2);
-  expect(face.count).toBe(TARGETS.length - 1);
+  expect(face.count).toBe(WAVE_SIZE - 1);
   expect(bar.hidden).toBe(true);
   now += REPAIR_SECONDS;
   advance(0.2);
-  expect(face.count).toBe(TARGETS.length - 1);
+  expect(face.count).toBe(WAVE_SIZE - 1);
+  for (let i = 1; i < WAVE_SIZE; i++) {
+    const origin = range.target(i, now).point.add(new Vector3(0, 0, 1));
+    range.shoot(origin, downrange, 2, now, "falcon9", String(i));
+  }
+  advance(0.21);
+  expect(sound).toHaveBeenCalledTimes(6);
+  expect(face.count).toBe(WAVE_SIZE);
+  expect(bar.getAttribute("aria-label")).toBe("30 m target health");
+  expect(bar.getAttribute("aria-valuenow")).toBe("4");
   now = range.mine!.end;
   range.update(now, eye, "falcon9");
   advance(0.22);
@@ -180,7 +231,7 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   expect(fill.style.transform).toBe("scaleX(1)");
   expect(range.mine?.status).toBe("failed");
 
-  // Lane three faces turn in 3D. Their bars only translate in screen space.
+  // Long range faces turn in 3D. Their bars only translate in screen space.
   eye.x = TARGETS[2].x;
   camera.position.copy(eye);
   range.start("falcon9", 2, now, eye);
@@ -237,7 +288,7 @@ it("sprays ceramic dust at a non-breaking bullet strike without losing the targe
   range.start("falcon9", 0, 100, eye);
   range.update(now, eye, "falcon9");
   advance(0);
-  const muzzle = eye.clone().add(new Vector3(0.43, -0.12, -0.5));
+  const muzzle = eye.clone().add(new Vector3(0.5, -0.12, -0.5));
   const clear = () => undefined;
   range.launch("falcon9", "test", eye, muzzle, downrange, clear);
   now += 0.1;
@@ -323,7 +374,7 @@ it("keeps holes fixed to a moving target until it shatters", async () => {
     range.update(now, eye, "falcon9");
     const muzzle = range
       .target(1, now)
-      .point.add(new Vector3(0.09 * i, 0.2, 1));
+      .point.add(new Vector3(0.09 * i, 0.46, 1));
     range.launch("falcon9", String(i), eye, muzzle, downrange, clear);
     now += 0.08;
     range.advanceBullets(now, clear);
@@ -405,7 +456,8 @@ it("keeps six rapid breaks full-size for five seconds each, with little rebound 
           expect(scale.setFromMatrixScale(matrix).x).toBeCloseTo(1, 5);
         }
       }
-      expect(tallest).toBeLessThan(0.1);
+      // The thicker shards can come to rest in small stacks.
+      expect(tallest).toBeLessThan(0.15);
       // Sleeping piles remain on screen after their physics bodies retire.
       expect(physics.world.bodies.len()).toBe(1);
     }

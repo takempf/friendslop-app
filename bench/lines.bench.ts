@@ -9,7 +9,12 @@ import {
 } from "three";
 import { COURT } from "@/constants/basketball";
 import { RANGE } from "@/constants/range";
-import { rangeBase, rangePanel } from "@/world/summit/fixtures/fixtures";
+import {
+  panelBanks,
+  panelPitch,
+  rangeBase,
+  rangePanel,
+} from "@/world/summit/fixtures/fixtures";
 import { batchRoom } from "@/world/summit/architecture/geometry";
 import { rooms } from "@/world/summit/layout";
 import { makePalette } from "@/world/summit/materials/materials";
@@ -79,7 +84,7 @@ test("ceiling seams survive subpixel motion and distant flutes lose contrast", a
     scene.add(
       new Mesh(
         batches.find((b) => b.finish === finish)!.geometry,
-        palette.materials[finish],
+        palette.material(room.zone, finish),
       ),
     );
   }
@@ -92,7 +97,12 @@ test("ceiling seams survive subpixel motion and distant flutes lose contrast", a
     show("cool");
     // The 45 mm gap spans 0.36 pixels at eight metres here. Pan by
     // eighths of a pixel, across both seams of a four-way intersection.
-    const [x, y, z] = room.diffusers[0].center;
+    const [cx, y, cz] = room.diffusers[0].center;
+    // Odd panel counts put the centre of the tray inside a panel. Aim
+    // at the nearest joint in each axis, regardless of the tray size.
+    const { columns, rows } = panelBanks.court;
+    const x = cx + ((columns % 2) * panelPitch) / 2;
+    const z = cz + ((rows % 2) * panelPitch) / 2;
     camera.rotation.x = Math.PI / 2;
     const coverage = [];
     for (let i = 0; i <= 8; i++) {

@@ -1,14 +1,28 @@
 import { loadModel } from "@/engine/rendering/loadModel";
 import courierUrl from "./characters/Courier.glb?url";
 import dummyUrl from "./characters/Dummy.glb?url";
+import mountUrl from "./fixtures/ScreenMount.glb?url";
 import dragonUrl from "./weapons/Dragon.glb?url";
-import falconUrl from "./weapons/Falcon.glb?url";
+import ravenUrl from "./weapons/Raven.glb?url";
+import drahovUrl from "./weapons/Drahov.glb?url";
 
 // Keep one async boundary in the lazy scene bundle. Separate top-level
 // awaits in each feature can serialize the requests after bundling.
-export const [courier, dummy, dragon, falcon] = await Promise.all([
-  loadModel(courierUrl, "Shell", "Hardware"),
-  loadModel(dummyUrl, "Head", "Torso", "Hip", "Arm", "Forearm", "Leg", "Shin"),
-  loadModel(dragonUrl, "Body", "Distant"),
-  loadModel(falconUrl, "Body", "Slide", "Hammer", "Distant"),
-]);
+export const [courier, dummy, dragon, raven, drahov, screenMount] =
+  await Promise.all([
+    loadModel(courierUrl, "Shell", "Hardware"),
+    loadModel(
+      dummyUrl,
+      "Head",
+      "Torso",
+      "Hip",
+      "Arm",
+      "Forearm",
+      "Leg",
+      "Shin",
+    ),
+    loadModel(dragonUrl, "Body", "Magazine", "Bolt", "Trigger", "Distant"),
+    loadModel(ravenUrl, "Body", "Slide", "Hammer", "Distant"),
+    loadModel(drahovUrl, "Body", "Bolt", "Trigger", "Clip", "Round", "Distant"),
+    loadModel(mountUrl, "Ring", "Fork", "Shaft", "Swivel", "RingProxy"),
+  ]);

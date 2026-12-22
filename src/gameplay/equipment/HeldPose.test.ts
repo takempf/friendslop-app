@@ -79,22 +79,73 @@ describe("held presentation after physics", () => {
     },
   );
 
-  it("hands off the visible pose when releasing between physics ticks", () => {
+  it.each([30, 60, 144, 240])(
+    "draws from the pickup point to the moving grip only once at %i Hz",
+    (fps) => {
+      const pose = new HeldPose();
+      const source = new Vector3(1.5, 1, -2);
+      const start = new Quaternion().setFromAxisAngle(
+        new Vector3(0, 1, 0),
+        -Math.PI / 2,
+      );
+      pose.beginPickup(3, source, start);
+      let elapsed = 0;
+      const position = new Vector3();
+      const rotation = new Quaternion();
+      const sample = (time: number, delta: number, ahead: number) => {
+        position.set(1.5 + time, 1.4, -0.5);
+        rotation.setFromAxisAngle(new Vector3(0, 1, 0), time);
+        pose.blendPickup(position, rotation, delta, ahead);
+      };
+      for (let frame = 1; frame <= fps / 2; frame++) {
+        const time = frame / fps;
+        while (elapsed + 1 / 60 <= time) {
+          elapsed += 1 / 60;
+          sample(elapsed, 1 / 60, 0);
+        }
+        sample(time, 0, time - elapsed);
+        const target = new Vector3(1.5 + time, 1.4, -0.5);
+        const turn = new Quaternion().setFromAxisAngle(
+          new Vector3(0, 1, 0),
+          time,
+        );
+        if (time < 0.2) {
+          const progress = (position.z - source.z) / (target.z - source.z);
+          expect(progress).toBeGreaterThan(0);
+          expect(progress).toBeLessThan(1);
+          expect(rotation.angleTo(start) / turn.angleTo(start)).toBeCloseTo(
+            progress,
+            6,
+          );
+          expect(position.x).toBeCloseTo(source.x + time * progress, 6);
+        } else {
+          expect(position.distanceTo(target)).toBeLessThan(1e-7);
+          expect(rotation.angleTo(turn)).toBeLessThan(1e-7);
+        }
+      }
+    },
+  );
+
+  it("hands off the visible pose when dropping mid-pickup between physics ticks", () => {
     const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
     const body = world.createRigidBody(
       RAPIER.RigidBodyDesc.kinematicPositionBased(),
     );
     const pose = new HeldPose();
-    const position = new Vector3(8, 2, -4);
+    pose.beginPickup(3, new Vector3(7, 1, -4), new Quaternion());
+    const position = new Vector3(9, 2, -4);
     const rotation = new Quaternion().setFromAxisAngle(
       new Vector3(0, 0, 1),
       0.3,
     );
+    pose.blendPickup(position, rotation, 5 / 60, 1 / 120);
     pose.set(3, position, rotation);
     body.setNextKinematicTranslation(position);
     expect(body.translation().x).toBe(0);
     // Replication reads this same authored pose, not the older physics tick.
-    expect(pose.get(3)?.position.x).toBe(8);
+    expect(pose.get(3)?.position.x).toBeGreaterThan(7);
+    expect(pose.get(3)?.position.x).toBeLessThan(8);
+    const startX = position.x;
     expect(pose.release(3, body)).toBe(true);
     expect(
       new Vector3().copy(body.translation()).distanceTo(position),
@@ -102,7 +153,7 @@ describe("held presentation after physics", () => {
     body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     body.setLinvel({ x: 2, y: 0, z: 0 }, true);
     world.step();
-    expect(body.translation().x).toBeGreaterThan(8);
+    expect(body.translation().x).toBeGreaterThan(startX);
     expect(pose.present(3, new Object3D())).toBe(false);
     world.free();
   });

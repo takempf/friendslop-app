@@ -367,7 +367,23 @@ it.each(["range", "lab"] as const)(
   },
 );
 
-it("stages a chain reaction, cycles the Falcon slide and keeps menu ticks out of the room", async () => {
+it("plays a different full-speed B-36 take on each successive shot", async () => {
+  vi.resetModules();
+  const { audioManager: manager } = await import("./AudioManager");
+  const { ctx, sources } = await loadManager(manager);
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  manager.playWeaponSound(position, "heavy");
+  ctx.currentTime += 1;
+  manager.playWeaponSound(position, "heavy");
+  expect(sources).toHaveLength(2);
+  for (const [i, { value }] of sources.entries()) {
+    expect(value.start).toHaveBeenCalledWith(12 + i, clips.heavy[i][0]);
+    expect(value.playbackRate.value).toBe(1);
+  }
+  expect(ctx.createPanner).toHaveBeenCalledTimes(2);
+});
+
+it("stages a chain reaction, cycles the Raven slide and keeps menu ticks out of the room", async () => {
   vi.resetModules();
   const { audioManager: manager } = await import("./AudioManager");
   const { ctx, sources } = await loadManager(manager);

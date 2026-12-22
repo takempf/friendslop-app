@@ -84,7 +84,7 @@ describe("equipment aim used by the firing ray", () => {
         new Vector3(),
       );
       expect(hitTarget(camera.position, direction, target)).toMatchObject({
-        damage: 2,
+        damage: 4,
         points: 20,
       });
     },

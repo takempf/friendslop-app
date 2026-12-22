@@ -1,8 +1,8 @@
 import {
-  BULLSEYE_RADIUS_RATIO,
+  RINGS,
   inRange,
-  LANES,
-  LANE_TARGETS,
+  RANGE_MODES,
+  WAVE_SIZE,
   RANGE,
   TARGET_RADIUS,
   TARGETS,
@@ -10,13 +10,11 @@ import {
 import { Vector3 } from "three";
 import type { Contact } from "@/world/summit/plates";
 import type { SessionRecord } from "@/engine/networking/ISharedWorld";
-import type { WeaponId } from "@/gameplay/equipment/weapons";
+import { isWeapon, type WeaponId } from "@/gameplay/equipment/weapons";
 
-export const RANGE_SCOPE = "firing-range:v3";
+export const RANGE_SCOPE = "firing-range:v4";
 export const TARGET_HP = 4;
-export const BULLSEYE_DAMAGE = 2;
-const BULLSEYE_POINTS = 10 * BULLSEYE_DAMAGE;
-export const RUN_SECONDS = 60;
+export const BULLSEYE_DAMAGE = RINGS[0].damage;
 export const COUNTDOWN = 3;
 
 export function formatTime(seconds: number) {
@@ -27,7 +25,7 @@ export interface Trial extends SessionRecord {
   owner: number;
   name: string;
   weapon: WeaponId;
-  lane: number;
+  mode: number;
   // A duration, so translating a remote clock never changes the result.
   elapsed?: number;
   bests: (number | null)[];
@@ -58,7 +56,24 @@ export function validHoles(holes: Contact[] | undefined) {
     (Array.isArray(holes) && holes.length < TARGET_HP && holes.every(onTarget))
   );
 }
+// Only the current wave participates in rendering, aim assist and collision.
+// Indices are unique across waves so a stale aim lock cannot follow a new face.
+const practice = [...TARGETS.keys()];
+const waves = RANGE_MODES.map(({ targets }) =>
+  Array.from({ length: targets.length / WAVE_SIZE }, (_, wave) =>
+    Array.from({ length: WAVE_SIZE }, (_, i) => wave * WAVE_SIZE + i),
+  ),
+);
+export function currentTargets(trial?: Trial) {
+  if (!trial) return practice;
+  const list = waves[trial.mode];
+  return list[
+    Math.min(Math.floor(trial.destroyed / WAVE_SIZE), list.length - 1)
+  ];
+}
+
 export function isTrial(t: Trial) {
+  const mode = RANGE_MODES[t?.mode];
   return (
     !!t &&
     typeof t.id === "string" &&
@@ -67,33 +82,39 @@ export function isTrial(t: Trial) {
     Number.isFinite(t.start) &&
     Number.isFinite(t.end) &&
     t.start < t.end &&
-    Number.isInteger(t.lane) &&
-    !!LANE_TARGETS[t.lane] &&
+    Number.isInteger(t.mode) &&
+    !!mode &&
     Array.isArray(t.bests) &&
-    t.bests.length === LANES.length &&
+    t.bests.length === RANGE_MODES.length &&
     t.bests.every(
-      (v) => v === null || (Number.isFinite(v) && v >= 0 && v <= RUN_SECONDS),
+      (v, i) =>
+        v === null ||
+        (Number.isFinite(v) && v >= 0 && v <= RANGE_MODES[i].seconds),
     ) &&
     (t.status === "passed"
       ? typeof t.elapsed === "number" &&
         t.elapsed >= 0 &&
-        t.elapsed <= RUN_SECONDS &&
-        t.bests[t.lane] !== null
+        t.elapsed <= mode.seconds &&
+        t.bests[t.mode] !== null
       : t.elapsed === undefined) &&
-    ["falcon9", "dragon", "cmp150"].includes(t.weapon) &&
+    isWeapon(t.weapon) &&
     ["active", "passed", "failed", "aborted"].includes(t.status) &&
     [t.score, t.hits, t.shots, t.destroyed].every(
       (v) => Number.isSafeInteger(v) && v >= 0,
     ) &&
     Array.isArray(t.damage) &&
-    t.damage.length === TARGETS.length &&
+    t.damage.length === mode.targets.length &&
     t.damage.every((n) => Number.isInteger(n) && n >= 0 && n <= TARGET_HP) &&
-    t.damage.every((n, i) => !n || TARGETS[i].lane === t.lane) &&
+    t.damage.every((n, i) => {
+      const wave = Math.floor(i / WAVE_SIZE);
+      const current = Math.floor(t.destroyed / WAVE_SIZE);
+      return wave === current || (wave < current ? n === TARGET_HP : n === 0);
+    }) &&
     t.destroyed === t.damage.filter((n) => n === TARGET_HP).length &&
-    (t.status === "passed") === (t.destroyed === LANE_TARGETS[t.lane].length) &&
+    (t.status === "passed") === (t.destroyed === mode.targets.length) &&
     (t.impacts === undefined ||
       (Array.isArray(t.impacts) &&
-        t.impacts.length === TARGETS.length &&
+        t.impacts.length === mode.targets.length &&
         t.impacts.every(
           (p) =>
             p === null ||
@@ -111,9 +132,9 @@ export function createTrial(
   owner: number,
   name: string,
   weapon: WeaponId,
-  lane: number,
+  mode: number,
   now: number,
-  bests: Trial["bests"] = LANES.map(() => null),
+  bests: Trial["bests"] = RANGE_MODES.map(() => null),
 ): Trial {
   const start = now + COUNTDOWN;
   return {
@@ -121,17 +142,17 @@ export function createTrial(
     owner,
     name,
     weapon,
-    lane,
+    mode,
     bests,
     start,
-    end: start + RUN_SECONDS,
+    end: start + RANGE_MODES[mode].seconds,
     status: "active",
     reason: "",
     shots: 0,
     hits: 0,
     score: 0,
     destroyed: 0,
-    damage: TARGETS.map(() => 0),
+    damage: RANGE_MODES[mode].targets.map(() => 0),
     pendingMines: [],
   };
 }
@@ -146,17 +167,15 @@ export function finishTrial(trial: Trial, reason = ""): Trial {
     reason: reason || "Time up",
   };
 }
-/** Resolve each lane independently, with the same tie-break for every peer. */
+/** All modes reserve the same station. Resolve concurrent starts identically on each peer. */
 export function activeTrial(
   records: Iterable<Trial>,
   now: number,
   connected: ReadonlySet<number>,
-  lane: number,
 ): Trial | undefined {
   let winner: Trial | undefined;
   for (const t of records)
     if (
-      t.lane === lane &&
       (t.status === "active" || t.status === "passed") &&
       now < t.end &&
       connected.has(t.owner) &&
@@ -183,31 +202,31 @@ export function targetAt(
   trial: Trial | undefined,
   now: number,
 ): RangeTarget {
-  const face = TARGETS[index];
-  if (trial?.lane !== face.lane) trial = undefined;
+  const face = (trial ? RANGE_MODES[trial.mode].targets : TARGETS)[index];
   const damage = trial?.damage[index] ?? 0;
   const elapsed = trial ? Math.max(0, now - trial.start) : 0;
-  // The longer lanes add lateral and then vertical travel. Keep faces
-  // shootable throughout the sweep so a fast clear never depends on waiting.
-  const moving = trial && face.lane > 0;
-  const offset = index - face.lane;
-  const far = moving && face.lane === 2;
+  const moving = trial && trial.mode > 0;
+  const far = trial?.mode === 2;
+  // A phase offset between neighbours keeps the carriages apart even at
+  // full travel. The last course also changes height and turns faster.
+  const phase = (index - 1) * 1.1;
+  const travel = moving
+    ? (far ? 2.05 : 1.15) * Math.sin(elapsed * (far ? 2.15 : 1.2) + phase)
+    : 0;
+  const lift = far ? 0.7 * Math.sin(elapsed * 1.7 + index * 2) : 0;
   const angle = moving
-    ? 0.65 * Math.sin(elapsed * (far ? 1.8 : 1.1) + offset * 1.6)
+    ? (far ? 0.55 : 0.3) * Math.sin(elapsed * (far ? 2 : 1) + (index - 2) * 1.6)
     : 0;
   return {
     index,
-    point: new Vector3(
-      face.x - (moving ? 0.8 * Math.sin(elapsed * 1.2 + offset * 2) : 0),
-      face.y + (far ? 0.35 * Math.sin(elapsed * 1.6 + index) : 0),
-      face.z + (far ? 2 * Math.sin(elapsed * 0.7 + index) : 0),
-    ),
+    point: new Vector3(face.x - travel, face.y + lift, face.z),
     angle,
     damage,
     holes: trial?.impacts?.[index]?.holes,
     visible:
       !trial ||
       (trial.status === "active" &&
+        currentTargets(trial).includes(index) &&
         now >= trial.start &&
         now < trial.end &&
         damage < TARGET_HP),
@@ -241,7 +260,7 @@ export function targetHitDistance(
   origin: Vector3,
   direction: Vector3,
   target: RangeTarget,
-  limit = 100,
+  limit = Infinity,
   contact?: Contact,
 ): number {
   if (!target.visible) return -1;
@@ -269,23 +288,17 @@ export function hitTarget(
   origin: Vector3,
   direction: Vector3,
   target: RangeTarget,
-  limit = 100,
+  limit = Infinity,
 ): TargetHit | null {
   const contact = { x: 0, y: 0 };
   const distance = targetHitDistance(origin, direction, target, limit, contact);
   if (distance < 0) return null;
   const radius = Math.hypot(contact.x, contact.y) / TARGET_RADIUS;
-  const bullseye = radius <= BULLSEYE_RADIUS_RATIO;
+  const ring = RINGS.find((zone) => radius <= zone.radius) ?? RINGS[2];
   return {
     index: target.index,
-    points: bullseye
-      ? BULLSEYE_POINTS
-      : radius <= 0.5
-        ? 5
-        : radius <= 0.8
-          ? 2
-          : 1,
-    damage: bullseye ? BULLSEYE_DAMAGE : 1,
+    points: ring.points,
+    damage: ring.damage,
     distance,
     point: direction.clone().multiplyScalar(distance).add(origin),
     contact,
@@ -307,7 +320,7 @@ export function recordShot(
   const credited = new Set<number>();
   for (const hit of hits) {
     if (
-      TARGETS[hit.index]?.lane !== trial.lane ||
+      !currentTargets(trial).includes(hit.index) ||
       credited.has(hit.index) ||
       next.damage[hit.index] >= TARGET_HP
     )
@@ -315,7 +328,7 @@ export function recordShot(
     if (!credited.size) next.hits++;
     credited.add(hit.index);
     if (!next.impacts || next.impacts === trial.impacts)
-      next.impacts = trial.impacts?.slice() ?? TARGETS.map(() => null);
+      next.impacts = trial.impacts?.slice() ?? trial.damage.map(() => null);
     const damage = damageAfterHit(next.damage[hit.index], hit);
     next.damage[hit.index] = damage;
     const holes = holesAfterHit(next.impacts[hit.index]?.holes, hit, damage);
@@ -327,19 +340,19 @@ export function recordShot(
     next.score += hit.points;
     if (damage === TARGET_HP) next.destroyed++;
   }
-  if (next.destroyed === LANE_TARGETS[trial.lane].length) {
+  if (next.destroyed === trial.damage.length) {
     // Freeze on impact, including fractional bullet flight time. Keep the
     // faces down briefly so every peer can render the final shatter.
     next.status = "passed";
     // Two rounds may cross different faces in the same physics step.
     next.elapsed = Math.max(
-      ...LANE_TARGETS[trial.lane].map((i) => next.impacts?.[i]?.elapsed ?? 0),
+      ...next.impacts!.map((impact) => impact?.elapsed ?? 0),
     );
     next.end = trial.start + next.elapsed + 1.5;
     next.bests = [...trial.bests];
-    next.bests[trial.lane] = Math.min(
+    next.bests[trial.mode] = Math.min(
       next.elapsed,
-      trial.bests[trial.lane] ?? Infinity,
+      trial.bests[trial.mode] ?? Infinity,
     );
   }
   return next;

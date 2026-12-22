@@ -139,8 +139,37 @@ function boltMap() {
   return map;
 }
 
-// Generate once per palette. All rooms use the same metre scale, with a
-// much shallower surface profile on the ground and sealed tank lining.
+// The texture repeats every two metres, just under 4 mm per texel. Store mineral
+// coverage in alpha so the same mip filter integrates both stone and flecks.
+export function polishedConcreteMap() {
+  const rand = randomStream(902);
+  const paste = grainField(
+    size,
+    [
+      [5, 6],
+      [13, 6],
+      [44, 5],
+      [128, 7],
+      [290, 9],
+    ],
+    rand,
+  );
+  const data = new Uint8Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const grain = rand() + rand() - 1;
+    const mineral = rand() < 0.014 ? 0.45 + 0.55 * rand() : 0;
+    const shade = 56 + paste[i] + 11 * grain + 9 * mineral;
+    data[4 * i] = shade - 2;
+    data[4 * i + 1] = shade;
+    data[4 * i + 2] = shade + 3;
+    data[4 * i + 3] = 255 * mineral;
+  }
+  const map = texture(data);
+  map.colorSpace = SRGBColorSpace;
+  return map;
+}
+
+// The floor shares the wall's normal texture at much lower relief.
 export function concreteMaps() {
   const rand = randomStream(316);
   const paste = new Float32Array(count);
@@ -209,7 +238,7 @@ export function concreteMaps() {
 
 // Use a second, rotated footprint for the slow change of colour over a pour.
 // A coarse mip keeps the aggregate confined to its true physical scale.
-export const cementVariation = /* glsl */ `
+const cementVariation = /* glsl */ `
   vec2 pourUv=mat2(.189,.107,-.107,.189)*vMapUv;
   float pour=textureLod(map,pourUv,3.8).g-.37;
   diffuseColor.rgb*=1.+pour*1.12;

@@ -1,97 +1,15 @@
-import { BufferGeometry, ExtrudeGeometry, Float32BufferAttribute } from "three";
-import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { type BufferGeometry, ExtrudeGeometry, Vector3 } from "three";
+import {
+  mergeGeometries,
+  mergeVertices,
+} from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { screenMount } from "@/assets/models/sceneModels";
 import { roundedRect } from "@/gameplay/interactions/boardHousing";
 import { SCREEN_THICKNESS, BOARD_WIDTH } from "@/constants/basketball";
 import { LAB } from "@/constants/lab";
 import type { Point, Room } from "@/world/summit/layout";
 
 const desktop = 0.77;
-
-// Sweep a single piece of brushed aluminum from the thin, rounded toe,
-// around the heel and up to the pivot. The grain follows the bend.
-function stand(height: number, pivotX: number) {
-  const positions: number[] = [],
-    uvs: number[] = [],
-    indices: number[] = [];
-  const stride = 12;
-  let length = 0,
-    previousX = 0,
-    previousY = 0;
-  function section(
-    x: number,
-    y: number,
-    width: number,
-    thickness: number,
-    angle: number,
-  ) {
-    const start = positions.length / 3;
-    const w = width / 2,
-      h = thickness / 2,
-      bevel = 0.005;
-    if (start) length += Math.hypot(x - previousX, y - previousY);
-    previousX = x;
-    previousY = y;
-    for (const side of [1, -1]) {
-      for (const [u, v] of [
-        [w - bevel, h],
-        [w - 0.0015, h - 0.0015],
-        [w, h - bevel],
-        [w, -h + bevel],
-        [w - 0.0015, -h + 0.0015],
-        [w - bevel, -h],
-      ]) {
-        const i = positions.length / 3;
-        positions.push(
-          x + side * v * Math.sin(angle),
-          y + side * v * Math.cos(angle),
-          side * u,
-        );
-        uvs.push(side * u * 1.5, length * 5);
-        if (start) {
-          const j = start + ((i - start + 1) % stride);
-          indices.push(i - stride, i, j, j, j - stride, i - stride);
-        }
-      }
-    }
-  }
-
-  for (let i = 6; i >= 0; i--) {
-    const a = (i * Math.PI) / 12;
-    section(
-      0.29 + 0.06 * Math.sin(a),
-      0.013,
-      0.66 + 0.12 * Math.cos(a),
-      0.026,
-      0,
-    );
-  }
-  const heel = -0.2,
-    radius = 0.14;
-  const rise = height - 0.02 - radius;
-  const lean = Math.atan((pivotX - heel) / rise);
-  for (let i = 0; i <= 20; i++) {
-    const t = i / 20,
-      a = t * (Math.PI / 2 + lean);
-    section(
-      heel + radius * (1 - Math.sin(a)),
-      0.02 + radius * (1 - Math.cos(a)),
-      0.56 - 0.12 * t,
-      0.04,
-      a,
-    );
-  }
-  section(pivotX, height, 0.32, 0.04, Math.PI / 2 + lean);
-
-  const last = positions.length / 3 - stride;
-  for (let i = 1; i < stride - 1; i++)
-    indices.push(0, i, i + 1, last, last + i + 1, last + i);
-  const geometry = new BufferGeometry();
-  geometry.setIndex(indices);
-  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-  geometry.computeVertexNormals();
-  return geometry;
-}
 
 export function controlDesk(room: Room, [x, y, z]: Point) {
   function slab(
@@ -124,25 +42,74 @@ export function controlDesk(room: Room, [x, y, z]: Point) {
   slab("steel", 0.67, 0.705, 1.3, 0.63, 0.28);
   slab("obsidian", 0.705, desktop, BOARD_WIDTH + 0.23, 1.04, 0.15);
 
-  // Seat the pivot 1 cm into the back of the tilted enclosure.
-  const radius = 0.08;
-  const offset = SCREEN_THICKNESS / 2 + radius - 0.01;
-  const pivotX = -Math.cos(LAB.screenTilt) * offset;
-  const pivotY = y - Math.sin(LAB.screenTilt) * offset;
-  room.solidMesh(
-    "aluminum",
-    stand(pivotY - desktop, pivotX).translate(x, desktop, z),
-  );
-  const axis = (u: number): Point => [x + pivotX, pivotY, z + u];
-  room.taper("steel", axis(-0.205), axis(0.205), radius, radius, 32);
-  for (const side of [-1, 1]) {
-    room.taper(
-      "aluminum",
-      axis(side * 0.205),
-      axis(side * 0.21),
-      0.064,
-      0.061,
-      32,
+  screenStand(room, [x, y, z], desktop);
+}
+
+export function screenStand(
+  room: Room,
+  [x, y, z]: Point,
+  height: number,
+  front = false,
+) {
+  // Work in the desk frame (+Z towards the player). The Blender ring origin
+  // is the hinge pin, 95 mm off the pad and 266 mm from the ring centre.
+  const offset = 0.095,
+    reach = 0.266;
+  const bottom = new Vector3(0, offset, -reach);
+  const top = new Vector3(
+    0,
+    -reach,
+    -offset - SCREEN_THICKNESS / 2,
+  ).applyAxisAngle(new Vector3(1, 0, 0), -LAB.screenTilt);
+  top.y += y - height;
+  const axis = top.clone().sub(bottom);
+  const length = axis.length();
+  const lean = Math.atan2(axis.z, axis.y);
+  const middle = bottom.clone().lerp(top, 0.5);
+
+  function at(part: BufferGeometry, pivot: Vector3, angle: number) {
+    return part
+      .clone()
+      .rotateX(angle)
+      .translate(...pivot.toArray());
+  }
+  function rings(part: BufferGeometry) {
+    return [at(part, bottom, 0), at(part, top, -Math.PI / 2 - LAB.screenTilt)];
+  }
+  function assemble(parts: BufferGeometry[]) {
+    return mergeGeometries(parts)
+      .rotateY(front ? 0 : Math.PI / 2)
+      .translate(x, height, z);
+  }
+
+  // Only the 100 mm straight stock changes length. Its ends slide into
+  // the fork and the bearing, keeping both hinges and the swivel round.
+  const { Ring, Fork, Shaft, Swivel, RingProxy } = screenMount;
+  const socket = 0.127,
+    bearing = 0.021;
+  const half = length / 2 - socket - bearing;
+  const parts = rings(Ring);
+  for (const [pivot, angle] of [
+    [bottom, lean],
+    [top, lean + Math.PI],
+  ] as const) {
+    parts.push(
+      at(Fork, pivot, angle),
+      Shaft.clone()
+        .scale(1, half / 0.1, 1)
+        .translate(0, socket, 0)
+        .rotateX(angle)
+        .translate(...pivot.toArray()),
+      at(Swivel, middle, angle),
     );
   }
+
+  const coarse = assemble([
+    ...rings(RingProxy),
+    Shaft.clone()
+      .scale(1, length / 0.1, 1)
+      .rotateX(lean)
+      .translate(...bottom.toArray()),
+  ]);
+  room.solidMesh("graphite", assemble(parts), 0.5, coarse);
 }

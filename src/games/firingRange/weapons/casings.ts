@@ -58,6 +58,7 @@ type Casing = {
   expires: number;
   contacts: number;
   resting: boolean;
+  rifle: boolean;
   // Cache the next swept interval so rendering at 144 Hz doesn't require
   // more queries or advance past a contact before its sound plays.
   until: number;
@@ -110,17 +111,23 @@ export class Casings {
       (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 
     const pistol = weapon === "falcon9";
+    const rifle = weapon === "b36";
     const def = WEAPONS[weapon];
     const point = muzzle.clone();
     let rotation;
-    if (pistol) {
-      time += ejectionTime;
-      const z =
-        release.z + slideTravel(ejectionTime) + recoilTravel(def, ejectionTime);
-      point
-        .addScaledVector(forward, def.muzzleZ - z)
-        .addScaledVector(right, release.x)
-        .addScaledVector(up, release.y);
+    if (pistol || rifle) {
+      // The B-36 sends the port position on extraction, after the shot.
+      if (pistol) {
+        time += ejectionTime;
+        const z =
+          release.z +
+          slideTravel(ejectionTime) +
+          recoilTravel(def, ejectionTime);
+        point
+          .addScaledVector(forward, def.muzzleZ - z)
+          .addScaledVector(right, release.x)
+          .addScaledVector(up, release.y);
+      }
       rotation = new Quaternion().setFromRotationMatrix(
         new Matrix4().makeBasis(right, up, forward.clone().negate()),
       );
@@ -133,12 +140,12 @@ export class Casings {
       .multiplyScalar(1.9 + random() * 0.95)
       .addScaledVector(forward, -0.7 + random() * 0.55);
     const lift = 1.15 + random() * 0.65;
-    if (pistol) {
+    if (pistol || rifle) {
       velocity.addScaledVector(up, lift);
       if (shooterVelocity) {
         const motion = this.delta.fromArray(shooterVelocity);
         if (motion.lengthSq() <= 16 ** 2) {
-          point.addScaledVector(motion, ejectionTime);
+          if (pistol) point.addScaledVector(motion, ejectionTime);
           velocity.add(motion);
         }
       }
@@ -148,10 +155,11 @@ export class Casings {
       point,
       velocity,
       rotation,
+      rifle,
       time,
       until: time,
-      expires: time + (pistol ? 6 : 2),
-      pitch: 1.26 + random() * 0.16,
+      expires: time + (rotation ? 6 : 2),
+      pitch: (rifle ? 0.88 : 1.26) + random() * 0.16,
       tumble: new Vector3(random() - 0.5, 1, random() - 0.5).normalize(),
       spin: 33 + random() * 24,
       contacts: 0,
@@ -229,6 +237,8 @@ export class Casings {
       const dt = casing.resting ? 0 : now - casing.time;
       const { transform } = this;
       flightPosition(point, velocity, dt, transform.position);
+      if (casing.rifle) transform.scale.set(1.3, 1.3, 2.4);
+      else transform.scale.setScalar(1);
       transform.quaternion
         .copy(rotation)
         .multiply(this.spin.setFromAxisAngle(tumble, casing.spin * dt));

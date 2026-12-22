@@ -7,6 +7,7 @@ import { expect, test, vi } from "vitest";
 import { Weather, weatherModes } from "@/world/environment/weather/Weather";
 import { createWeatherDisplay } from "@/games/basketball/displays/weatherDisplay";
 import { gameCamera } from "@/app/camera";
+import { glazing } from "@/world/summit/architecture/visibility";
 import { createArchitecture } from "@/world/summit/architecture/architecture";
 import { createPanelLights } from "@/world/summit/lighting/panelLights";
 import { makePalette } from "@/world/summit/materials/materials";
@@ -164,6 +165,55 @@ test("render the caldera from the court and gallery", async () => {
           sheet.toBuffer("image/webp", 92),
         );
       }
+    }
+    // The atrium particle volume and inner rain sheet both overlap the
+    // range. At this angle we can see downrange and out the window at once.
+    const { camera, scene } = state;
+    camera.position.set(6, 1.83, -23);
+    camera.lookAt(12, 3.5, -30);
+    architecture.update(camera);
+    panels.update(6, -23);
+    const near = scene.getObjectByName("atrium:precipitation")!;
+    const sheets = scene.getObjectByName("rain:sheets")!;
+    const ray = new THREE.Raycaster(),
+      ndc = new THREE.Vector2();
+    const wet = new Uint8Array(pixels.buffer);
+    const dry = new Uint8Array(pixels.length);
+    for (const mode of ["storm", "snow"] as const) {
+      const fixed = new Weather(8846, mode);
+      fixed.update(0);
+      sky.weather.receive(fixed.select(mode));
+      time = DAY_MS * 0.75;
+      state.advance(++frame / 60, false);
+      expect(near.visible).toBe(true);
+      expect(sheets.visible).toBe(mode === "storm");
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, wet);
+      // Render the same instant without precipitation, preserving lighting,
+      // haze and surface wetness. Only rays through glass may change.
+      near.visible = sheets.visible = false;
+      renderer.render(scene, camera);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, dry);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+      let inside = 0,
+        outside = 0;
+      for (let i = 0; i < width * height; i++) {
+        const j = 4 * i;
+        if (
+          dry[j] === wet[j] &&
+          dry[j + 1] === wet[j + 1] &&
+          dry[j + 2] === wet[j + 2]
+        )
+          continue;
+        ndc.set(
+          (((i % width) + 0.5) / width) * 2 - 1,
+          ((Math.floor(i / width) + 0.5) / height) * 2 - 1,
+        );
+        ray.setFromCamera(ndc, camera);
+        if (glazing.some((box) => ray.ray.intersectsBox(box))) outside++;
+        else inside++;
+      }
+      expect(inside, mode).toBe(0);
+      expect(outside).toBeGreaterThan(0);
     }
     display.dispose();
   } finally {

@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="1240" viewBox="0 0 1800 1240" role="img" aria-labelledby="title desc">
+  <title id="title">Drahov B-36 · Profile and handling study</title>
+  <desc id="desc">The proposed game rifle has a continuous dropped stock, a long bright steel facet and a round bolt handle. Three silhouettes are compared with the Dragon, Vesper and Falcon. A top view and two views from behind show how the bright handle signals that the action is open.</desc>
+  <defs>
+    <linearGradient id="steel" x2=".94" y2=".36">
+      <stop stop-color="#c0c4c2"/><stop offset=".22" stop-color="#838b8d"/><stop offset=".43" stop-color="#b1b7b7"/><stop offset=".65" stop-color="#d9d9d2"/><stop offset=".95" stop-color="#878d8d"/><stop offset="1" stop-color="#757c80"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="1" y2=".1">
+      <stop stop-color="#a5adb1"/><stop offset=".27" stop-color="#fcfdf4"/><stop offset=".42" stop-color="#c8cccb"/><stop offset=".8" stop-color="#eff0e9"/><stop offset="1" stop-color="#adb6b8"/>
+    </linearGradient>
+    <linearGradient id="grip" x2=".25" y2=".93">
+      <stop stop-color="#5b6062"/><stop offset=".55" stop-color="#323638"/><stop offset="1" stop-color="#1b1f21"/>
+    </linearGradient>
+    <linearGradient id="dark" x2=".74" y2=".4">
+      <stop stop-color="#22272a"/><stop offset=".36" stop-color="#535b5f"/><stop offset=".72" stop-color="#32383d"/><stop offset="1" stop-color="#181d21"/>
+    </linearGradient>
+    <linearGradient id="rod" x2="0" y2="1">
+      <stop stop-color="#565f61"/><stop offset=".19" stop-color="#cad1ce"/><stop offset=".39" stop-color="#6f777a"/><stop offset=".73" stop-color="#242b2f"/><stop offset="1" stop-color="#16191b"/>
+    </linearGradient>
+    <radialGradient id="silver" cx=".33" cy=".22" r=".8">
+      <stop stop-color="#fffef2"/><stop offset=".18" stop-color="#e3e7e4"/><stop offset=".49" stop-color="#8b9599"/><stop offset=".75" stop-color="#363c40"/><stop offset=".9" stop-color="#1e2225"/><stop offset="1" stop-color="#838785"/>
+    </radialGradient>
+    <pattern id="tread" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+      <path d="M0 0V5" stroke="#111619" stroke-width="2"/>
+      <path d="M2 0V5" stroke="#aaa" stroke-width=".65"/>
+    </pattern>
+    <pattern id="brush" width="151" height="15" patternUnits="userSpaceOnUse" patternTransform="rotate(-1)">
+      <path d="M0 3h63m22 0h31M23 7h99M64 11h83M7 13h45" stroke="#fff" stroke-width=".52" opacity=".44"/>
+      <path d="M104 2h42M38 6h39M10 10h23M55 14h65" stroke="#3b4144" stroke-width=".45" opacity=".32"/>
+    </pattern>
+    <g id="fastener">
+      <circle r="6.6" cy=".8" fill="#e9e9de" opacity=".7"/><circle r="6.3" fill="#161b1f"/>
+      <circle r="4.3" fill="url(#dark)" stroke="#545d61" stroke-width=".6"/>
+      <path d="M-2-1L0-2.4 2-1V1L0 2.4-2 1Z" fill="#101619"/>
+    </g>
+    <path id="mark" fill-rule="evenodd" d="M0 0H36L51 15V26L36 41H0L11 30H31L39 22V19L31 11H0ZM0 15H26L31 20L26 25H0Z"/>
+    <g id="knob">
+      <circle r="22" fill="url(#silver)" stroke="#11181c" stroke-width="1.6"/>
+      <path d="M-17-9A19 19 0 0 1 9-17" stroke="#fffef6" stroke-width="1.8" fill="none"/>
+      <path d="M-13 13Q1 26 16 9" stroke="#afb4b0" stroke-width=".8" fill="none"/>
+    </g>
+    <!-- Right side. The fore-end and the dropped butt share one continuous lower contour. -->
+    <path id="body" d="M0 108L10 98 44 95 77 82 268 66 296 70Q326 87 353 74L423 50 450 46 459 33 485 33 490 26H561L571 40H698L709 26H809L846 30 1256 33 1281 44V81L1267 93 831 119 733 139 551 144 525 139 475 139 446 134Q420 133 396 149L352 178 320 175 269 185 32 264 14 258Z"/>
+    <path id="guard" fill-rule="evenodd" d="M420 126L433 149 447 176Q453 187 470 187H520L550 169 567 133ZM440 136L453 166Q458 177 471 177H516L541 162 550 138Z"/>
+    <path id="trigger" d="M467 132L480 132Q461 153 481 169Q456 166 467 132Z"/>
+    <path id="ends" d="M1256 44H1377V40H1390V37H1434L1440 42V67L1434 72H1390V69H1377V65H1256ZM1311 44L1328 31 1337 6 1353 6 1353 28 1360 35V45ZM741 28V20L757 16 763 5H777L781 15 823 21 826 31Z"/>
+    <g id="long" fill-rule="evenodd">
+      <use xlink:href="#body"/><use xlink:href="#guard"/><use xlink:href="#trigger"/><use xlink:href="#ends"/>
+    </g>
+    <path id="side" d="M575 51L695 50 719 33 1238 39 1265 49V70L1118 76 1040 64 804 77 715 112 592 117 566 99Z"/>
+    <g id="profile" stroke-linejoin="round">
+      <use xlink:href="#guard" fill="url(#dark)" stroke="#151b1e" stroke-width="2"/>
+      <use xlink:href="#trigger" fill="#1b2024"/>
+      <path d="M451 175Q457 183 471 183H518L545 166" fill="none" stroke="#767e81" stroke-width="1.5"/>
+      <use xlink:href="#ends" fill="url(#rod)" stroke="#1a2022" stroke-width="2"/>
+      <path d="M1310 43L1328 30 1337 6H1353V29L1361 36V43ZM742 28V20L757 16 763 5H777L781 15 823 21 826 31Z" fill="url(#dark)"/>
+      <path d="M1337 8H1352M765 6H776L780 16 818 22" fill="none" stroke="#959d9d" stroke-width="2"/>
+      <path d="M1390 37H1434L1440 42V67L1434 72H1390Z" fill="url(#grip)"/>
+      <path d="M1391 42H1434L1439 46M1377 41V67" stroke="#a1a8a6" stroke-width="2" fill="none"/>
+      <path d="M1401 44V67M1407 44V67M1413 44V67M1419 44V67M1425 44V67" stroke="#191f24" stroke-width="3"/>
+      <use xlink:href="#body" fill="url(#dark)" stroke="#171c20" stroke-width="2.3"/>
+      <!-- Butt, comb and wrist -->
+      <path d="M0 108L10 98 32 96 45 255 32 264 14 258Z" fill="url(#grip)" stroke="#1e2325" stroke-width="2"/>
+      <path d="M11 105L22 248 35 254M31 99L43 248" stroke="#6e7374" stroke-width="2" fill="none"/>
+      <path d="M38 102L48 238 268 164 323 156 358 163 418 123 464 102 463 61 343 89 290 79Z" fill="url(#steel)"/>
+      <path d="M39 107L111 95 250 85 277 92 208 107 59 130 48 225 42 220Z" fill="url(#edge)"/>
+      <path d="M50 234L264 163 320 155 352 161 325 173 272 182 47 255Z" fill="#20272b"/>
+      <path d="M44 96L77 82 268 66 296 70 314 78 288 101 67 117 45 111Z" fill="url(#grip)" stroke="#25292b" stroke-width="2"/>
+      <path d="M64 89L267 69 293 72 273 77 61 96Z" fill="#707575"/>
+      <path d="M58 121L286 104 326 92 316 104 266 117 71 143Z" fill="#50595e"/>
+      <path d="M57 121L286 104 326 92" fill="none" stroke="#d1d4cc" stroke-width="1.5"/>
+      <path d="M63 157L86 136 104 134 100 187 68 198Z" fill="url(#dark)" stroke="#555c5d"/>
+      <path d="M75 157L92 144 90 181 76 186Z" fill="#171b1e"/>
+      <path d="M120 198L256 154 264 154 250 163 121 202Z" fill="#50575a"/>
+      <path id="wrist-shape" d="M305 122L357 94 415 74 436 89 422 119 354 169 331 166Z" fill="url(#grip)" stroke="#22282b" stroke-width="2"/>
+      <path d="M330 124L404 86 421 93 411 116 352 160 340 157Z" fill="url(#tread)" opacity=".58"/>
+      <path d="M307 123L363 94 415 76 414 85 340 121 328 156Z" fill="#5f6669"/>
+      <path d="M45 247L56 244M42 219L48 237M46 234L48 241M39 249L38 237" stroke="#d8d9cc" stroke-width="1.5"/>
+      <use xlink:href="#fastener" x="263" y="135"/>
+      <use xlink:href="#mark" transform="translate(147 144) scale(.67)" fill="#292f33"/>
+      <!-- Deeply cut steel spine and the recessed hand contact -->
+      <path d="M388 72L447 49 456 50 455 36H755L771 54 703 127 549 133 503 124 429 125 412 112Z" fill="url(#rod)"/>
+      <path d="M389 72L430 48 466 47 482 63 456 103 418 110Z" fill="url(#steel)"/>
+      <path d="M397 70L433 51 466 49 470 55 419 68Z" fill="url(#edge)"/>
+      <path d="M425 115L460 108 469 63 482 57 554 54 575 64 579 108 597 117H731L716 132 559 137 533 130 450 128Z" fill="#12171b"/>
+      <path d="M442 125L469 113 482 71 549 68 562 94 583 120 561 129 542 122Z" fill="url(#grip)"/>
+      <path d="M456 50L461 33 481 33 483 56 464 60Z" fill="url(#rod)" stroke="#11191d" stroke-width="2"/>
+      <path d="M488 29H558L571 40 699 40 710 25H806L876 31 1255 34 1280 44V79L1266 91 828 117 724 137 551 142 549 134 713 124 782 71 552 62 483 61Z" fill="url(#dark)"/>
+      <path d="M482 34L490 26H561L571 40H698L709 26H810L846 30 1257 34 1278 45 1248 47 794 47 706 55 558 60 481 56Z" fill="url(#edge)"/>
+      <path d="M555 35L571 40H698L709 29H727L697 53 565 54Z" fill="#15191d"/>
+      <path d="M568 43H701L690 50H568Z" fill="url(#rod)"/>
+      <use xlink:href="#side" fill="url(#steel)" stroke="#333a3d" stroke-width="1.5"/>
+      <use xlink:href="#side" fill="url(#brush)" opacity=".42"/>
+      <path d="M571 98L590 116 715 111 804 76 1040 63 1118 75 1265 69" fill="none" stroke="#f7f5ec" stroke-width="2"/>
+      <path d="M595 119L713 114 800 81 747 117 712 128 585 130Z" fill="#3e484e"/>
+      <path d="M769 118L812 83 1039 70 1119 81 1232 76 1217 90 832 113Z" fill="#101518"/>
+      <path id="pad" d="M802 111L832 88 1034 76 1124 88 1108 99 832 114Z"/>
+      <use xlink:href="#pad" fill="url(#grip)"/>
+      <use xlink:href="#pad" fill="url(#tread)" opacity=".74"/>
+      <path d="M1217 36L1249 36 1269 46 1268 86 1258 92 1217 94Z" fill="url(#rod)" stroke="#182024" stroke-width="2"/>
+      <path d="M1227 44H1255L1262 50 1261 73 1227 76Z" fill="url(#dark)"/>
+      <use xlink:href="#fastener" x="1241" y="60"/>
+      <use xlink:href="#fastener" x="598" y="97"/>
+      <use xlink:href="#fastener" x="750" y="75"/>
+      <use xlink:href="#fastener" x="1171" y="57"/>
+      <g fill="#31393d" font-family="Arial, sans-serif" font-weight="bold">
+        <text x="622" y="87" font-size="22" letter-spacing="2">B-36</text>
+        <text x="622" y="99" font-size="7.2" letter-spacing="1.3">DRAHOV  /  014</text>
+      </g>
+      <path d="M708 89H730L723 96H701Z" fill="#bb4226"/>
+      <path d="M1101 71L1077 68M1051 63L1011 64M739 100L754 94M748 93L776 85M610 113L627 112" fill="none" stroke="#fbf9ef" stroke-width="1"/>
+      <!-- Bolt handle -->
+      <path d="M536 47L519 94" stroke="#151a1d" stroke-width="27" stroke-linecap="round"/>
+      <path d="M524 43L550 47 526 97 510 92Z" fill="url(#steel)" stroke="#1b2024" stroke-width="2"/>
+      <path d="M526 46L533 47 517 89 512 90Z" fill="#f5f5ea"/>
+      <path d="M542 49L549 48 528 92 521 89Z" fill="#363e42"/>
+      <circle cx="522" cy="102" r="27" fill="#101417" opacity=".58"/>
+      <use xlink:href="#knob" x="516" y="96"/>
+    </g>
+  </defs>
+  <defs>
+    <!-- A shorter rifle with the weight forward, and a long open-backed alternative. -->
+    <path id="short" fill-rule="evenodd" d="M0 84L20 75H267L321 97 392 57 406 36 461 32 475 41 592 41 606 23 639 23 654 3H673L708 23H1134L1148 30 1163 4H1182L1192 44H1267V82H1194L1167 128 904 139 839 174 584 164 551 186H458L426 151Q395 137 362 185L331 201 281 180 32 263H14ZM440 134L467 173H540L560 150 554 134 489 134 494 163 479 153 476 134Z"/>
+    <path id="open" fill-rule="evenodd" d="M0 74H35L41 86 89 70 102 50H318L331 63 445 49 470 32H540L558 44H684L702 31H729L754 6H773L815 31H1118L1151 53H1381L1398 10H1418V52H1488V46H1544V87H1488V80H1150L1110 100 863 113 802 135 571 137 516 177H453L433 158 400 170 348 225 282 202 294 182 45 239 17 252H5ZM63 118L56 206 293 159 321 116ZM449 128L466 167H510L551 134 497 132 499 158 486 151 482 131Z"/>
+    <!-- Game meshes projected from the side at rest. -->
+    <path id="dragon" fill-rule="evenodd" d="M1661 2 1693 2 1693 58 1689 58 1690 126 1737 126 1737 122 1743 118 1793 118 1799 122 1799 167 1794 170 1741 170 1737 167 1737 162 1691 162 1687 170 1638 170 1635 162 1513 162 1506 170 1401 170 1401 189 1387 195 1137 206 1085 220 1043 219 1031 210 1002 222 990 222 1000 278 1018 330 1023 344 1055 404 1095 457 1133 494 1140 489 1162 516 1161 519 1025 622 1003 599 1002 595 1007 592 1006 589 961 542 912 470 879 401 848 303 837 225 812 227 810 271 806 281 798 289 785 294 702 294 698 298 676 347 652 465 539 439 583 311 598 267 589 229 525 228 520 236 502 236 445 257 87 368 82 369 45 360 44 373 42 373 6 363 3 362 3 352 25 151 67 151 69 153 97 140 118 140 141 128 362 119 389 119 408 129 418 128 455 146 465 146 468 140 475 138 515 138 523 141 523 137 515 138 513 124 515 118 525 108 550 96 557 88 585 80 644 80 646 76 654 76 656 80 754 80 756 76 764 76 766 80 864 80 866 76 874 76 876 80 922 80 925 66 887 63 885 35 887 35 888 29 906 29 907 45 910 46 1022 52 1036 50 1066 67 1067 75 1095 66 1373 66 1374 68 1433 68 1440 74 1487 74 1487 84 1529 126 1627 126 1657 34 1661 34Z M1665 76 1653 110 1663 111 1675 111 1675 76Z M1442 110 1434 116 1395 116 1395 118 1420 118 1467 118 1462 110Z M394 207 125 216 105 234 99 317 115 320 127 319 423 231 423 207Z M753 227 751 236 755 247 769 264 768 266 760 270 743 256 733 240 731 228 703 228 700 247 705 269 707 276 705 284 783 284 796 278 801 267 801 227Z"/>
+    <path id="vesper" fill-rule="evenodd" d="M473 2 495 2 496 21 537 21 540 26 953 26 953 6 971 5 971 26 980 26 980 31 986 37 991 37 999 47 1014 50 1015 76 1022 78 1022 119 1015 121 1014 156 1006 157 1003 154 1002 159 990 167 835 167 810 181 688 181 686 179 635 178 617 202 606 233 598 233 591 237 562 236 550 249 542 263 533 269 522 271 439 271 436 286 427 302 423 321 413 340 406 369 392 396 391 406 386 419 384 419 383 427 376 453 371 457 357 457 360 460 360 493 356 500 350 503 268 503 260 498 257 484 259 469 262 461 267 457 257 457 250 453 216 447 193 434 177 443 160 443 47 403 37 388 35 358 34 290 42 277 42 205 32 205 27 272 22 277 15 277 7 273 3 264 18 86 43 47 68 45 83 49 91 46 85 37 87 35 104 35 104 28 436 28 437 35 453 21 472 21Z M511 36 515 42 517 41 515 39 517 36Z M580 39 584 45 753 45 753 43 756 39Z M819 39 821 45 895 44 897 39Z M117 195 119 203 87 204 76 212 71 222 62 312 62 327 65 335 82 355 229 429 249 433 268 432 276 413 282 379 285 377 285 368 288 365 288 358 297 338 297 332 313 301 312 298 316 294 318 284 335 261 346 240 347 222 337 203 146 203 132 195Z M460 209 448 245 448 252 452 257 462 259 523 258 531 252 544 218 548 209 495 209 492 226 500 248 493 250 477 235 472 222 471 209Z"/>
+    <path id="falcon" fill-rule="evenodd" d="M84 2 482 3 482 12 486 12 486 49 482 49 482 53 420 55 479 56 479 94 420 94 420 97 416 98 413 103 284 103 271 129 268 142 258 158 244 167 229 169 177 161 155 170 150 176 146 190 145 212 141 224 131 238 124 254 120 274 117 326 109 340 99 345 26 345 12 337 6 327 2 299 4 254 26 208 62 151 66 138 66 121 62 112 54 105 29 95 28 87 63 67 62 49 55 42 55 35 64 21 70 21 76 26 79 5Z M420 56 411 63 420 63Z M212 107 206 119 206 134 212 147 206 148 198 141 191 122 184 115 177 123 173 144 186 148 231 155 243 151 248 146 256 124 257 108Z"/>
+    <g id="rear">
+      <path d="M-34 86L-45 33-45-11-29-33H-20V-45H-8V-33H8V-45H20V-33H29L45-11V33L34 86Z" fill="url(#grip)" stroke="#181e21" stroke-width="2"/>
+      <path d="M-45-10L-29-33H29L45-10 36 25 28 6-28 6-36 25Z" fill="url(#steel)"/>
+      <path d="M-43-10L-27-31H26L41-10 36-10 24-24H-22L-35-10Z" fill="url(#edge)"/>
+      <circle r="27" fill="#171c1f" cy="4"/><circle r="21" fill="url(#dark)" cy="4"/>
+      <path d="M-34 86V42L-21 29H21L34 42V86Z" fill="#252a2d"/>
+      <path d="M-34 42L-21 29H21L34 42 21 36H-21Z" fill="#62686a"/>
+      <use xlink:href="#mark" transform="translate(-11 -5) scale(.43)" fill="#838b8c"/>
+    </g>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; }
+      .title { font-family: 'Arial Black', Arial, sans-serif; font-size: 59px; font-weight: 900; letter-spacing: -2px; }
+      .label { font-size: 18px; font-weight: bold; letter-spacing: 2px; }
+      .name { font-size: 24px; font-weight: bold; }
+      .note { font-size: 19px; }
+      .small { font-size: 16px; font-weight: bold; letter-spacing: 1px; }
+      .rule { stroke: #afb1ac; fill: none; stroke-width: 1.5; }
+    </style>
+  </defs>
+
+  <rect width="1800" height="1240" fill="#edede8"/>
+  <rect width="1800" height="531" fill="#dedfd9"/>
+  <g fill="#1c2225">
+    <use xlink:href="#mark" transform="translate(70 51) scale(1.16)" fill="#ba3c22"/>
+    <text x="155" y="96" class="title">DRAHOV B-36</text>
+    <text x="1730" y="66" text-anchor="end" class="label">BOLT ACTION   /   FIELD TRIALS</text>
+    <text x="1730" y="97" text-anchor="end" class="note">Ostrava, Czechia   ·   2036   /   Concept 01</text>
+    <path d="M70 124H1730" class="rule"/>
+    <use xlink:href="#profile" transform="translate(72 180) scale(1.15)"/>
+    <g class="small" fill="#3c4346">
+      <text x="70" y="174">DROPPED STOCK</text>
+      <text x="607" y="174">TOP LOAD  /  5 ROUNDS</text>
+      <text x="1220" y="174">TAPERED STEEL FACET</text>
+    </g>
+    <path d="M243 170H259L293 250M816 171H835V213M1200 169H1178L1137 209" fill="none" stroke="#737977" stroke-width="1.6"/>
+    <g fill="#b93621"><circle cx="293" cy="250" r="4"/><circle cx="835" cy="213" r="4"/><circle cx="1137" cy="209" r="4"/></g>
+    <path d="M869 403H1730" class="rule"/>
+    <g transform="translate(890 458)">
+      <circle r="24" fill="url(#steel)"/><circle r="24" fill="url(#brush)"/>
+      <circle cx="283" r="24" fill="url(#grip)"/><circle cx="283" r="24" fill="url(#tread)"/>
+      <use xlink:href="#knob" x="573"/>
+      <g class="name">
+        <text x="43" y="-3">Satin steel</text>
+        <text x="326" y="-3">Graphite rubber</text>
+        <text x="616" y="-3">Polished steel</text>
+      </g>
+      <g class="note" fill="#505758">
+        <text x="43" y="24">Long brushed flats</text>
+        <text x="326" y="24">Recessed contacts</text>
+        <text x="616" y="24">Worn bolt knob</text>
+      </g>
+    </g>
+    <!-- 0.528 px per game mm for all six silhouettes. B uses a provisional 1.16 m visual envelope. -->
+    <g fill="#131a1c">
+      <text x="70" y="583" class="label">01   /   PROFILE STUDIES</text>
+      <text x="960" y="583" class="label">02   /   ON THE RACK</text>
+      <text x="1730" y="583" class="small" text-anchor="end" fill="#5e6767">SAME SCALE AS PROFILES</text>
+      <path class="rule" d="M70 604H880M960 604H1730M918 562V942"/>
+      <use xlink:href="#short" transform="translate(247 613) scale(.425)"/>
+      <use xlink:href="#long" transform="translate(247 722) scale(.425)"/>
+      <use xlink:href="#open" transform="translate(247 834) scale(.425)"/>
+      <use xlink:href="#dragon" transform="translate(1160 620) scale(.264)"/>
+      <use xlink:href="#vesper" transform="translate(1160 801) scale(.264)"/>
+      <use xlink:href="#falcon" transform="translate(1600 803) scale(.264)"/>
+    </g>
+    <g class="name">
+      <text x="70" y="657">A   /   Short</text>
+      <text x="70" y="766" fill="#ae381e">B   /   Solid</text>
+      <text x="70" y="878">C   /   Open</text>
+      <text x="960" y="667">Dragon</text>
+      <text x="960" y="844">Vesper K32</text>
+      <text x="1487" y="844">Falcon</text>
+    </g>
+    <g class="note" fill="#51595a">
+      <text x="70" y="685">Deep nose</text>
+      <text x="70" y="794" fill="#ae381e">Preferred</text>
+      <text x="70" y="906">Split stock</text>
+      <text x="960" y="695">Rifle</text>
+      <text x="960" y="872">Machine pistol</text>
+      <text x="1487" y="872">Pistol</text>
+    </g>
+  </g>
+  <rect y="971" width="1800" height="269" fill="#242b2e"/>
+  <g fill="#f1f0e9">
+    <text x="70" y="1024" class="label">03   /   TOP VIEW</text>
+    <text x="960" y="1024" class="label">04   /   FROM BEHIND</text>
+    <path d="M918 1005V1209" fill="none" stroke="#586062" stroke-width="1.5"/>
+    <g transform="translate(74 1099) scale(.55)">
+      <path d="M0-36L48-43 286-36 334-24 436-48H734L827-44 1261-26 1280-17H1390V-21H1440V21H1390V17H1280L1261 26 827 44 734 48H436L334 24 286 36 48 43 0 36Z" fill="url(#steel)" stroke="#0d1316" stroke-width="3"/>
+      <path d="M4-30L31-35V35L4 30ZM54-29L277-27 307-18V18L277 27 54 29ZM397-29L329-20V20L397 29Z" fill="url(#grip)"/>
+      <path d="M421-29L459-35H725L736-26H789V26H736L725 35H459L421 29Z" fill="#13181b"/>
+      <path d="M453-17H577V17H453ZM746-25H798V25H746ZM1325-15H1352V15H1325Z" fill="url(#rod)"/>
+      <path d="M820-34L1256-19V19L820 34 850 20 1218 12V-12L850-20Z" fill="url(#edge)"/>
+      <path d="M575-26H704L711-19V19L704 26H575Z" stroke="#b8bcb8" stroke-width="2.5" fill="#101519"/>
+      <path d="M509 14L488 103" stroke="#181d20" stroke-width="22"/>
+      <path d="M509 14L488 103" stroke="#bcc2bf" stroke-width="12"/>
+      <use xlink:href="#knob" x="488" y="103"/>
+    </g>
+    <text x="70" y="1201" class="note">The opening stays clear for a clip or single rounds.</text>
+    <g transform="translate(1030 1114)">
+      <use xlink:href="#rear"/>
+      <path d="M37 1L82 46" stroke="#11181b" stroke-width="24"/>
+      <path d="M37 1L82 46" stroke="#a7aeae" stroke-width="14"/>
+      <use xlink:href="#knob" x="82" y="46"/>
+    </g>
+    <g transform="translate(1428 1114)">
+      <use xlink:href="#rear"/>
+      <path d="M35 2L96-40" stroke="#12181a" stroke-width="24"/>
+      <path d="M35 2L96-40" stroke="#c6c9c4" stroke-width="14"/>
+      <use xlink:href="#knob" x="96" y="-40"/>
+    </g>
+    <text x="1160" y="1116" class="name">Ready</text>
+    <text x="1160" y="1146" class="note">Handle down</text>
+    <text x="1572" y="1116" class="name">Empty</text>
+    <text x="1572" y="1146" class="note">Held open</text>
+  </g>
+</svg>

@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
-  LANE_TARGETS,
+  RANGE_MODES,
+  WAVE_SIZE,
   impactBay,
   impactPanels,
   inRange,
-  LANES,
   RANGE,
-  TARGETS,
 } from "@/constants/range";
 import { Targets } from "./targets/Targets";
 import { DistanceMarkers } from "./targets/DistanceMarkers";
@@ -15,9 +14,7 @@ import { RoomContents } from "@/world/summit/RoomContents";
 import { WorldSign } from "@/gameplay/interactions/WorldSign";
 import { RANGE_STANDS } from "@/constants/weaponStands";
 import { WeaponLabels } from "./weapons/WeaponLabels";
-import { LaneButton, RangeConsole } from "./RangeControls";
-import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
-import { EQUIPMENT } from "@/gameplay/equipment/equipment";
+import { RangeConsole } from "./RangeControls";
 import { useGameSync } from "@/engine/networking/GameSyncProvider";
 import { targetingSystem } from "@/engine/targeting/TargetingSystem";
 import type { TargetProvider } from "@/engine/targeting/types";
@@ -26,15 +23,12 @@ import { Guns } from "./weapons/Guns";
 import type { Texture } from "three";
 import { RangeEffects } from "./RangeEffects";
 import {
-  accuracy,
   COUNTDOWN,
   formatTime,
   targetHitDistance,
   type Trial,
 } from "./trials/trials";
-import { WEAPONS } from "@/gameplay/equipment/weapons";
 
-// The readout is a live region. Retain its text nodes between visible changes.
 function updateText(node: Element | null, text: string) {
   if (node && node.textContent !== text) node.textContent = text;
 }
@@ -43,6 +37,7 @@ function updateTimer(
   clock: HTMLElement,
   trial: Trial | undefined,
   now: number,
+  playerX: number,
 ) {
   if (
     !trial ||
@@ -54,29 +49,34 @@ function updateTimer(
   }
   if (clock.hidden) clock.hidden = false;
   const elapsed = now - trial.start;
-  const lane = `Lane 0${trial.lane + 1}`;
+  const mode = RANGE_MODES[trial.mode].name;
   const remaining = Math.ceil(trial.end - now);
   updateText(
     clock.children[0],
-    trial.elapsed === undefined ? lane : lane + " clear",
+    trial.elapsed === undefined ? mode : mode + " clear",
   );
   if (trial.elapsed !== undefined) {
     updateText(clock.children[1], formatTime(trial.elapsed));
     updateText(
       clock.children[2],
-      `Best ${formatTime(trial.bests[trial.lane]!)}`,
+      `Best ${formatTime(trial.bests[trial.mode]!)}`,
     );
   } else if (elapsed < 0) {
     updateText(
       clock.children[1],
       `Start in ${Math.min(COUNTDOWN, Math.ceil(-elapsed))}`,
     );
-    updateText(clock.children[2], "Clear both targets");
+    updateText(
+      clock.children[2],
+      Math.abs(playerX - RANGE.x) > 0.5
+        ? "Step to the center of the lane"
+        : `${trial.damage.length} targets · ${trial.damage.length / WAVE_SIZE} waves`,
+    );
   } else {
     updateText(clock.children[1], formatTime(elapsed));
     updateText(
       clock.children[2],
-      `${trial.destroyed} / ${LANE_TARGETS[trial.lane].length} targets` +
+      `${trial.destroyed} / ${trial.damage.length} targets · ${trial.score} pts` +
         (remaining <= 10 ? ` · ${Math.max(0, remaining)} s left` : ""),
     );
   }
@@ -91,17 +91,10 @@ export function FiringRange({
 }) {
   const range = useRangeSession();
   const { sync, myId, getPlayers } = useGameSync();
-  const { heldEntityRef } = useEquipment();
-  const hud = useRef<HTMLElement | null>(null);
-  const readout = useRef<HTMLElement | null>(null);
   const timer = useRef<HTMLElement | null>(null);
-  const status = useRef<HTMLElement | null>(null);
   useEffect(() => {
     range.attach(sync?.world ?? null, myId, sync?.myName ?? "Player");
-    hud.current = document.getElementById("range-hud");
-    readout.current = document.getElementById("weapon-readout");
     timer.current = document.getElementById("range-timer");
-    status.current = document.getElementById("range-status");
     return () => {
       range.attach(null, myId, "Player");
     };
@@ -113,7 +106,7 @@ export function FiringRange({
         ctx.heldEquipmentKind === "gun" && inRange(ctx.cameraPosition),
       collect(_ctx, out, ray) {
         const now = range.now();
-        for (const i of TARGETS.keys()) {
+        for (const i of range.indices) {
           if (!range.canAimAt(i)) continue;
           const target = range.target(i, now);
           if (target.visible && Math.cos(target.angle) > 0.2)
@@ -136,49 +129,13 @@ export function FiringRange({
   useEffect(() => targetingSystem.registerProvider(provider), [provider]);
   useFrame(() => range.setConnected(getPlayers().keys()), -0.7);
   useFrame(({ camera }) => {
-    if (!hud.current) return;
-    const weapon = EQUIPMENT[heldEntityRef.current]?.variant;
-    const here = inRange(camera.position);
-    const now = range.now();
-    // A held gun writes its own ammunition readout.
-    if (!weapon)
-      updateText(
-        readout.current,
-        here && range.recoverUntil > now
-          ? `Recover ${WEAPONS.dragon.name} from rack · ${Math.ceil(range.recoverUntil - now)}s`
-          : "",
+    if (timer.current)
+      updateTimer(
+        timer.current,
+        inRange(camera.position) ? range.mine : undefined,
+        range.now(),
+        range.playerPosition.x,
       );
-    const mine = range.mine;
-    if (timer.current) updateTimer(timer.current, here ? mine : undefined, now);
-    let text = "";
-    if (here && now < range.noticeUntil) text = range.notice;
-    else if (
-      here &&
-      mine &&
-      mine.status !== "active" &&
-      (weapon || now < mine.end)
-    ) {
-      text =
-        mine.elapsed !== undefined
-          ? `Lane 0${mine.lane + 1} clear · ${formatTime(mine.elapsed)} · ${Math.round(accuracy(mine))}% accuracy`
-          : mine.reason;
-    }
-    updateText(status.current, text);
-    const visible = !!(text || readout.current?.textContent);
-    const display = visible ? "block" : "none";
-    if (hud.current.style.display !== display)
-      hud.current.style.display = display;
-    if (!visible) return;
-    const hit = document.getElementById("range-hit");
-    if (hit) {
-      const opacity = now < range.lastHitUntil ? "1" : "0";
-      if (hit.style.opacity !== opacity) hit.style.opacity = opacity;
-      updateText(
-        hit,
-        (range.lastHitBroke ? "BREAK" : "HIT") +
-          (range.lastHitPoints ? " +" + range.lastHitPoints : ""),
-      );
-    }
   });
   return (
     <>
@@ -201,23 +158,16 @@ export function FiringRange({
             />
           </group>
         ))}
-        <Targets />
-        {LANES.map((x, i) => (
-          <group key={i}>
-            <LaneButton lane={i} active={active} />
-            <group position={[x, 4.05, RANGE.firingLine + 0.106]}>
-              <WorldSign
-                lines={[
-                  `0${i + 1}   /   ${TARGETS[i].distance} m + ${TARGETS[i + LANES.length].distance} m`,
-                ]}
-                width={3.06}
-                height={0.43}
-                lettering
-                accent="#ffffff"
-              />
-            </group>
-          </group>
-        ))}
+        <Targets environment={environment} />
+        <group position={[RANGE.x, 4.05, RANGE.firingLine + 0.106]}>
+          <WorldSign
+            lines={["CHALLENGES"]}
+            width={3.06}
+            height={0.43}
+            lettering
+            accent="#ffffff"
+          />
+        </group>
       </RoomContents>
       <Guns environment={environment} />
       <RangeEffects environment={environment} />

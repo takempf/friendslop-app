@@ -1,14 +1,11 @@
 /* Three's HTMLMesh reads the laid-out boxes, including the button hit area. */
-.display {
+.viewport {
   position: fixed;
   left: -1600px;
   top: 0;
   width: 1400px;
   height: 792px;
   box-sizing: border-box;
-  padding: 0 80px;
-  display: grid;
-  grid-template-rows: 172px 1fr 152px;
   background: #0e0f10;
   color: #f6f6f6;
   font:
@@ -18,6 +15,12 @@
   white-space: nowrap;
   user-select: none;
   pointer-events: none;
+}
+
+.display {
+  padding: 0 80px;
+  display: grid;
+  grid-template-rows: 172px 1fr 152px;
 }
 
 .display header,

@@ -62,8 +62,8 @@ export function glazing({ zone, uniforms, floor }: RoomProbe) {
         if(reflectionQuality<1.) return vec3(.035,.05,.065);
         vec3 hit = roomHit(worldPosition,ray,0.012);
         if(reflectionQuality<3.) {
-          if(hit.x>2./3. && hit.y>.5) return vec3(.12,.13,.14);
-          vec4 tile=textureLod(roomAtlas,hit.xy,reflectionQuality<2.?3.:1.5);
+          if(hit.x>2./3. && hit.y>.5) return ${zone === "court" ? "vec3(.12,.13,.14)" : "vec3(.036,.040,.045)"};
+          vec4 tile=roomSample(hit.xy,reflectionQuality<2.?3.:1.5);
           return mix(fogColor,tile.rgb,tile.a);
         }
         // Limit the mip footprint at face boundaries and pane joints.
@@ -73,12 +73,13 @@ export function glazing({ zone, uniforms, floor }: RoomProbe) {
         if (hit.x > 2./3. && hit.y > 0.5) {
           vec2 p = worldPosition.xz+hit.z*ray.xz;
           vec3 floorColor = textureLod(floorMap,p*vec2(0.5,-0.5)*floorRepeat,3.+mip).rgb;
+          ${zone === "court" ? "" : "floorColor = mix(floorColor,groutColor,groutCoverage(p));"}
           vec4 ink = floorInk(p);
           return mix(floorColor,ink.rgb,ink.a)*0.75;
         }
         // Opposite glazing reflects the changing horizon through the room.
         float level = max(mip,clamp(0.035*hit.z,0.2,1.5));
-        vec4 surface = textureLod(roomAtlas,hit.xy,level);
+        vec4 surface = roomSample(hit.xy,level);
         vec3 sky = fogColor * mix(1.,0.42,smoothstep(0.,0.6,abs(ray.y)));
         float wallHeight = (worldPosition.y+ray.y*hit.z)/(2.*roomExtent.y);
         float wash = mix(0.58,1.,smoothstep(0.,0.85,wallHeight));

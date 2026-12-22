@@ -34,12 +34,12 @@ import { timber } from "./timber";
 const pistol = GUNS.find((g) => g.variant === "falcon9")!.id;
 const rifle = LAB_GUNS.find((g) => g.variant === "dragon")!.id;
 const fireTicks: Partial<Record<Segment, number[]>> = {
-  // Four hits on the near face, then two carefully spaced bullseyes.
-  range: [0, 180, 360].flatMap((lane) => [
-    ...Array.from({ length: TARGET_HP }, (_, i) => lane + 70 + i * 8),
+  // Four outside hits and a bullseye per pair.
+  range: [0, 180, 360].flatMap((start) => [
+    ...Array.from({ length: TARGET_HP }, (_, i) => start + 70 + i * 8),
     ...Array.from(
       { length: TARGET_HP / BULLSEYE_DAMAGE },
-      (_, i) => lane + 136 + i * 15,
+      (_, i) => start + 136 + i * 15,
     ),
   ]),
   load: [36, 56, 102, 122],

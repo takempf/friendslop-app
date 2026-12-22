@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { createRoot, extend, useThree } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
-import { type WebGLRenderer, Object3D } from "three";
+import { type WebGLRenderer, Object3D, Texture, TextureLoader } from "three";
 import { expect, vi, onTestFinished } from "vitest";
 import { PHYSICS_PRIORITY, PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { BASE_FOV } from "@/gameplay/player/fieldOfView";
@@ -21,6 +21,16 @@ export async function createPhysicsScene(startupSeconds = 0) {
   }
 
   // Supply only a renderer stub. Fiber owns the callbacks and Rapier owns the clock.
+  // The physics suites have no image decoder. Native rendering uses the real maps.
+  const images = vi
+    .spyOn(TextureLoader.prototype, "load")
+    .mockImplementation((url, done) => {
+      const texture = new Texture<HTMLImageElement>();
+      texture.name = url;
+      done?.(texture);
+      return texture;
+    });
+  onTestFinished(() => images.mockRestore());
   const canvas = document.createElement("canvas");
   const root = createRoot(canvas);
   await root.configure({

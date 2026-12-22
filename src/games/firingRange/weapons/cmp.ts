@@ -2,17 +2,11 @@ import {
   BufferAttribute,
   BufferGeometry,
   DataTexture,
-  Group,
   LinearFilter,
   LinearMipmapLinearFilter,
   MathUtils,
-  Mesh,
-  MeshStandardMaterial,
-  type Texture,
-  Vector3,
 } from "three";
 import asset from "@/assets/models/weapons/vesper.bin?url&inline";
-import { WEAPONS } from "@/gameplay/equipment/weapons";
 
 const triggerPivot: [number, number, number] = [0, -0.034, -0.047];
 
@@ -127,82 +121,13 @@ export function cmpParts() {
     return mesh;
   }
   return {
+    weapon: "cmp150" as const,
+    triggerPivot,
     finish,
     body: readMesh(),
     magazine: readMesh(),
     bolt: readMesh(),
     trigger: readMesh().translate(0, -triggerPivot[1], -triggerPivot[2]),
     distant: readMesh(),
-  };
-}
-
-// Match the short return stroke and the pull and seat beats of GunPose.
-// Sample absolute times so a skipped frame can't leave a part behind.
-function cmpCycle(age: number) {
-  if (age < 0 || age >= WEAPONS.cmp150.interval) return 0;
-  return (
-    MathUtils.smoothstep(age, 0, 0.016) *
-    (1 - MathUtils.smoothstep(age, 0.021, 0.067))
-  );
-}
-
-function magazineTravel(age: number, out: Vector3) {
-  const t = age / WEAPONS.cmp150.reloadSeconds;
-  const pull =
-    MathUtils.smoothstep(t, 0.125, 0.33) *
-    (1 - MathUtils.smoothstep(t, 0.37, 0.58));
-  const y = -0.192 * pull;
-  return out.set(0, y, -0.355 * y);
-}
-
-// One set of transforms per pickup. Mesh buffers and finish swatches are
-// shared across the range and lab, including the single-draw distant mesh.
-export function cmpRig(
-  parts: ReturnType<typeof cmpParts>,
-  environment?: Texture,
-) {
-  const material = new MeshStandardMaterial({
-    vertexColors: true,
-    metalness: 1,
-    roughnessMap: parts.finish,
-    metalnessMap: parts.finish,
-    bumpMap: parts.finish,
-    bumpScale: 0.11,
-    envMap: environment ?? null,
-  });
-  const group = new Group();
-  group.name = "Vesper K32";
-  function piece(name: string, geometry: BufferGeometry) {
-    const mesh = new Mesh(geometry, material);
-    mesh.name = name;
-    mesh.castShadow = true;
-    group.add(mesh);
-    return mesh;
-  }
-  const body = piece("Receiver", parts.body);
-  const magazine = piece("Magazine", parts.magazine);
-  const trigger = piece("Trigger", parts.trigger);
-  trigger.position.set(...triggerPivot);
-  const bolt = piece("Bolt", parts.bolt);
-  const meshPosition = new Vector3();
-  const pieces = [body, magazine, trigger, bolt];
-  return {
-    group,
-    pieces,
-    dispose: () => material.dispose(),
-    update(eye: Vector3, held: boolean, age: number, reloadAge: number) {
-      // Hysteresis keeps a resting pickup from flickering at the threshold.
-      const distance = group
-        .getWorldPosition(meshPosition)
-        .distanceToSquared(eye);
-      const near = held || distance < (magazine.visible ? 49 : 36);
-      body.geometry = near ? parts.body : parts.distant;
-      magazine.visible = trigger.visible = bolt.visible = near;
-      if (!near) return;
-      const cycle = cmpCycle(age);
-      bolt.position.z = 0.022 * cycle;
-      trigger.rotation.x = -0.216 * cycle;
-      magazineTravel(reloadAge, magazine.position);
-    },
   };
 }

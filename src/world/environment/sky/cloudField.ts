@@ -6,7 +6,7 @@ import {
   MathUtils,
 } from "three";
 import { sheetLightning } from "./skyShader";
-import { glazing } from "@/world/summit/architecture/visibility";
+import { windowRays } from "../windowRays";
 import { randomStream } from "@/world/summit/architecture/geometry";
 
 // The red channel carries five octaves of periodic noise from the
@@ -96,25 +96,7 @@ export const marchFrag = /* glsl */ `
   ${sheetLightning}
   varying vec2 vUv;
 
-  const int paneCount = ${glazing.length};
-  uniform vec3 paneMin[paneCount], paneMax[paneCount];
-
-  // The low-res pass has no scene depth. Only march rays that could leave
-  // the building. Expand each pane by two cloud texels at its farthest
-  // corner to include both bilinear reconstruction and the cross filter.
-  bool throughGlass(vec3 eye,vec3 ray) {
-    vec3 footprint = 2.1 * fwidth(ray);
-    vec3 inv = 1. / mix(ray,vec3(1.e-7),lessThan(abs(ray),vec3(1.e-7)));
-    for(int i=0;i<paneCount;i++) {
-      vec3 lo=paneMin[i]-eye, hi=paneMax[i]-eye;
-      vec3 pad=footprint*length(max(abs(lo),abs(hi)));
-      vec3 a=(lo-pad)*inv, b=(hi+pad)*inv;
-      vec3 nearT=min(a,b), farT=max(a,b);
-      float first=max(0.,max(nearT.x,max(nearT.y,nearT.z)));
-      if(first<=min(farT.x,min(farT.y,farT.z)))return true;
-    }
-    return false;
-  }
+  ${windowRays}
 
   vec2 field(vec3 p){ return textureLod(volume,p,0.).rg; }
 
@@ -197,7 +179,8 @@ export const marchFrag = /* glsl */ `
     vec3 eye=uCameraWorld[3].xyz;
     vec3 dir=normalize(ray);
     gl_FragColor=vec4(0.);
-    if(!throughGlass(eye,ray)||dir.y<=.02)return;
+    // Pad for the low-resolution cloud texture's reconstruction filter.
+    if(!throughGlass(eye,ray,1.e10,2.1*fwidth(ray))||dir.y<=.02)return;
     float day=smoothstep(-.18,.18,sun.y);
     float solar=max(0.,dot(dir,sun));
     float gold=(1.-smoothstep(.015,.22,abs(sun.y+.03)))*(1.-weatherSky.x);

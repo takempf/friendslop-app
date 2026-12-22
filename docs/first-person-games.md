@@ -16,7 +16,7 @@ Losing focus, rotating the screen, losing a pointer or disconnecting a controlle
 
 ## Summit
 
-Everyone arrives in the atrium gallery. Follow the orange stripe left to **01 Court**, the blue stripe right to **02 Range** or the green stripe straight ahead to **03 Physics**. The signs above the exits point back to the atrium. If you fall out of the level, you return to your starting position.
+Everyone arrives in the atrium gallery. **01 Court** is on your left, **02 Range** is on your right and **03 Physics** is straight ahead. The signs above the exits point back to the atrium. If you fall out of the level, you return to your starting position.
 
 Look at a ball, weapon or loose prop within reach to see **Pick up** at the bottom of the screen. The prompt shows your current binding. Aim at an empty rack slot while holding matching equipment to see **Return**.
 
@@ -26,9 +26,9 @@ Each plywood panel takes four pistol or SMG hits, two rifle hits, or a mix. Dama
 
 With just one wall supporting the lid, the joints flex under the weight of the plywood and anything stacked on top. You can still carry and throw the connected panels together. Break the last wall and the lid falls free. **Reset Lab** restores crates that came from the lab, wherever they were carried. Range supply crates keep their damage for the rest of the session.
 
-Look for four round white plates with a split orange diamond between the shooting lanes. Hit one with a hard throw, a shot or a nearby blast to break its ceramic face. The mount stays in place and a fresh face appears after 12 seconds. Only the six suspended bullseyes count toward range scores.
-
 A full day lasts 16 real minutes. The moon goes through its phases over 12 game days. The sun, moon, stars, cloud drift, fog and lighting follow the device clock. Players with similar system clocks see the same phase, including late joiners. Battery mode keeps the day/night cycle with clouds and shadows off. See the [moon and star data credits](../public/sky-credits.md).
+
+Each room has a light switch on the right as you face its exit. In the atrium, look beside the physics lab entrance. Press E or gamepad X to focus on the panel. Use the power button to turn the lights on or off. Choose **White** and drag from cool to warm, or choose **Color** and drag horizontally for hue and vertically for saturation. The five swatches offer quick presets. Everyone in the session sees the setting when you release the control.
 
 ## Basketball
 
@@ -43,23 +43,29 @@ Enter at midcourt. The maple floor extends four metres past the sidelines and ba
 
 ## Firing range
 
-Pick up a gun from a light table, aim at the **Start** button on a lane counter and press **Interact** (E / X / Use). You get fresh ammunition and a three-second countdown. Break both targets as quickly as possible. The stopwatch stops at the final impact, including bullet travel time. The HUD shows your time and personal best for that lane. Press **Restart** during a run to try again.
+Pick up a gun from a light table and point at the computer on the centre counter. Every gun lowers while the pointer is on the screen and rises again when you look away. Press **Interact** (E / X / Use) for a close-up if needed. Click a mode, press RT or use the touch trigger to start.
 
-| Lane | Distances   | Target movement                                |
-| ---- | ----------- | ---------------------------------------------- |
-| 01   | 8 and 30 m  | Stationary                                     |
-| 02   | 14 and 40 m | Side to side with a slight turn                |
-| 03   | 20 and 50 m | Side to side, up and down, and along the rails |
+You start with a full magazine and a three-second countdown. Step to the centre for a clear view across the range. Break all five targets in each wave to reveal the next one.
 
-Each target has 4 HP. A red bullseye takes off 2 HP and makes a higher-pitched ping. Other hits take off 1 HP. A nearby rifle blast shatters the target immediately. The bar above each target shows its remaining health. Only elapsed time determines your best run.
+| Mode       | Targets | Distances | Limit | Movement                                                      |
+| ---------- | ------- | --------- | ----- | ------------------------------------------------------------- |
+| Stationary | 10      | 8–30 m    | 60 s  | Fixed                                                         |
+| Moving     | 20      | 14–45 m   | 120 s | Side to side with a slight turn                               |
+| Long range | 30      | 30–90 m   | 180 s | Faster, wider sweeps with vertical movement and sharper turns |
 
-- Friends can run separate lanes at the same time. Only the shooter who started a lane can damage its two targets. A run ends after 60 seconds, on leaving the firing bay, or on dropping or switching guns. A thrown rifle can still detonate and gives you ten seconds to retrieve it.
-- For shared practice, shoot without starting the clock. Broken faces reappear after 12 seconds. The computer on the left shows your best times for the session. Choose **Reset practice** to restore practice targets and return loose range guns. Active runs and personal bests stay intact.
-- E / X picks up or drops a weapon. Aim at a free spot on its light table and press E / X at the **Return** cue to put it back with its remaining ammunition. Lab guns go back to the matching lab table.
+Each plate has 4 HP and three equal-width zones. The red centre deals 4 damage and earns 20 points, the blue middle deals 2 and earns 5, and the ivory edge deals 1 and earns 1. The Drahov B-36 doubles the damage. A nearby Dragon blast breaks the plate immediately. The bar above each plate shows its remaining health.
+
+The stopwatch stops at the final impact, including bullet travel time. The computer shows progress, points, accuracy and your best time for each mode this session. Choose **Restart** for another attempt or **End challenge** to return to practice.
+
+- The lane hosts one challenge at a time. Friends can watch while the shooter clears the waves. A run ends when time runs out, you leave the firing bay or you drop or change guns. A thrown Dragon can still detonate and gives you ten seconds to retrieve it.
+- For shared practice, shoot the six suspended targets without starting the clock. Broken faces reappear after 12 seconds. **Reset practice** restores practice targets and returns loose range guns. Personal bests stay intact.
+- E / X picks up or drops a weapon. Aim at a free spot on its light table and press E / X at the **Return** cue to put it back with its loaded rounds intact. Lab guns go back to the matching lab table.
 - LMB, Q or RT fires. RMB, F or LT enables manual aim. R / Y reloads and B / RB switches to the alternate function.
-- Watch the reticle ring as you move. The muzzle trails a sidestep, dips as you move forward and rises as you back up. Faster movement throws your aim farther off and takes longer to recover from. Crouch-walk for a steadier shot, or stop and let the ring settle. The rifle swings farther and takes longer to settle than either pistol.
+- All guns have unlimited spare ammunition. The number to the right of the reticle shows the rounds left in your magazine. It disappears when you put the gun down or point at a control screen.
+- Each shot can land anywhere inside the thin aim ring. At rest, the Raven and B-36 have a tight grouping. The Dragon and Machine Pistol have a slightly wider spread. Moving, turning and recoil all widen the ring. A fast turn adds half as much spread as sprinting. Each shot widens the ring for the next round, even when standing still. Pause between shots to let it tighten.
+- The muzzle trails a sidestep, dips as you move forward and rises as you back up. Faster movement throws your aim farther off and takes longer to recover from. Crouch-walk for a steadier shot, or stop and let the ring settle.
 - Short bursts let your arms settle the barrel quickly. Each shot costs stamina, and the rifle tires your arms faster than the machine pistol. As you tire, the barrel kicks higher and wanders farther sideways. At exhaustion, you have to pull down to keep firing on target. Resting for about 1.4 seconds restores full stamina. Reloading counts as rest, and switching guns keeps your current stamina.
-- The **Pistol** holds eight rounds and fires once per press. The chrome slide cycles with each shot. Allow at least 120 ms between presses. Alternate fire performs a pistol whip.
+- The **Raven** holds eight rounds and fires once per press. The chrome slide cycles with each shot. Allow at least 120 ms between presses. Alternate fire performs a pistol whip.
 - The **Rifle** uses a 30-round magazine, slower automatic fire and 2x manual-aim zoom. Alternate fire throws the gun as a proximity charge, armed after 0.8s and recovered to its rack after detonation or an eight-second timeout. Nearby targets trigger it. Its launch counts once; old-trial detonations cannot change a new trial's score.
 - The **Machine Pistol** uses a 32-round magazine and fires faster with a lighter kick per shot. In its alternate mode, manually point the reticle at a target to acquire a follow-lock. Tracking ends when the target disappears or moves behind the player and bullets still stop at walls.
 - The muzzle effect combines a short additive burst with a flame along the bore and a pulse of warm light on the weapon and nearby surfaces. Two lights cover simultaneous shots, with priority for your own gun. The design draws on [Real Time VFX’s discussion of front and side views](https://realtimevfx.com/t/wondering-how-good-muzzle-flashes-are-made/13540), [Epic’s account of lighting weapon effects](https://www.fxguide.com/fxfeatured/unreal-engine-4-next-gen-gaming-effects/) and [4A Games’ guidance on sightlines](https://80.lv/articles/making-vfx-for-vr-first-person-shooter).
@@ -69,7 +75,7 @@ Reference: [Perfect Dark firing range](https://perfectdark.retropixel.net/pd/ci/
 
 ## Physics lab
 
-The lab has its own rack of the three range weapons on the left as you enter.
+The lab has its own rack of the four range weapons on the left as you enter.
 
 - Shoot a striped timber upright to spill the drums. An off-centre hit spins the object.
 - Each wooden wall beside the tank has two bolts per plank. Shoot one bolt to leave a plank swinging or both to free it for pickup. Break a rail to release a whole row of bolts. Four pistol or SMG hits or two rifle hits splinter a plank, rail or post.
@@ -86,7 +92,7 @@ The lab has its own rack of the three range weapons on the left as you enter.
 
 `PlayerController` handles locomotion, grounding, jumping, crouching and camera placement. `useEquipmentController` handles pickup/drop, charging, aiming and launching. `EquipmentBehavior` injects hold poses and either continuous tool use or charge/release throwing, plus the target kind. Tool use receives the existing assisted/manual aim ray; guns never enter the throw-charge lifecycle. `games/FirstPersonPlayer.tsx` registers basketball and gun behavior and the ECS systems. Basketball keeps its dribble/gather animation and grounded two/three-point calculation in its own module.
 
-`WorldAction` registers world interactions with the existing reticle ranking and occlusion system. `WorldSign` supplies local canvas signs. Equipment pickup targeting works for every registered body. Additional games can register their own target providers and actions. The firing range registers shooting targets and permits its lane buttons while holding a gun. The equipment controller routes an E / X press to the selected world action before considering pickup or drop. Gun magazine and reserve state travel with shared equipment; a fresh trial resupplies the selected gun.
+`WorldAction` registers world interactions with the existing reticle ranking and occlusion system. `WorldSign` supplies local canvas signs. Equipment pickup targeting works for every registered body. Additional games can register their own target providers and actions. The firing range registers the current wave of shooting targets. The counter screen accepts input while the player holds a gun. The equipment controller routes an E / X press to the selected world action before considering pickup or drop. The loaded count travels with shared equipment. Starting a trial fills the selected gun's magazine.
 
 The center dot selects the nearest visible surface it hits. When another target is already locked, keeping the dot on a new one for 75 ms transfers the highlight and interaction together. Sweeping past or aiming through a gap cancels the pending switch. Providers get the same center ray in `collect` and can set `centerHitDistance` in metres, using `-1` for a miss. Point targets can omit it to use a small screen-space tolerance.
 
@@ -103,7 +109,7 @@ Use [basketball scoring](../src/games/basketball/scoring.ts) and [the correspond
 
 The game root owns the device connection. `InputTicker` samples once per display frame. [Frame priorities](../src/engine/physics/frameOrder.ts) put look, eye placement, targeting, action capture and incoming ownership updates before Rapier. Each 60 Hz step consumes one command shared by movement, interaction, possession, charging and release. Zero-step frames retain queued input. On every display frame the camera follows Rapier's interpolated player transform, including frames between ticks. Respawn snaps directly to the new position. Held poses and outgoing snapshots follow physics.
 
-Keyboard directions carry event timestamps and combine with the last observed stick position. A turn is visible immediately and only affects movement from its sample onward. Controls → Reduce camera motion turns off strafe lean and sprint FOV changes. Movement speed, crouching and optical zoom are unchanged.
+The player walks at 4.25 m/s, sprints at 6.375 m/s and crouch-walks at 2.125 m/s before ground friction. Keyboard directions carry event timestamps and combine with the last observed stick position. A turn is visible immediately and only affects movement from its sample onward. Controls → Reduce camera motion turns off strafe lean and sprint FOV changes. Movement speed, crouching and optical zoom are unchanged.
 
 Keyboard and mouse changes keep their dispatch order. Gamepad buttons are polled and simultaneous changes follow `BUTTON_ACTIONS` order, with interaction first. Each interaction keeps the target seen at the time of the press. A throw retains its release direction while it waits for its tick. A trigger press retains the displayed aim ray. Automatic fire uses the last aim sample available at each tick. A short tap can produce both edges while `pressed()` is false. A gamepad tap entirely between polls is unobservable.
 
@@ -122,7 +128,7 @@ A rack slot uses the ID of its original occupant. Returning an item records that
 - The owner simulates an entity. Other peers render kinematic replicas with frame-rate-independent smoothing.
 - A single publisher samples the latest completed state every third tick. It sends at most one 20 Hz awareness update per frame after catch-up, with separate durable transitions. Sleeping items and unchanged poses avoid repeated motion. Idle presence refreshes once a second.
 - Scores use one award per shot identity in the active score generation. Reset changes the generation and clears known awards. Late writes from old rounds cannot revive points. A replacement owner keeps the original shooter's credit.
-- The ball or weapon owner writes one timestamp per broken plate. Each client uses the owner's clock offset to calculate repair time. Chips collide locally with the building and cannot push equipment or obstruct aim.
+- The player who hits a practice target records the damage and time. When the target breaks, each client uses that player's clock offset to calculate the repair time. Chips collide locally with the building and cannot push equipment or obstruct aim.
 - A sender queues up to 16 transient cues. The receiver ignores expired cues, duplicates and join history. Shot effects never enter saved trial records. Chat retains the latest 100 messages on each append.
 - Ownership changes, held/free transitions, settle transitions and one-second moving checkpoints persist in the document. Late joiners receive resting objects as well as active ones.
 - Ownership uses a Lamport epoch and peer-id tie break; motion uses a monotonically increasing sequence. Delayed packets cannot override newer ownership or motion. Durable checkpoints use separate writer keys and the same deterministic winner rule.
@@ -171,4 +177,4 @@ Use the [camera benchmark](../README.md#camera-interpolation) to replay the same
 
 ## Validation
 
-Run `npm run validate` and `npm run build`. The CLI suites cover concurrent Yjs ownership claims, delayed and invalid snapshots, late-join checkpoints, scoped resets and a [basketball throw replay](../src/gameplay/equipmentReplay.test.tsx) between two in-memory Yjs documents. The [weapon replay](../src/games/firingRange/weapons/weaponReplay.test.tsx) and range suites cover single presses and automatic fire at 30–240 FPS with stalls, reload/ammo conservation, rotated target hits, countdown/deadline boundaries, lane times and personal bests, trial restarts, late joins and concurrent starts. Browser automation is prohibited by this workspace's AGENTS.md; visual tuning and a real two-device WebRTC playthrough still require manual playtesting.
+Run `npm run validate` and `npm run build`. The CLI suites cover concurrent Yjs ownership claims, delayed and invalid snapshots, late-join checkpoints, scoped resets and a [basketball throw replay](../src/gameplay/equipmentReplay.test.tsx) between two in-memory Yjs documents. The [weapon replay](../src/games/firingRange/weapons/weaponReplay.test.tsx) and range suites cover single presses and automatic fire at 30–240 FPS with stalls, repeated reloads, movement spread, rotated target hits, countdown/deadline boundaries, wave transitions and personal bests, trial restarts, late joins and concurrent starts. Browser automation is prohibited by this workspace's AGENTS.md; visual tuning and a real two-device WebRTC playthrough still require manual playtesting.

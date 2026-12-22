@@ -1,5 +1,5 @@
 import type { ISharedWorld } from "@/engine/networking/ISharedWorld";
-import { LANES, LANE_TARGETS, TARGETS } from "@/constants/range";
+import { RANGE_MODES, TARGETS } from "@/constants/range";
 import {
   fractureAge,
   type Contact as PlateContact,
@@ -12,6 +12,7 @@ import {
   activeTrial,
   BULLSEYE_DAMAGE,
   createTrial,
+  currentTargets,
   damageAfterHit,
   finishTrial,
   hitTarget,
@@ -41,16 +42,16 @@ export class RangeTrials {
   myId = -1;
   name = "Player";
   connected = new Set<number>();
-  readonly lanes = LANES.map((): Trial | undefined => undefined);
-  // The local shooter's reservation. Other lanes are still visible to them.
-  run: Trial | undefined;
-  // A brief reply to a trial button. The HUD drops it once it expires.
+  lane: Trial | undefined;
+  get run() {
+    return this.lane?.owner === this.myId ? this.lane : undefined;
+  }
+  get indices() {
+    return currentTargets(this.lane);
+  }
   notice = "";
   noticeUntil = 0;
   resetWeapon = 0;
-  lastHitUntil = 0;
-  lastHitPoints = 0;
-  lastHitBroke = false;
   private practice?: Map<number, PracticeHit>;
   recoverUntil = 0;
   effectSequence = 0;
@@ -102,9 +103,8 @@ export class RangeTrials {
         stopTrials?.();
         stopPractice?.();
       };
-      this.lanes.fill(undefined);
-      this.run = undefined;
-      this.noticeUntil = this.lastHitUntil = 0;
+      this.lane = undefined;
+      this.noticeUntil = 0;
       this.bullets.length = 0;
       this.scored.clear();
       this.recoverUntil = 0;
@@ -146,12 +146,7 @@ export class RangeTrials {
         break;
       }
     const records = this.trials();
-    this.run = undefined;
-    for (let lane = 0; lane < LANES.length; lane++) {
-      const trial = activeTrial(records.values(), now, this.connected, lane);
-      this.lanes[lane] = trial;
-      if (trial?.owner === this.myId) this.run = trial;
-    }
+    this.lane = activeTrial(records.values(), now, this.connected);
     const mine = records.get(this.myId);
     if (!mine || mine.status !== "active") return;
     let result = mine;
@@ -171,62 +166,49 @@ export class RangeTrials {
   protected save(trial: Trial) {
     this.world?.setRecord(RANGE_SCOPE, this.myId, trial);
     if (this.run?.id === trial.id) {
-      this.run =
+      this.lane =
         trial.status === "active" || trial.status === "passed"
           ? trial
           : undefined;
-      this.lanes[trial.lane] = this.run;
     }
   }
   start(
     weapon: WeaponId | undefined,
-    lane: number,
+    mode: number,
     now = this.stepTime,
     position = this.playerPosition,
   ) {
     if (!weapon) {
       this.say("Pick up a gun first.", now);
-      return;
+      return false;
     }
-    if (!this.world || !inFiringBay(position) || !LANE_TARGETS[lane]) return;
-    const mine = this.mine;
-    const occupant = activeTrial(
-      this.trials().values(),
-      now,
-      this.connected,
-      lane,
-    );
+    if (!this.world || !inFiringBay(position) || !RANGE_MODES[mode])
+      return false;
+    const occupant = activeTrial(this.trials().values(), now, this.connected);
     if (occupant && occupant.owner !== this.myId) {
-      this.say(`${occupant.name} is using lane ${lane + 1}.`, now);
-      return;
+      this.say(`${occupant.name} is using the range.`, now);
+      return false;
     }
-    if (mine?.status === "active" && mine.end > now && mine.lane !== lane) {
-      this.say(`Finish lane ${mine.lane + 1} first.`, now);
-      return;
-    }
-    if (this.run) this.lanes[this.run.lane] = undefined;
     const trial = createTrial(
       this.myId,
       this.name,
       weapon,
-      lane,
+      mode,
       now,
-      mine?.bests,
+      this.mine?.bests,
     );
-    // Refresh just these faces. A global reset would undo friends' practice hits.
-    for (const index of LANE_TARGETS[lane]) {
-      this.world.setRecord(PLATE_SCOPE, TARGETS[index].plateId, {
-        owner: this.myId,
-        time: now,
-        damage: 0,
-      } satisfies PracticeHit);
-    }
-    this.run = trial;
+    // Practice damage is independent and resumes when the station is free.
+    this.lane = trial;
     this.save(trial);
     this.scored.clear();
-    this.lastHitUntil = this.noticeUntil = 0;
+    this.noticeUntil = 0;
     this.restock();
     this.recoverUntil = 0;
+    return true;
+  }
+  stopTrial() {
+    if (this.run?.status === "active")
+      this.save(finishTrial(this.run, "Challenge ended"));
   }
   private say(notice: string, now: number) {
     this.notice = notice;
@@ -243,11 +225,11 @@ export class RangeTrials {
     );
   }
   canAimAt(index: number) {
-    return this.lanes[TARGETS[index].lane] === this.run;
+    return this.lane === this.run && this.indices.includes(index);
   }
   /** Every consumer, including aim assist and proximity charges, sees the same faces. */
   target(index: number, now: number) {
-    const trial = this.lanes[TARGETS[index].lane];
+    const trial = this.lane;
     const target = targetAt(index, trial, now);
     if (!trial && this.world) {
       this.practice ??= this.world.records<PracticeHit>(PLATE_SCOPE);
@@ -277,7 +259,7 @@ export class RangeTrials {
   // A render frame (especially on a peer) can arrive after the carriage
   // has moved. Reconstruct the pose and inherited motion at impact.
   impact(index: number, now: number) {
-    const trial = this.lanes[TARGETS[index].lane];
+    const trial = this.lane;
     const strike = trial?.impacts?.[index];
     const at = trial && strike ? trial.start + strike.elapsed : now;
     const target = this.target(index, at);
@@ -303,15 +285,11 @@ export class RangeTrials {
     secondsPerMetre = 0,
   ) {
     let nearest: TargetHit | null = null;
-    for (const index of TARGETS.keys()) {
+    for (const index of this.indices) {
       let target = this.target(index, now);
       // Refine the crossing time on a moving/turning plane within this
       // short step. The disc, its facing and its rings are tested there.
-      if (
-        secondsPerMetre &&
-        this.lanes[TARGETS[index].lane] &&
-        TARGETS[index].lane > 0
-      ) {
+      if (secondsPerMetre && this.lane && this.lane.mode > 0) {
         for (let i = 0; i < 2; i++) {
           const nx = Math.sin(target.angle),
             nz = Math.cos(target.angle);
@@ -340,8 +318,7 @@ export class RangeTrials {
 
   protected damagePractice(index: number, now: number, hit?: TargetHit) {
     const target = this.target(index, now);
-    if (!this.world || !target.visible || this.lanes[TARGETS[index].lane])
-      return false;
+    if (!this.world || !target.visible || this.lane) return;
     // A proximity blast shatters the whole face, just as in a trial.
     const damage = hit ? damageAfterHit(target.damage, hit) : TARGET_HP;
     const holes = hit && holesAfterHit(target.holes, hit, damage);
@@ -352,21 +329,21 @@ export class RangeTrials {
       ...(hit && { contact: hit.contact }),
       ...(holes && { holes }),
     } satisfies PracticeHit);
-    return damage === TARGET_HP;
   }
 
-  protected credit(hit: TargetHit, now: number, scoring: boolean) {
+  protected credit(
+    hit: TargetHit,
+    now: number,
+    scoring: boolean,
+    weapon: WeaponId,
+  ) {
     if (!this.canAimAt(hit.index) || (this.run && !scoring)) return;
-    this.lastHitUntil = now + 0.2;
-    this.lastHitPoints = scoring ? hit.points : 0;
-    if (!this.run) {
-      this.lastHitBroke = this.damagePractice(hit.index, now, hit);
-    } else {
-      const trial = recordShot(this.run, [hit], now, false);
-      this.lastHitBroke = trial.damage[hit.index] === TARGET_HP;
-      this.save(trial);
-    }
-    return hit.damage === BULLSEYE_DAMAGE ? "bullseye" : "target";
+    // Classify the strike before applying the rifle damage multiplier.
+    const bullseye = hit.damage === BULLSEYE_DAMAGE;
+    if (weapon === "b36") hit.damage *= 2;
+    if (this.run) this.save(recordShot(this.run, [hit], now, false));
+    else this.damagePractice(hit.index, now, hit);
+    return bullseye ? "bullseye" : "target";
   }
 
   // Count attempts when fired, even if the timer expires during flight.
@@ -378,6 +355,4 @@ export class RangeTrials {
     this.save(recordShot(this.run, [], now));
     return true;
   }
-
-  /** Instant contact for the pistol whip. */
 }

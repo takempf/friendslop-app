@@ -7,6 +7,7 @@ import {
   SRGBColorSpace,
   Vector3,
   type Texture,
+  type Color,
 } from "three";
 import { rooms, type Room, type Finish } from "@/world/summit/layout";
 import { signal } from "./markings";
@@ -130,13 +131,14 @@ function reflectionAtlas(room: Room, height: number) {
   return atlas;
 }
 
-export function roomProbe(room: Room, floor: Texture) {
+export function roomProbe(room: Room, floor: Texture, tint: Color) {
   const {
     center: [x, , z],
     size: [w, , d],
   } = room.floor;
   const h = room.ceiling;
   const uniforms = {
+    roomTint: { value: tint },
     roomCenter: { value: new Vector3(x, h / 2, z) },
     roomExtent: { value: new Vector3(w / 2, h / 2, d / 2) },
     roomAtlas: { value: reflectionAtlas(room, h) },
@@ -157,6 +159,16 @@ export const roomProjection = /* glsl */ `
   uniform vec3 roomCenter;
   uniform vec3 roomExtent;
   uniform sampler2D roomAtlas;
+  uniform vec3 roomTint;
+
+  // The atlas is static. Tint its lit surfaces at sample time, preserving
+  // the sky behind glazing and a little residual light on the walls.
+  vec4 roomSample(vec2 uv, float level) {
+    vec4 tile = textureLod(roomAtlas, uv, level);
+    float lit = mix(.72, 1., smoothstep(.35, .85, tile.g));
+    tile.rgb *= mix(vec3(1.), roomTint, lit * smoothstep(.25, 1., tile.a));
+    return tile;
+  }
 
   vec3 roomHit(vec3 point, vec3 direction, float border) {
     vec3 local = clamp(point-roomCenter,-roomExtent,roomExtent);

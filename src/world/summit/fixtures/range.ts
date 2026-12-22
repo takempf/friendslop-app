@@ -1,18 +1,17 @@
 import {
   impactBay,
   impactPanels,
-  LANES,
+  RANGE_MODES,
   RANGE,
   RANGE_DESK,
   TARGETS,
 } from "@/constants/range";
 import { RANGE_STANDS } from "@/constants/weaponStands";
 import { weaponStands } from "./weaponStands";
-import { controlDesk } from "./controlDesk";
+import { screenStand } from "./controlDesk";
 import type { Room } from "@/world/summit/layout";
-import { gates, lightTray, rangeBase, rangeStrip } from "./fixtures";
+import { ceilingRod, gates, rangeBase, rangeStrip } from "./fixtures";
 import { flutedBand, fluteInset } from "@/world/summit/architecture/fluting";
-import { mountPlates } from "@/world/summit/plates";
 
 const {
   back,
@@ -25,6 +24,7 @@ const {
   ceiling,
   railHeight,
   laneWidth,
+  counterHeight,
 } = RANGE;
 const length = entrance - back;
 const mid = (back + entrance) / 2;
@@ -59,13 +59,8 @@ function baseboards(room: Room, at: (inset: number) => number, side: number) {
   }
 }
 
-// The same 12 m structural bays carry the side-wall ribs and the light wells.
+// The 12 m structural bays carry the side-wall ribs.
 function shell(room: Room) {
-  room.solid(
-    "concrete",
-    [center, ceiling + 0.2, mid],
-    [halfWidth * 2, 0.4, length],
-  );
   for (const s of [-1, 1] as const) {
     const at = (d: number) => center + s * (halfWidth - d);
     const sill = 5.51;
@@ -118,18 +113,6 @@ function shell(room: Room) {
       room.solid("concrete", [at(0), panelY, z], [0.4, panelHeight, 0.35]);
     for (let z = back + 6; z < entrance; z += 12) panel(z, 11.3, 72);
   }
-  for (let z = back + 6; z < entrance; z += 12) {
-    // Broad, flush fields of light leave strips of uninterrupted soffit.
-    for (const s of [-1, 1])
-      lightTray(
-        room,
-        center + s * 5.5,
-        ceiling + 0.075,
-        z,
-        6,
-        z > firingLine ? 6 : 3,
-      );
-  }
   room.solid(
     "concrete",
     [center, ceiling / 2, back],
@@ -141,19 +124,18 @@ function shell(room: Room) {
     [center, 3.35, back + 0.55],
     [2 * halfWidth - 1, 6.7, 0.5],
   );
-  for (const x of LANES) {
-    for (let j = 0; j < 10; j++) {
-      const y = 0.2 + j * 0.62;
-      room.beam(
-        "obsidian",
-        [x, y, back + 0.8],
-        [x, y + 0.61, back + 1.03],
-        laneWidth - 0.05,
-        0.075,
-      );
-    }
-    room.trim("cool", [x, 6.54, back + 0.88], [laneWidth - 0.12, 0.065, 0.18]);
+  const width = 2 * halfWidth - 1;
+  for (let j = 0; j < 10; j++) {
+    const y = 0.2 + j * 0.62;
+    room.beam(
+      "obsidian",
+      [center, y, back + 0.8],
+      [center, y + 0.61, back + 1.03],
+      width,
+      0.075,
+    );
   }
+  room.trim("cool", [center, 6.54, back + 0.88], [width, 0.065, 0.18]);
   room.solid(
     "concrete",
     [center, 0.21, back + 0.91],
@@ -161,19 +143,24 @@ function shell(room: Room) {
   );
 }
 
-function rail(room: Room, x: number, z: number) {
+// A continuous cross rail lets each trolley travel with its suspension.
+function rail(room: Room, z: number) {
+  const width = 2 * (halfWidth - pierInset);
   for (const s of [-1, 1]) {
-    const u = z + s * 2.33;
-    room.trim(
+    const x = center + s * (width / 2 - 0.35);
+    ceilingRod(room, [x, railHeight + 0.19, z], 0.012);
+    room.taper("steel", [x, ceiling - 0.06, z], [x, ceiling, z], 0.05, 0.08, 8);
+    room.taper(
       "steel",
-      [x, (ceiling + railHeight) / 2, u],
-      [0.075, ceiling - railHeight, 0.075],
+      [x, railHeight + 0.19, z],
+      [x, railHeight + 0.28, z],
+      0.055,
+      0.035,
+      8,
     );
-    room.trim("aluminum", [x, ceiling - 0.12, u], [0.33, 0.24, 0.33]);
-    room.trim("steel", [x, railHeight + 0.12, u], [0.28, 0.32, 0.24]);
   }
-  room.trim("steel", [x, railHeight + 0.1, z], [0.19, 0.2, 4.8]);
-  room.trim("aluminum", [x, railHeight, z], [0.26, 0.05, 4.75]);
+  room.trim("steel", [center, railHeight + 0.1, z], [width, 0.2, 0.19]);
+  room.trim("aluminum", [center, railHeight, z], [width, 0.05, 0.26]);
 }
 
 function firingLineFixtures(room: Room) {
@@ -182,7 +169,7 @@ function firingLineFixtures(room: Room) {
   const dividerDepth = 2.44;
   const radius = 0.035;
   // Align the downrange faces and butt each counter into its dividers.
-  for (const offset of [-1.5, -0.5, 0.5, 1.5]) {
+  for (const offset of [-0.5, 0.5]) {
     const x = center + offset * laneWidth;
     const divider = room.solid(
       "obsidian",
@@ -191,24 +178,18 @@ function firingLineFixtures(room: Room) {
     );
     divider.roundedEdge = { side: "top", faces: "all", radius };
   }
-  for (const x of LANES) {
-    const counter = room.solid(
-      "obsidian",
-      [x, 0.55, firingLine],
-      [laneWidth - thickness, 1.1, depth],
-    );
-    counter.roundedEdge = { side: "top", faces: "both", radius };
+  const counter = room.solid(
+    "obsidian",
+    [center, counterHeight / 2, firingLine],
+    [laneWidth - thickness, counterHeight, depth],
+  );
+  counter.roundedEdge = { side: "top", faces: "both", radius };
+  screenStand(room, RANGE_DESK, counterHeight, true);
 
-    // Suspended lane signs.
-    for (const s of [-1, 1])
-      room.trim(
-        "steel",
-        [x + 1.49 * s, (ceiling + 4.32) / 2, firingLine],
-        [0.045, ceiling - 4.32, 0.045],
-      );
-    room.trim("obsidian", [x, 4.05, firingLine], [3.26, 0.64, 0.2]);
-    room.trim("cool", [x, 3.72, firingLine], [2.94, 0.034, 0.13]);
-  }
+  for (const s of [-1, 1])
+    ceilingRod(room, [center + 1.49 * s, 4.32, firingLine]);
+  room.trim("obsidian", [center, 4.05, firingLine], [3.26, 0.64, 0.2]);
+  room.trim("cool", [center, 3.72, firingLine], [2.94, 0.034, 0.13]);
 }
 
 // Reusable sample faces sit proud of the steel backstop so shots near
@@ -264,9 +245,8 @@ export function materialSamples(room: Room) {
 export function fitRange(room: Room) {
   shell(room);
   materialSamples(room);
-  controlDesk(room, RANGE_DESK);
   firingLineFixtures(room);
   weaponStands(room, RANGE_STANDS);
-  for (const { x, z } of TARGETS) rail(room, x, z);
-  mountPlates(room);
+  const faces = [...TARGETS, ...RANGE_MODES.flatMap((mode) => mode.targets)];
+  for (const z of new Set(faces.map((face) => face.z))) rail(room, z);
 }

@@ -41,8 +41,12 @@ const challengeBalls: EquipmentDefinition[] = CHALLENGE_BALL_IDS.map((id) => ({
 }));
 
 // IDs 8–15 and 22 are retired. Never shift a live network identity into an old slot.
-const FIRST_GUN_ID = 16;
-const heights = [1.06, 1.141, 1.105];
+const racks = {
+  falcon9: { first: 16, lab: 23, height: 1.06, spacing: 1 },
+  dragon: { first: 18, lab: 24, height: 1.141, spacing: 1 },
+  cmp150: { first: 20, lab: 25, height: 1.105, spacing: 1 },
+  b36: { first: 26, lab: 28, height: 1.072, spacing: 1.28 },
+};
 // Centre each silhouette on its light table with the barrel to the viewer's right.
 function gun(
   id: number,
@@ -65,20 +69,20 @@ function gun(
       : new Quaternion(0, -Math.SQRT1_2, 0, Math.SQRT1_2),
   };
 }
-const rangeGuns = RANGE_STANDS.flatMap(({ weapon, x, z, side }, i) =>
+const rangeGuns = RANGE_STANDS.flatMap(({ weapon, x, z, side }) =>
   [0, 1].map((copy) =>
     gun(
-      FIRST_GUN_ID + i * 2 + copy,
+      racks[weapon].first + copy,
       weapon,
-      x + (copy - 0.5),
-      heights[i],
+      x + (copy - 0.5) * racks[weapon].spacing,
+      racks[weapon].height,
       z,
       side,
     ),
   ),
 );
-export const LAB_GUNS = LAB_STANDS.map(({ weapon, x, z, side }, i) =>
-  gun(23 + i, weapon, x, heights[i], z, side),
+export const LAB_GUNS = LAB_STANDS.map(({ weapon, x, z, side }) =>
+  gun(racks[weapon].lab, weapon, x, racks[weapon].height, z, side),
 );
 export const GUNS = [...rangeGuns, ...LAB_GUNS];
 

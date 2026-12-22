@@ -15,7 +15,7 @@ import {
   SHOT_SCOPE,
 } from "@/gameplay/impacts/events";
 import { flightPosition, MAX_DISTANCE } from "./ballistics/ballistics";
-import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
+import { isWeapon, WEAPONS } from "@/gameplay/equipment/weapons";
 import { useRangeSession } from "./FiringRangeProvider";
 import {
   ImpactParticles,
@@ -26,6 +26,13 @@ import { StoneChunks } from "@/gameplay/impacts/StoneChunks";
 // Retain overlapping volleys for the longer stone dust fade.
 const capacity = 144;
 const trailSeconds = 0.022;
+const actionWindow = 0.3;
+const shotProfiles = {
+  falcon9: "pistol",
+  dragon: "rifle",
+  cmp150: "smg",
+  b36: "heavy",
+} as const;
 type Effect = {
   start?: number;
   origin: Vector3;
@@ -36,9 +43,6 @@ type Effect = {
   pendingChunks?: boolean;
   explosion: boolean;
 };
-function isWeapon(value: unknown): value is WeaponId {
-  return value === "falcon9" || value === "cmp150" || value === "dragon";
-}
 function point(value: unknown): value is [number, number, number] {
   return (
     Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
@@ -136,7 +140,10 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           item.stop = time;
         } else if (point(velocity)) {
           item.velocity.fromArray(velocity);
-          if (item.origin.distanceToSquared(cameraPosition.current) <= 400)
+          if (
+            weapon !== "b36" &&
+            item.origin.distanceToSquared(cameraPosition.current) <= 400
+          )
             casings.eject(
               id,
               time,
@@ -151,7 +158,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
             time + MAX_DISTANCE / WEAPONS[weapon].speed,
           );
         }
-        // The far target is 50 m downrange before accounting for lane offset.
+        // An explosion can originate anywhere downrange.
         const audibleDistance = item.explosion ? MAX_DISTANCE : 50;
         if (
           age <= 0.3 &&
@@ -160,26 +167,48 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         )
           audioManager.playWeaponSound(
             from,
-            item.explosion
-              ? "explosion"
-              : weapon === "falcon9"
-                ? "pistol"
-                : weapon === "dragon"
-                  ? "rifle"
-                  : "smg",
+            item.explosion ? "explosion" : shotProfiles[weapon],
           );
       },
     );
-    const reload = world.listen(RELOAD_SCOPE, ({ time, from, weapon }) => {
-      if (
-        typeof time === "number" &&
-        Math.abs(range.now() - time) <= 0.3 &&
-        point(from) &&
-        isWeapon(weapon) &&
-        cameraPosition.current.distanceToSquared(head.fromArray(from)) < 400
-      )
-        audioManager.playReload(from, weapon === "falcon9");
-    });
+    const reload = world.listen(
+      RELOAD_SCOPE,
+      ({ id, time, from, weapon, action, forward, right, shooterVelocity }) => {
+        if (
+          typeof time !== "number" ||
+          !Number.isFinite(time) ||
+          Math.abs(range.now() - time) > actionWindow ||
+          !point(from) ||
+          !isWeapon(weapon) ||
+          cameraPosition.current.distanceToSquared(head.fromArray(from)) >= 400
+        )
+          return;
+        if (weapon !== "b36")
+          return audioManager.playReload(from, weapon === "falcon9");
+        if (typeof id !== "string" || active.has(id)) return;
+        // Tag the short-lived action as seen even if its packet is repeated.
+        effect(id).stop = time + actionWindow;
+        if (action === "eject" && point(forward) && point(right)) {
+          casings.eject(
+            id,
+            time,
+            weapon,
+            head,
+            tail.fromArray(forward),
+            right,
+            point(shooterVelocity) ? shooterVelocity : undefined,
+          );
+          audioManager.playReload(from, "eject");
+        } else if (
+          action === "single" ||
+          action === "align" ||
+          action === "clip" ||
+          action === "reset" ||
+          action === "shut"
+        )
+          audioManager.playReload(from, action);
+      },
+    );
     const stop = world.listen(
       IMPACT_SCOPE,
       ({

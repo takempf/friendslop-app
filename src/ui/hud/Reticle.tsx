@@ -118,7 +118,7 @@ export function Reticle(): JSX.Element {
             r="8.5"
             fill="none"
             stroke="white"
-            strokeWidth="3"
+            strokeWidth="1.5"
           />
         </svg>
       </div>

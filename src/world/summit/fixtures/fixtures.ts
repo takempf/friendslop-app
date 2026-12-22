@@ -69,9 +69,17 @@ export const rangeBase = 0.2;
 export const rangePanel = 2.4;
 export const rangeStrip = { height: rangeBase + 2 * rangePanel, inset: 0.45 };
 
-// Fields of flush 1.5 m diffusers. The same dimensions drive the
-// baked light on the concrete and floor, including the gap between fields.
+// The same footprints drive the ceiling fixtures, area lights and baked spill.
+export const panelPitch = 1.5;
+export const panelSeam = 0.045;
 export const panelBanks = {
+  range: {
+    centers: [[RANGE.x, (RANGE.entrance + RANGE.back) / 2]],
+    columns: 5,
+    // Leave three metres of concrete at each end of the continuous diffuser.
+    rows: (RANGE.entrance - RANGE.back - 6) / panelPitch,
+    height: RANGE.ceiling,
+  },
   lab: {
     centers: [
       [(LAB.entrance + LAB.hall) / 2, LAB.z],
@@ -89,14 +97,9 @@ export const panelBanks = {
     height: LAB.ceiling,
   },
   court: {
-    centers: [
-      [COURT.x - 8.25, COURT.z - 5.25],
-      [COURT.x + 8.25, COURT.z - 5.25],
-      [COURT.x - 8.25, COURT.z + 5.25],
-      [COURT.x + 8.25, COURT.z + 5.25],
-    ],
-    columns: 10,
-    rows: 6,
+    centers: [[COURT.x, COURT.z]],
+    columns: 21,
+    rows: 13,
     height: courtHeight,
   },
   atrium: {
@@ -109,11 +112,14 @@ export const panelBanks = {
     height: 10,
   },
 } as const;
-export const panelPitch = 1.5;
-export const panelSeam = 0.045;
+
+// Smooth radial normals keep a narrow highlight on just eight sides.
+export function ceilingRod(room: Room, foot: Point, radius = 0.008) {
+  const [x, , z] = foot;
+  room.taper("aluminum", foot, [x, room.ceiling, z], radius, radius, 8);
+}
 
 export function ceilingPanels(room: Room) {
-  if (room.zone === "range") return;
   const { centers, columns, rows, height } = panelBanks[room.zone];
   // Overlap the court's beveled lintels so the sky can't leak through the joint.
   const overlap = room.zone === "court" ? 0.08 : 0;
@@ -136,7 +142,7 @@ export function ceilingPanels(room: Room) {
     lightTray(room, u, height + 0.08, v, columns, rows);
 }
 
-export function lightTray(
+function lightTray(
   room: Room,
   x: number,
   y: number,
@@ -168,8 +174,7 @@ export function lightTray(
       restitution: 0.5,
     });
   }
-  // One continuous face keeps subpixel seams from disappearing between
-  // separate panels. Match the emitter and leave the outer reveal intact.
+  // The shader draws panel seams on a single face lit by one area light.
   const width = w - panelSeam,
     depth = d - panelSeam;
   room.diffusers.push({
