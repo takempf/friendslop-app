@@ -156,6 +156,11 @@ function blend(out: Conditions, a: Conditions, b: Conditions, t: number) {
 
 // Whole repeats of the noise volume and the precipitation volumes.
 const period = 69120;
+// Atlas et al. (1973), terminal velocity in still air (m/s) for the
+// four visible drop diameters in millimetres, smallest to largest.
+export const rainSpeeds = [2, 3, 4, 5].map(
+  (diameter) => 9.65 - 10.3 * Math.exp(-0.6 * diameter),
+);
 const strikeIntervalMs = 31_000;
 const flashPeakMs = 16;
 const flashFadeMs = 144;
@@ -175,6 +180,7 @@ export class Weather {
   readonly air = new Vector4(); // extinction, mist, layer top, drift
   readonly surface = new Vector4(); // wetness, snow cover, wind, rain
   readonly motion = new Vector4(); // wrapped time, integrated wind, rain, snow
+  readonly rainTravel = new Vector4(); // metres fallen, wrapped to the local volume
 
   constructor(seed = 8846, mode: WeatherMode = "auto") {
     this.fronts = schedule(seed);
@@ -298,5 +304,9 @@ export class Weather {
     this.air.set(w.veil, w.mist, -58 + 117 * w.mist, this.distance);
     this.surface.set(w.wet, w.dust, (w.wind * gust) / 14, w.rain);
     this.motion.set(time, this.distance % 512, w.rain, w.snow);
+    // Fractional speeds don't repeat on the snow clock. Wrap distance in
+    // double precision before sending the small offsets to the GPU.
+    for (let i = 0; i < rainSpeeds.length; i++)
+      this.rainTravel.setComponent(i, mod((epoch / 1000) * rainSpeeds[i], 64));
   }
 }

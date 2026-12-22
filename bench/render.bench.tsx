@@ -18,6 +18,7 @@ import {
   route,
   startTime,
   scenes,
+  environmentScenes,
 } from "@/benchmark/route";
 import { report, type Sample } from "@/benchmark/report";
 import { runUncapped } from "@/benchmark/uncapped";
@@ -34,12 +35,24 @@ test("Summit gameplay frame budget", async () => {
     throw Error("Invalid BENCH_WEATHER");
   const initial = condition === "transition" ? "clear" : condition;
   const windowsOnly = process.env.BENCH_WINDOWS === "1";
+  const environmentOnly = process.env.BENCH_ENVIRONMENT === "1";
+  if (
+    environmentOnly &&
+    (windowsOnly ||
+      materialsOnly ||
+      checkWood ||
+      process.env.BENCH_WEATHER ||
+      process.env.BENCH_TIME_MS)
+  )
+    throw Error("BENCH_ENVIRONMENT uses its own views, weather and time.");
   const review = process.env.WEATHER_REVIEW === "1";
-  const views = windowsOnly
-    ? (["windows"] as const)
-    : materialsOnly
-      ? impactPanels.map((p) => p.id)
-      : scenes;
+  const views = environmentOnly
+    ? environmentScenes
+    : windowsOnly
+      ? (["windows"] as const)
+      : materialsOnly
+        ? impactPanels.map((p) => p.id)
+        : scenes;
   if (windowsOnly && (materialsOnly || checkWood))
     throw Error("BENCH_WINDOWS only measures the moving court window view.");
   if (materialsOnly && checkWood)
@@ -121,19 +134,18 @@ test("Summit gameplay frame budget", async () => {
       palette.mockClear();
       building.mockClear();
       ready = false;
-      const run = new Replay();
       const weather = new Weather(seed, initial);
+      const run = new Replay(weather);
       if (condition === "transition") {
         weather.update(start);
         weather.select("storm");
-        run.skyTime = () => start + run.frame.progress * 6000;
+        run.epoch = () => start + run.frame.progress * 6000;
       } else if (process.env.BENCH_TIME_MS)
-        run.skyTime = () => start + run.frame.seconds * 1000;
+        run.epoch = () => start + run.frame.seconds * 1000;
       const store = root.render(
         <Suspense fallback={null} key={pass}>
           <BenchmarkScene
             run={run}
-            weather={weather}
             sceneHeight={height}
             outputHeight={height}
           />
@@ -177,7 +189,7 @@ test("Summit gameplay frame budget", async () => {
     ];
     if (!materialsOnly)
       batches.push("range:bullet-holes", "props:wrapped-breaks");
-    if (windowsOnly) batches.length = 0;
+    if (windowsOnly || environmentOnly) batches.length = 0;
     const pending = new Map(
       batches.map((name) => [name, state.scene.getObjectByName(name)!]),
     );
@@ -240,26 +252,30 @@ test("Summit gameplay frame budget", async () => {
     );
     const result = report(samples, views);
     console.log("Startup", startup);
-    console.table(firstHits);
+    if (batches.length) console.table(firstHits);
     expect([...pending.keys()]).toEqual([]);
-    const verify = (replay: InstanceType<typeof Replay>) =>
-      windowsOnly
-        ? replay.results
-        : materialsOnly
-          ? replay.verifyMaterials()
-          : replay.verify();
+    const verify = (replay: InstanceType<typeof Replay>) => {
+      if (environmentOnly) return { environment: replay.environment.verify() };
+      if (windowsOnly) return replay.results;
+      if (materialsOnly) return replay.verifyMaterials();
+      return replay.verify();
+    };
     const gameplay = verify(run);
-    console.table(
-      Object.entries(gameplay.materials).map(([panel, { burst, settled }]) => ({
-        panel,
-        hits: burst.hits,
-        sprays: burst.sprays,
-        settledSprays: settled.sprays,
-        holes: settled.holes,
-        breaks: settled.breaks,
-      })),
-    );
-    if (!materialsOnly && !windowsOnly) {
+    if (environmentOnly) console.log("Environment", gameplay);
+    if (!windowsOnly && !environmentOnly)
+      console.table(
+        Object.entries(run.results.materials).map(
+          ([panel, { burst, settled }]) => ({
+            panel,
+            hits: burst.hits,
+            sprays: burst.sprays,
+            settledSprays: settled.sprays,
+            holes: settled.holes,
+            breaks: settled.breaks,
+          }),
+        ),
+      );
+    if (!materialsOnly && !windowsOnly && !environmentOnly) {
       console.log("Gameplay", gameplay);
       console.log("First wood break CPU submit (ms)", firstBreakSubmitMs);
     }

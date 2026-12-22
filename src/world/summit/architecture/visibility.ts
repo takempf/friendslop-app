@@ -37,7 +37,8 @@ const doors = {
 };
 export const windows = rooms.flatMap((room) =>
   room.pieces.flatMap((piece) =>
-    "bays" in piece
+    // The glass impact sample is backed by steel inside the range.
+    "bays" in piece && room.zone !== "range"
       ? [
           {
             zone: room.zone,

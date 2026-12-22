@@ -17,7 +17,9 @@ Storm lightning reaches full brightness immediately, holds for 16 ms and fades o
 
 Weather is cosmetic. The directional light, sky, existing low-resolution cloud pass, stars and glass horizon share the same state. Exterior distance haze and the low lake layer affect land, trees and water. The interior fog density stays fixed. Slope and grain control the temporary coating on [Broken Crescent](terrain.md). Snow and wetness are shader effects with no change to collision or traction.
 
-Rain and flakes use a shared instanced quad buffer, with at most one draw for each visible bank of windows. A zero-instance submission prepares the program on the first exterior view. Motion runs in the vertex shader. The particles fade before crossing the glass and render after the cloud composite, before glazing. No exterior draws run when both windows are hidden.
+Rain and flakes use a shared instanced quad buffer, with at most one draw for each visible bank of windows. A zero-instance submission prepares the program on the first exterior view. Only seeds for active precipitation enter the draw. The buffer keeps the original order and changes only when rain or snow starts or stops, or the quality setting changes. Motion runs in the vertex shader. The particles fade before crossing the glass and render after the cloud composite, before glazing. No exterior draws run when both windows are hidden.
+
+Visible rain uses four drop diameters from 2 to 5 mm. The [Atlas terminal velocity fit](https://journals.ametsoc.org/view/journals/atot/39/3/JTECH-D-21-0049.1.xml) gives still-air speeds of 6.55, 7.95, 8.72 and 9.14 m/s. The renderer wraps vertical travel every 64 m using real elapsed seconds. Changing the solar clock leaves the fall speed unchanged. Wind adds horizontal drift. A third of the rain seeds stay within 8 m of the glass to make nearby motion easy to see. Each streak shows about 1/60 second of travel.
 
 Nearby rain has a translucent core and a narrow highlight. Daylight computes the light color and strength once per frame from the sun or moon, lunar phase and cloud cover. The angle between the viewer, drop and light determines the highlight position and brightness.
 
@@ -36,8 +38,14 @@ Run with Node 26. Native rendering requires the optional dependencies from `npm 
 
 ```sh
 npm run validate
+npm run benchmark -- bench/rain.bench.ts
+BENCH_ENVIRONMENT=1 npm run benchmark -- bench/render.bench.tsx
 WEATHER_REVIEW=1 BENCH_WINDOWS=1 BENCH_UNCAPPED=0 npm run benchmark -- bench/terrain.bench.tsx bench/render.bench.tsx
 ```
+
+The rain test isolates one drop of each size and measures the distance it falls in one second from the rendered pixels.
+
+The [standard benchmark](../README.md#summit-frame-benchmark) includes eight environment scenes in both timing passes. `BENCH_ENVIRONMENT=1` runs just those scenes. Check `gameplay.environment` and `uncapped.gameplay.environment` in the JSON for the observed conditions. A disabled lightning effect must stay off for the replay to pass. The six-second storm scene holds the camera still through the front and the flash. The time-of-day scene uses the shared clock controls to advance from 15:00 to 23:00 and then 09:00.
 
 The review writes to `media/weather/`. The terrain sheets show six views at noon, evening and night for every condition. The game replay captures the mounted control, a clear-to-storm sequence and the facility with postprocessing. `rain-light.webp` compares the court and atrium at noon, sunset and moonlight. The terrain test compares the range doorway with and without precipitation to catch leaks beyond the glass. The replay checks that the range hides the exterior and that repeated weather and effects changes keep renderer resource counts stable after warmup.
 
@@ -46,6 +54,6 @@ BENCH_WINDOWS=1 BENCH_FRAMES=720 BENCH_UNCAPPED=0 BENCH_WEATHER=storm npm run be
 BENCH_WINDOWS=1 BENCH_UNCAPPED=0 BENCH_WEATHER=transition npm run benchmark -- bench/render.bench.tsx
 ```
 
-Use `BENCH_WEATHER=auto|clear|partly|overcast|fog|rain|storm|snow|transition`. The transition case covers six seconds from clear to storm. Set `BENCH_TIME_MS` for the starting epoch and `BENCH_WEATHER_SEED` for a repeatable schedule. The defaults are 172800 ms and 8846. Use 240000 ms for noon and 720000 ms for midnight.
+Weather and time overrides apply to the gameplay and window views. The eight environment scenes keep their own schedule. Use `BENCH_WEATHER=auto|clear|partly|overcast|fog|rain|storm|snow|transition`. The transition case covers six seconds from clear to storm. Set `BENCH_TIME_MS` for the starting epoch and `BENCH_WEATHER_SEED` for a repeatable schedule. The defaults are 172800 ms and 8846. Use 240000 ms for noon and 720000 ms for midnight.
 
 `BENCH_WINDOWS=1` isolates the moving court window shot and skips unrelated gameplay assertions. Compare 1440p against `BENCH_PRESET=Performance` or `BENCH_DISABLE=clouds`. The report includes frame, submission and GPU timings where available, draw count and renderer resource counts. `BENCH_CHECK=1` enforces the 8.33 ms p99 budget.

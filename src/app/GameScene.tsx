@@ -32,7 +32,8 @@ interface GameSceneProps {
   children?: ReactNode;
   benchmark?: {
     skyTime: () => number;
-    weather?: Daylight["weather"];
+    sky: Daylight;
+    lighting: ReturnType<typeof makePalette>["lighting"];
     now: () => number;
     player: ReactNode;
     props: RefObject<SummitProps | null>;
@@ -64,10 +65,10 @@ function LoadedScene({
 }: GameSceneProps) {
   const moonSurface = useLoader(TextureLoader, moonUrl);
   useLoader(TextureLoader, dragonMaps);
-  const [palette] = useState(makePalette);
+  const [palette] = useState(() => makePalette(benchmark?.lighting));
   const [architecture] = useState(() => createArchitecture(palette));
   useEffect(() => () => architecture.dispose(), [architecture]);
-  const [sky] = useState(() => new Daylight(benchmark?.weather));
+  const [sky] = useState(() => benchmark?.sky ?? new Daylight());
   useEffect(() => () => palette.dispose(), [palette]);
   const filtering = gameConfig.anisotropy;
   useEffect(() => palette.setAnisotropy(filtering), [palette, filtering]);

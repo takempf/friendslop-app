@@ -16,8 +16,12 @@ import { expect, it, vi } from "vitest";
 import { cacheDaylightShadows } from "./shadowCache";
 import { DAY_MS, Daylight } from "@/world/environment/sky/Daylight";
 import { rooms } from "@/world/summit/layout";
-import { glazing } from "@/world/summit/architecture/visibility";
-import { configureDaylightShadow, daylightDistance } from "./windowLight";
+import { facilityView, glazing } from "@/world/summit/architecture/visibility";
+import {
+  configureDaylightShadow,
+  daylightDistance,
+  daylightInView,
+} from "./windowLight";
 
 it("fits every window and the full depth of both wings at sun and moon angles", () => {
   const light = new DirectionalLight();
@@ -146,6 +150,54 @@ it("reuses the sun map until the light moves half a texel from its last draw", (
   cleanup();
   expect(scene.onBeforeRender).toBe(previous);
   expect(light.shadow.autoUpdate).toBe(true);
+});
+
+it("keeps the beam through doors and behind a player facing away from the glass", () => {
+  const light = new DirectionalLight();
+  const camera = new PerspectiveCamera(50, 1, 0.1, 2600);
+  const lit = () => daylightInView(facilityView(camera).frustum, light);
+  camera.position.set(6, 1.8, -60);
+  camera.lookAt(6, 0, -90);
+  light.position.set(0, 1, 1);
+  expect(lit()).toBe(false);
+  light.position.set(0, 0.04, 1);
+  expect(lit()).toBe(true);
+  camera.position.set(6, 1.8, 11);
+  camera.lookAt(6, 0, 9);
+  light.position.set(0, 1, 1);
+  expect(facilityView(camera).exterior).toBe(false);
+  expect(lit()).toBe(true);
+  light.position.set(-1, 1, -1);
+  expect(lit()).toBe(false);
+  camera.position.set(-34, 1.8, -20);
+  camera.lookAt(-38, 1, -20);
+  light.position.set(1, 0.05, 0);
+  expect(lit()).toBe(true);
+});
+
+it("defers moving shadows outside the beam and refreshes on the first visible frame", () => {
+  const { scene, light, caster, frame, camera, cleanup } = setup();
+  cleanup();
+  light.castShadow = true;
+  const detach = cacheDaylightShadows(scene, light, {
+    camera,
+    renderer: { getRenderTarget: () => null } as unknown as WebGLRenderer,
+    casters: new Scene(),
+  });
+  camera.position.set(6, 1.8, -60);
+  camera.lookAt(6, 1.8, -90);
+  expect(frame()).toBe(true);
+  caster.position.x += 1;
+  expect(frame()).toBe(false);
+  camera.lookAt(6, 1, 10);
+  expect(frame()).toBe(true);
+  expect(frame()).toBe(false);
+  camera.lookAt(6, 1.8, -90);
+  light.position.z += 2;
+  expect(frame()).toBe(false);
+  camera.lookAt(6, 1, 10);
+  expect(frame()).toBe(true);
+  detach();
 });
 
 it("refreshes immediately for moving, hidden, reappearing or removed casters", () => {

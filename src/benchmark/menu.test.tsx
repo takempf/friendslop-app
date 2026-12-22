@@ -136,7 +136,9 @@ it("links to the display benchmark and updates Graphics only after a complete ru
       dummies: 5,
       barrels: 9,
       detonations: 3,
+      edgeFracture: true,
       materials: {},
+      environment: new Replay().environment.checks,
     });
     history.replaceState(null, "", link.href);
     vi.spyOn(performance, "now").mockImplementation(() => time);
@@ -213,6 +215,9 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     const table = page.querySelector('[aria-label="Uncapped rendering"]');
     expect(table?.textContent).toContain("Pachinko");
     expect(table?.textContent).toContain("Explosive barrels");
+    expect(table?.textContent).toContain("Clear to storm");
+    expect(table?.textContent).toContain("Room lights");
+    expect(table?.textContent).toContain("Sunset and sunrise");
     expect(table?.textContent).toContain("Target practice");
     expect(table?.textContent).toContain(fps);
     expect(table?.textContent).toContain(`${(elapsed / 1000).toFixed(3)} s`);

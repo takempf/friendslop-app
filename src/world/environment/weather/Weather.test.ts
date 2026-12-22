@@ -1,5 +1,10 @@
+import { randomStream } from "@/world/summit/architecture/geometry";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { Matrix4, PerspectiveCamera } from "three";
+import {
+  type InstancedBufferAttribute,
+  Matrix4,
+  PerspectiveCamera,
+} from "three";
 import { facilityView, windows } from "@/world/summit/architecture/visibility";
 import { DAY_MS, Daylight } from "../sky/Daylight";
 import { windowZ } from "../terrain/grid";
@@ -13,6 +18,7 @@ function sample(w: Weather, at: number) {
     condition: w.condition,
     ...w.current,
     motion: w.motion.toArray(),
+    rainTravel: w.rainTravel.toArray(),
     clouds: w.clouds.toArray(),
     sky: w.sky.toArray(),
     air: w.air.toArray(),
@@ -182,6 +188,32 @@ it("preserves clear daylight, suppresses glare in storms and keeps the local fla
   expect(storm.sun.y).toBeCloseTo(-0.8);
 });
 
+it.each([30, 60, 120])(
+  "keeps physical rain speed across clock and volume wraps at %i Hz",
+  (hz) => {
+    const sky = new Daylight(new Weather(4, "rain"));
+    const rain = createPrecipitation(sky);
+    onTestFinished(() => rain.dispose());
+    const { rainTravel } = sky.weather;
+    for (const mesh of [...rain.meshes, rain.sheets])
+      expect(mesh.material.uniforms.rainTravel.value).toBe(rainTravel);
+    const start = 1_800_000_000_000 - 500;
+    const expected = [6.548, 7.947, 8.716, 9.137];
+    sky.update(start);
+    sky.clock.seek(23 * 60);
+    const previous = rainTravel.clone();
+    for (let frame = 1; frame <= hz; frame++) {
+      sky.update(start + (frame * 1000) / hz);
+      for (const [i, speed] of expected.entries()) {
+        const distance =
+          (rainTravel.getComponent(i) - previous.getComponent(i) + 64) % 64;
+        expect(distance * hz).toBeCloseTo(speed, 2);
+      }
+      previous.copy(rainTravel);
+    }
+  },
+);
+
 it("lights transparent rain with the current sun or moon and fades the sheen on a moonless night", () => {
   const sky = new Daylight(new Weather(4, "rain"));
   const rain = createPrecipitation(sky);
@@ -283,4 +315,50 @@ it("bounds precipitation to the visible exterior, shares buffers and drops the d
   rain.update(facilityView(camera), "medium");
   expect(visible()).toEqual([]);
   expect(sheets.visible).toBe(false);
+});
+
+it("submits exactly the original visible seeds in order, without uploads during steady precipitation", () => {
+  const sky = new Daylight(new Weather(4, "rain"));
+  const rain = createPrecipitation(sky);
+  onTestFinished(() => rain.dispose());
+  const camera = new PerspectiveCamera(65, 16 / 9, 0.1, 2600);
+  camera.position.set(6, 1.8, 11);
+  camera.lookAt(6, 2, 50);
+  const view = facilityView(camera);
+  const { geometry } = rain.meshes[0];
+  const seed = geometry.getAttribute("seed") as InstancedBufferAttribute;
+  const random = randomStream(369);
+  const original = Float32Array.from({ length: 4 * 16800 }, random);
+  let now = 0;
+  for (const [quality, size] of [
+    ["high", 16800],
+    ["medium", 10400],
+    ["low", 4800],
+  ] as const) {
+    for (const mode of ["rain", "snow"] as const) {
+      sky.weather.select(mode);
+      now += 20000;
+      sky.update(now);
+      rain.update(view, quality);
+      const expected = original
+        .slice(0, size * 4)
+        .filter(
+          (_, i) => original[i - (i % 4) + 3] >= 0.51 === (mode === "snow"),
+        );
+      expect(geometry.instanceCount).toBe(expected.length / 4);
+      expect(seed.array.slice(0, expected.length)).toEqual(expected);
+      const version = seed.version;
+      now += 100;
+      sky.update(now);
+      rain.update(view, quality);
+      expect(seed.version).toBe(version);
+    }
+    // New rain starts just before the last snow fades.
+    sky.weather.select("rain");
+    now += 2400;
+    sky.update(now);
+    rain.update(view, quality);
+    expect(geometry.instanceCount).toBe(size);
+    expect(seed.array.slice(0, size * 4)).toEqual(original.slice(0, size * 4));
+  }
 });

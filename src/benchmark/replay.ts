@@ -25,10 +25,13 @@ import { WEAPONS } from "@/gameplay/equipment/weapons";
 import {
   burstTime,
   checkPanel,
+  hasEdgeFracture,
   materialBurst,
   panelEffects,
   type PanelResult,
 } from "./materials";
+import { EnvironmentReplay } from "./environment";
+import type { Weather } from "@/world/environment/weather/Weather";
 import { timber } from "./timber";
 
 const pistol = GUNS.find((g) => g.variant === "falcon9")!.id;
@@ -48,11 +51,16 @@ const fireTicks: Partial<Record<Segment, number[]>> = {
   articulation: [39],
   pachinko: [30, 63, ...DROP_SLOTS.map((_, i) => 111 + 42 * i)],
   blast: [36, 138],
+  edge: [36],
 };
 
 // The renderer supplies poses at 120 Hz. Deliver each button edge once on
 // the 60 Hz physics clock, regardless of GPU stalls or display refresh.
 export class Replay {
+  readonly environment: EnvironmentReplay;
+  constructor(weather?: Weather) {
+    this.environment = new EnvironmentReplay(weather);
+  }
   readonly props: { current: SummitProps | null } = { current: null };
   readonly input = createEmptyFrame();
   readonly results = {
@@ -74,6 +82,7 @@ export class Replay {
     dummies: 0,
     barrels: 0,
     detonations: 0,
+    edgeFracture: false,
     materials: {} as Record<string, PanelResult>,
   };
   private readonly previous = new Vector3();
@@ -85,9 +94,11 @@ export class Replay {
   private station = 0;
   private panel?: (typeof impactPanels)[number];
   private burst?: PanelResult["burst"];
+  private environmentTime?: number;
   frame!: RouteFrame;
   now = () => performance.timeOrigin / 1000 + this.frame.seconds;
-  skyTime = () => this.frame.skyTime;
+  epoch = () => this.frame.skyTime;
+  skyTime = () => this.environmentTime ?? this.epoch();
   prepare = (camera: Camera, frame: RouteFrame) => {
     if (frame.progress === 0) {
       this.station = 0;
@@ -95,6 +106,7 @@ export class Replay {
       this.burst = undefined;
     }
     this.frame = frame;
+    this.environmentTime = this.environment.prepare(frame);
     setShot(camera, frame);
   };
 
@@ -169,6 +181,7 @@ export class Replay {
       // Top off the same rifle after shooting the shelf, before dropping it.
       if (shot === "load" && t === 130) edge("reload");
       if (shot === "blast" && t === 154) edge("reload");
+      if (shot === "edge" && t === 100) interact();
       // The standalone material run starts empty-handed.
       if (this.panel && held < 0 && t === 1) interact(rifle);
       if (shot === "timber" || this.panel) {
@@ -221,6 +234,7 @@ export class Replay {
     const { shot, warmup, time, last } = this.frame;
     if (warmup) return;
     const r = this.results;
+    if (scene) this.environment.observe(this.frame, scene);
     if (this.panel && scene) {
       const panel = this.panel;
       if (!this.burst && time >= burstTime)
@@ -321,6 +335,9 @@ export class Replay {
           (p) => p.model === "explosive" && p.broken,
         ).length;
         break;
+      case "edge":
+        r.edgeFracture = !!scene && hasEdgeFracture(scene);
+        break;
     }
   }
   verifyMaterials() {
@@ -362,6 +379,6 @@ export class Replay {
         `Incomplete gameplay in benchmark. Check ${missing.join(", ")}.`,
       );
     this.verifyMaterials();
-    return { ...this.results };
+    return { ...this.results, environment: this.environment.verify() };
   }
 }

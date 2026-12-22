@@ -3,13 +3,14 @@ import {
   MeshStandardMaterial,
   Vector3,
   type DirectionalLight,
+  type Frustum,
   type Color,
   type Material,
   type Mesh,
 } from "three";
 import { createRoomLights } from "./roomLights";
 import { COURT, RACK_DEPTH } from "@/constants/basketball";
-import { LAB } from "@/constants/lab";
+import { LAB, POOL } from "@/constants/lab";
 import { RANGE } from "@/constants/range";
 import { gates } from "@/world/summit/fixtures/fixtures";
 import { rooms } from "@/world/summit/layout";
@@ -53,6 +54,29 @@ export function configureDaylightShadow(light: DirectionalLight) {
   shadow.bias = -0.0176 / (shadow.camera.far - shadow.camera.near);
   shadow.normalBias = 0.035;
   shadow.needsUpdate = true;
+}
+
+const beam = new Box3();
+const ray = new Vector3();
+const displacement = new Vector3();
+// Bound every possible receiver of the direct light, even through open
+// doorways. Extend each window down the beam to below the deepest floor.
+// A camera facing away from the glass can still see a shadow on the floor.
+export function daylightInView(frustum: Frustum, light: DirectionalLight) {
+  if (!light.intensity) return false;
+  ray.subVectors(light.position, light.target.position).normalize();
+  for (const pane of glazing) {
+    const east = pane.max.x - pane.min.x < pane.max.z - pane.min.z;
+    if ((east ? ray.x : ray.z) <= 0) continue;
+    const distance =
+      ray.y > 0
+        ? Math.min(2 * daylightDistance, (pane.max.y - POOL.bottom + 1) / ray.y)
+        : 2 * daylightDistance;
+    displacement.copy(ray).multiplyScalar(-distance);
+    beam.copy(pane).translate(displacement).union(pane);
+    if (frustum.intersectsBox(beam.expandByScalar(0.1))) return true;
+  }
+  return false;
 }
 
 const glslFloat = (value: number) => value.toFixed(4);

@@ -124,12 +124,26 @@ export function createLandscape(weather = new Weather()) {
   }
   const forest = plantPines(sites, weather);
   const updateTerrain = terrainTiles(terrain, anchors);
+  let previousView: FacilityView | undefined;
+  let revision = -1;
+  let distanceScale = 0;
   return {
     terrain,
     depth,
     detail,
     forest: forest.meshes,
     update(camera: Camera, view: FacilityView) {
+      // Wind and weather animate in shaders. Only a change in the camera
+      // or lens can change terrain tiles, tree visibility or detail.
+      if (
+        view === previousView &&
+        revision === view.revision &&
+        distanceScale === view.distanceScale
+      )
+        return;
+      previousView = view;
+      revision = view.revision;
+      distanceScale = view.distanceScale;
       updateTerrain(camera, view);
       forest.update(camera, view);
     },

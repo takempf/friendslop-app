@@ -1,13 +1,15 @@
 import {
   Matrix4,
   Mesh,
+  type Camera,
   type DirectionalLight,
   type Object3D,
   type Scene,
   type WebGLRenderer,
 } from "three";
 import type { RoomLights } from "./roomLights";
-import { applyWindowLight } from "./windowLight";
+import { facilityView } from "../architecture/visibility";
+import { applyWindowLight, daylightInView } from "./windowLight";
 import { staticShadows } from "./staticShadows";
 
 // Rapier interpolation can move fixed hoop transforms by a few ulps.
@@ -23,7 +25,12 @@ function changed(a: Matrix4, b: Matrix4) {
 export function cacheDaylightShadows(
   scene: Scene,
   light: DirectionalLight,
-  building?: { renderer: WebGLRenderer; casters: Scene; lighting?: RoomLights },
+  building?: {
+    renderer: WebGLRenderer;
+    casters: Scene;
+    lighting?: RoomLights;
+    camera?: Camera;
+  },
 ) {
   const { shadow } = light;
   const updateWorld = scene.updateMatrixWorld;
@@ -35,11 +42,12 @@ export function cacheDaylightShadows(
       : null;
   const casters: { id: number; geometry: number; matrix: Matrix4 }[] = [];
   let count = 0;
+  let trackCasters = true;
   function check(object: Object3D) {
     if (!(object instanceof Mesh)) return;
     // Include late-mounted equipment and debris in the same lighting pass.
     applyWindowLight(object, building?.lighting?.tints);
-    if (!object.castShadow) return;
+    if (!trackCasters || !object.castShadow) return;
     const index = count++;
     const entry = (casters[index] ??= {
       id: -1,
@@ -66,6 +74,17 @@ export function cacheDaylightShadows(
   // assigned callback, so chaining a saved getter result would call itself.
   function updateAndCheckShadows(force?: boolean) {
     updateWorld.call(scene, force);
+    // Leave both the caster snapshot and light projection at the last
+    // actual draw. Re-entry compares against them before rendering.
+    trackCasters =
+      !building?.camera ||
+      shadow.autoUpdate ||
+      (light.castShadow &&
+        (!shadow.map ||
+          daylightInView(facilityView(building.camera).frustum, light)));
+    count = 0;
+    scene.traverseVisible(check);
+    if (!trackCasters) return;
     const camera = shadow.camera;
     const halfTexel = (camera.right - camera.left) / (2 * shadow.mapSize.x);
     if (
@@ -75,8 +94,6 @@ export function cacheDaylightShadows(
       layer?.invalidate();
       shadow.needsUpdate = true;
     }
-    count = 0;
-    scene.traverseVisible(check);
     if (casters.length !== count) {
       shadow.needsUpdate = true;
       casters.length = count;

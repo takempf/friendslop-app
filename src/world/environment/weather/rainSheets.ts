@@ -15,6 +15,7 @@ import { randomStream } from "@/world/summit/architecture/geometry";
 import type { Daylight } from "../sky/Daylight";
 import { windowRays, windowUniforms } from "../windowRays";
 import { WATER_Y, windowX, windowZ } from "../terrain/grid";
+import { rainSpeeds } from "./Weather";
 
 // Red holds tapered trails. Green is independent noise sampled at much
 // larger scales for the changing density of a shower across the basin.
@@ -46,20 +47,21 @@ function rainTexture() {
 
 const vertex = /* glsl */ `
   varying vec3 weatherRay;
-  uniform vec4 motion, clouds;
-  uniform float slope;
+  uniform vec4 rainTravel, rainSpeeds, clouds;
+  uniform float windSpeed;
   varying vec3 trail, band;
   void main(){
     vec4 world=modelMatrix*instanceMatrix*vec4(position,1.);
     vec2 wind=vec2(1.,.25);
-    vec2 projected=world.xz+wind*slope*world.y;
-    // Project the wind onto each curtain's tangent. Whole repeats around
-    // the circumference and over 64 seconds keep both seams invisible.
     float outer=step(200.,instanceMatrix[0].x);
+    float slope=windSpeed/mix(rainSpeeds.w,rainSpeeds.z,outer);
+    vec2 projected=world.xz+wind*slope*world.y;
+    // The larger drops remain visible at distance. Four texture repeats
+    // per 64 m keep the trails short and the distance wrap seamless.
     float tangent=dot(wind,vec2(normal.z,-normal.x));
     trail.x=uv.x*mix(12.,27.,outer);
     trail.z=slope*tangent/60.;
-    trail.y=(world.y+mix(10.,9.,outer)*motion.x)/32.;
+    trail.y=(world.y+mix(rainTravel.w,rainTravel.z,outer))/16.;
     // Cloud travel wraps at 16. Each octave drifts by whole tile repeats.
     band=vec3(projected/4320.-wind*(.5*clouds.w),world.y);
     weatherRay=world.xyz-cameraPosition;
@@ -96,6 +98,15 @@ const fragment = /* glsl */ `
 export function createRainSheets(sky: Daylight) {
   const { weather } = sky;
   const tile = rainTexture();
+  const uniforms = {
+    ...windowUniforms,
+    motion: { value: weather.motion },
+    rainTravel: { value: weather.rainTravel },
+    rainSpeeds: { value: rainSpeeds },
+    windSpeed: { value: 0 },
+    horizon: sky.uniforms.horizon,
+    rainLight: { value: sky.rainLight },
+  };
   const geometry = new CylinderGeometry(1, 1, 1, 96, 1, true);
   const material = new ShaderMaterial({
     vertexShader: vertex,
@@ -104,13 +115,9 @@ export function createRainSheets(sky: Daylight) {
     side: BackSide,
     depthWrite: false,
     uniforms: {
-      ...windowUniforms,
-      motion: { value: weather.motion },
+      ...uniforms,
       clouds: { value: weather.clouds },
-      slope: { value: 0 },
       tile: { value: tile },
-      horizon: sky.uniforms.horizon,
-      rainLight: { value: sky.rainLight },
     },
   });
   const mesh = new InstancedMesh(geometry, material, 2);
@@ -131,7 +138,9 @@ export function createRainSheets(sky: Daylight) {
   mesh.count = 0;
   return {
     mesh,
+    uniforms,
     update(exterior: boolean, effects: GraphicsSettings["effects"]) {
+      uniforms.windSpeed.value = weather.current.wind * 0.5;
       const enabled = exterior && effects !== "off";
       const layers =
         enabled && weather.current.rain > 0.001
@@ -147,7 +156,6 @@ export function createRainSheets(sky: Daylight) {
         mesh.instanceMatrix.needsUpdate = true;
         mesh.count = layers;
       }
-      material.uniforms.slope.value = weather.current.wind / 20;
     },
     dispose() {
       mesh.dispose();

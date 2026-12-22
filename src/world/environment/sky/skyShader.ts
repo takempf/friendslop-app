@@ -93,8 +93,7 @@ export const skyFragment = /* glsl */ `
     return (glow+disc*(1.-smoothstep(1.-edge,1.+edge,r)))*mix(1.,.12,day);
   }
 
-  void main(){
-    vec3 dir=normalize(vRay);
+  vec4 clearSky(vec3 dir) {
     float day=smoothstep(-.14,.14,sun.y);
     vec3 light=atmosphere(dir,day);
     float r=length(dir-sun)/${sunRadius};
@@ -112,13 +111,17 @@ export const skyFragment = /* glsl */ `
       light+=solarBloom(p)*smoothstep(.055,.14,sun.y);
     }
     light+=lunarDisc(dir,day)*smoothstep(0.,.024,dir.y);
-    // A diffuse sky remains behind the march, including on low settings.
-    float overcast=weatherSky.x;
+    return vec4(light,sunMask ? 1.-disc*rise : 1.);
+  }
+
+  void main(){
+    vec3 dir=normalize(vRay);
+    // A closed deck completely masks scattering, both discs and solar glare.
+    // Weather is uniform across the draw, so derivatives stay well defined.
     vec3 deck=horizon*mix(1.,.42,smoothstep(.0,.75,dir.y));
-    float gap=1.-overcast;
-    light=mix(deck,light,gap);
-    light+=sheetLight(dir,weatherSky);
-    gl_FragColor=vec4(light,sunMask ? 1.-disc*rise*gap : 1.);
+    gl_FragColor=vec4(deck,1.);
+    if(weatherSky.x<1.) gl_FragColor=mix(gl_FragColor,clearSky(dir),1.-weatherSky.x);
+    gl_FragColor.rgb+=sheetLight(dir,weatherSky);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));

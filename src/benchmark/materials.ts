@@ -1,4 +1,10 @@
-import { MathUtils, Vector3, type InstancedMesh, type Scene } from "three";
+import {
+  MathUtils,
+  Vector3,
+  type InstancedMesh,
+  type Mesh,
+  type Scene,
+} from "three";
 import { impactBay, impactPanels } from "@/constants/range";
 import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { WEAPONS } from "@/gameplay/equipment/weapons";
@@ -10,6 +16,28 @@ import type { SummitProps } from "@/world/summit/props";
 import { isStone } from "@/gameplay/impacts/impactSurface";
 
 type Panel = (typeof impactPanels)[number];
+
+export const concreteEdge = impactPanels[0].z + impactBay.width / 2;
+
+// A previous miss can also leave a wrapped mark elsewhere in the facility.
+// Require fracture vertices on the return of this specific slab.
+export function hasEdgeFracture(scene: Scene) {
+  const mesh = scene.getObjectByName("props:wrapped-breaks") as Mesh;
+  if (!mesh.visible) return false;
+  const { position, stonePatch } = mesh.geometry.attributes;
+  for (let i = 0; i < mesh.geometry.drawRange.count; i++) {
+    const depth = position.getX(i) - impactBay.face;
+    if (
+      stonePatch.getX(i) >= 0 &&
+      depth > 0.001 &&
+      depth < 0.2 &&
+      Math.abs(position.getZ(i) - concreteEdge) < 0.001 &&
+      Math.abs(position.getY(i) - impactBay.y) < 0.25
+    )
+      return true;
+  }
+  return false;
+}
 
 // Four identical bursts fit in a single magazine. The last plume has time
 // to settle before the next sample enters the measurement.

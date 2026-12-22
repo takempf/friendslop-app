@@ -22,11 +22,11 @@ type Delivery = ReturnType<typeof report> & {
   width: number;
   height: number;
   mode: "display";
-  gameplay: Replay["results"];
+  gameplay: ReturnType<Replay["verify"]>;
 };
 type Result = Delivery & {
   uncapped: Awaited<ReturnType<typeof runUncapped>> & {
-    gameplay: Replay["results"];
+    gameplay: ReturnType<Replay["verify"]>;
   };
 };
 type Finish = (result: Result | string) => void;
@@ -292,7 +292,9 @@ export default function Benchmark() {
                 barrels) and {result.gameplay.detonations} barrel detonations.{" "}
                 Each pass also checked particle sprays and persistent decals
                 from {materialBurst.rounds} shots each on concrete, glass,
-                obsidian and wood.
+                obsidian and wood, plus a fracture around a concrete corner.
+                Both passes checked the weather front, rain, snow, fog, room
+                lighting and the transition from daylight to moonlight and back.
               </p>
               <UncappedTable result={result} />
               <h2>Frame delivery</h2>

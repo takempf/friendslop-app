@@ -11,8 +11,8 @@ import {
   PEGS,
   POOL,
 } from "@/constants/lab";
-import { impactPanels, RANGE, TARGETS } from "@/constants/range";
-import { materialBurst, materialView } from "./materials";
+import { impactBay, impactPanels, RANGE, TARGETS } from "@/constants/range";
+import { concreteEdge, materialBurst, materialView } from "./materials";
 import { timber, timberView } from "./timber";
 
 export { budgetMs, longFrameMs } from "@/utils/frameTiming";
@@ -29,6 +29,21 @@ export const courtShots = [
   { start: 7.5, distance: 7.67, chargeTicks: 67, offset: 0 },
 ];
 export const chargeStartTick = 40;
+
+const environmentDuration = {
+  partly: 2,
+  overcast: 2,
+  fog: 2,
+  rain: 2,
+  storm: 6,
+  snow: 2,
+  lights: 3,
+  daylight: 4,
+};
+export type EnvironmentShot = keyof typeof environmentDuration;
+export const environmentScenes = Object.keys(
+  environmentDuration,
+) as EnvironmentShot[];
 
 // Seconds of gameplay at each station. A short sample must still cover
 // the last collision, even when rendering faster than real time.
@@ -48,6 +63,8 @@ const duration = {
   glass: materialBurst.seconds,
   obsidian: materialBurst.seconds,
   wood: materialBurst.seconds,
+  edge: 2,
+  ...environmentDuration,
 };
 export type Segment = keyof typeof duration;
 export const scenes = Object.keys(duration) as Segment[];
@@ -67,6 +84,15 @@ export const labels: Record<Segment, string> = {
   glass: "Glass impacts",
   obsidian: "Obsidian impacts",
   wood: "Wood impacts",
+  edge: "Concrete edge",
+  partly: "Broken clouds",
+  overcast: "Overcast",
+  fog: "Lake mist",
+  rain: "Atrium rain",
+  storm: "Clear to storm",
+  snow: "Snowfall",
+  lights: "Room lights",
+  daylight: "Sunset and sunrise",
 };
 
 export function* route(
@@ -146,6 +172,31 @@ export function setShot(
       camera.position.set(x - 4 + 8 * progress, eye, z + 9);
       focus.set(x + 6 * pan, 4 + 2 * pan, z + 17);
       break;
+    case "partly":
+    case "overcast":
+    case "fog":
+    case "snow":
+      // Repeat the same sweep from the cloud deck to the lake shore.
+      camera.position.set(x - 2 + 4 * progress, eye, z + 9);
+      focus.set(x + 5 * pan, 10 - 15 * progress, z + 22);
+      break;
+    case "rain":
+      camera.position.set(12, eye, -22 + 4 * progress);
+      focus.set(32, eye, -20 + 6 * pan);
+      break;
+    case "storm":
+      // A stationary view exercises cloud reuse and flash invalidation.
+      camera.position.set(x, eye, z + 9);
+      focus.set(x + 6, 7, z + 28);
+      break;
+    case "lights":
+      camera.position.set(x + 3 * pan, eye, z + 3);
+      focus.set(x, 3.5, COURT.entryZ);
+      break;
+    case "daylight":
+      camera.position.set(x - 5, eye, z + 6);
+      focus.set(x + 8, 6, z + 20);
+      break;
     case "range": {
       // Sweep left to right from the center station. Alternate between
       // chipping the outside ring and breaking the next face in one shot.
@@ -222,6 +273,16 @@ export function setShot(
         focus,
       );
       break;
+    case "edge": {
+      // Clip the fracture around the corner, then move to see both faces.
+      camera.position.set(
+        impactBay.face - 1.6,
+        eye,
+        concreteEdge + 0.5 * ease(0.7, 1.8),
+      );
+      focus.set(impactBay.face, impactBay.y, concreteEdge - 0.08);
+      break;
+    }
   }
   camera.lookAt(focus);
 }

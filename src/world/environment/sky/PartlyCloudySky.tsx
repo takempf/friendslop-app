@@ -74,14 +74,20 @@ export function PartlyCloudySky({
   }, -2);
 
   const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
   const renderer = useThree((s) => s.gl);
   const size = gameConfig.shadowSize;
   useLayoutEffect(() => {
     const light = keyLight.current;
     if (!light) return;
     configureDaylightShadow(light);
-    return cacheDaylightShadows(scene, light, { renderer, casters, lighting });
-  }, [scene, size, renderer, casters, lighting]);
+    return cacheDaylightShadows(scene, light, {
+      renderer,
+      camera,
+      casters,
+      lighting,
+    });
+  }, [scene, camera, size, renderer, casters, lighting]);
 
   const [, tick] = useState(0);
 

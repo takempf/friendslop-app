@@ -77,11 +77,18 @@ npm run benchmark:setup
 npm run benchmark
 BENCH_CHECK=1 BENCH_FRAMES=720 npm run benchmark
 BENCH_CHECK=wood npm run benchmark
+BENCH_ENVIRONMENT=1 npm run benchmark -- bench/render.bench.tsx
 ```
 
 The CLI renders at 2560 × 1440 on the local GPU via ANGLE. Check the renderer name in the output before comparing machines. Both the CLI and menu start a fresh local game for each pass. A scripted first-person player moves within each scene and cuts between stations. The game handles equipment, projectiles, scoring, collisions and destruction. No peers, voice or live score downloads are needed.
 
-Each pass warms up all 15 scenes for 24 frames each, then measures 9,960 frames by default. That covers 83 seconds of gameplay at 120 Hz with 60 Hz physics. Alongside the atrium and window views, the player takes three basketball shots (a miss, a two-pointer and a three-pointer from beyond the arc), breaks all six targets in free practice, collapses a loaded shelf, tosses a crate into the pool, empties a rifle magazine into the stacked crates and another into a plank wall, releases the pendulum into a block stack, shoots the standing dummy and drops five ragdolls and nine barrels through the peg wall. The blast station uses two shots to detonate three orange barrels among plywood crates. Four material tests follow at the firing range. The wood destruction test counts actual shots, broken panels, planks and supports, and the peak number of moving fragments in the physics simulation. Each pass checks the outcomes before saving results. An incomplete replay fails the benchmark.
+Each pass warms up all 24 scenes for 24 frames each, then measures 12,960 frames by default. That covers 108 seconds of gameplay at 120 Hz with 60 Hz physics. Each pass checks the outcomes before saving results. An incomplete replay fails the benchmark.
+
+Alongside the atrium and window views, the player takes three basketball shots (a miss, a two-pointer and a three-pointer from beyond the arc), breaks all six targets in free practice, collapses a loaded shelf, tosses a crate into the pool, empties a rifle magazine into the stacked crates and another into a plank wall, releases the pendulum into a block stack, shoots the standing dummy and drops five ragdolls and nine barrels through the peg wall. The blast station uses two shots to detonate three orange barrels among plywood crates. Four material tests follow at the firing range, then a single shot checks that a fracture wraps around a concrete corner. The wood destruction test counts actual shots, broken panels, planks and supports, and the peak number of moving fragments in the physics simulation.
+
+The last eight scenes cover broken clouds, overcast skies, lake mist, rain through the atrium windows, a clear-to-storm front with lightning, snowfall, room lighting and the day/night cycle. At midnight the court lights turn off, switch to warm white, fade to blue and return to neutral white. The last view follows the sun from afternoon through sunset, moonlight and sunrise. The replay checks the actual weather, precipitation batches, light colors and solar transitions. It respects the effects and lightning settings.
+
+Use `BENCH_ENVIRONMENT=1` to isolate those eight scenes (2,760 measured frames per pass). They use fixed times and weather conditions in both the full and isolated routes. See [weather verification](docs/weather.md#cli-verification) for custom forecasts, times and visual checks.
 
 - Each run saves a standalone HTML chart report alongside the raw JSON in `bench/results/`. Set `BENCH_OUT` to write only the JSON to a specific filename. `BENCH_FRAMES` sets a **minimum** frame count per scene. Short samples still run each action to completion.
 - `BENCH_CHECK=1` makes the test fail if **any** view exceeds 8.33 ms at p99. The performance check is opt-in because hardware and background activity vary. Alternate several baseline and changed runs on the same machine with matching settings.
@@ -109,7 +116,7 @@ Use `IMPACT_STRESS=1 IMPACT_POST=adaptive npm run benchmark -- bench/impact-cost
 
 ### In-game benchmark
 
-Choose **Game menu → Graphics → Run benchmark** for a two-pass test. A new tab plays the same route at 1440p with your saved graphics settings and the window's aspect ratio. Keep that tab visible and its size fixed. The first pass takes about 86 seconds at 120 Hz or 172 seconds at 60 Hz if rendering keeps up. The report shows results by view and offers **Save JSON**. Close the tab to see the latest completed summary in **Graphics**. You can also append `?benchmark` to the game URL to run it without joining a lobby.
+Choose **Game menu → Graphics → Run benchmark** for a two-pass test. A new tab plays the same route at 1440p with your saved graphics settings and the window's aspect ratio. Keep that tab visible and its size fixed. The first pass takes about 113 seconds at 120 Hz or 226 seconds at 60 Hz if rendering keeps up. The report shows results by view and offers **Save JSON**. Close the tab to see the latest completed summary in **Graphics**. You can also append `?benchmark` to the game URL to run it without joining a lobby.
 
 The timeline shows mean and peak times for consecutive groups of frames, with a dashed line at the 8.33 ms budget. Select a scene to zoom in or switch to **Uncapped CPU** to inspect submission costs. The comparison bars show how long 95% of frames took to arrive (lower is better) and how fast the GPU and CPU rendered together when uncapped (higher is better). **CPU submit p95** is the time by which the CPU finished simulating and submitting 95% of frames, including driver calls. The GPU may still be rendering when the timer stops.
 

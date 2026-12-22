@@ -2,7 +2,7 @@ import { PerspectiveCamera, Sphere, Vector3 } from "three";
 import { it, expect } from "vitest";
 import { exteriorVisible, facilityView } from "./visibility";
 import { gates } from "@/world/summit/fixtures/fixtures";
-import { RANGE } from "@/constants/range";
+import { impactBay, impactPanels, RANGE } from "@/constants/range";
 import { COURT } from "@/constants/basketball";
 import { BLAST_BAY, LAB } from "@/constants/lab";
 
@@ -118,5 +118,13 @@ it("skips the outdoor passes downrange and restores them when turning to the exi
   camera.fov = 18;
   camera.updateProjectionMatrix();
   camera.lookAt(COURT.x + 15, 2, COURT.z);
+  expect(exteriorVisible(camera)).toBe(false);
+});
+
+it("keeps the exterior hidden behind the glass impact sample", () => {
+  const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 2600);
+  const glass = impactPanels.find((p) => p.surface === "glass")!;
+  camera.position.set(impactBay.face - 2, 1.83, glass.z);
+  camera.lookAt(impactBay.face, impactBay.y, glass.z);
   expect(exteriorVisible(camera)).toBe(false);
 });

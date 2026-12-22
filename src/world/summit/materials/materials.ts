@@ -230,7 +230,7 @@ function floorOcclusion(room: Room) {
   return map;
 }
 
-export function makePalette() {
+export function makePalette(lighting = createRoomLights()) {
   const environment = metalEnvironment();
   const wood = createWoodFloorTexture(),
     weave = upholstery(),
@@ -255,7 +255,6 @@ export function makePalette() {
   const logo = new THREE.TextureLoader().load("./friend-slop-3d.avif");
   logo.colorSpace = THREE.SRGBColorSpace;
   const lettering = courtLettering();
-  const lighting = createRoomLights();
   function fixtures(zone: Zone) {
     const cool = diffuserMaterial();
     const warm = new THREE.MeshBasicMaterial({ toneMapped: false });

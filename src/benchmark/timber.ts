@@ -55,10 +55,16 @@ export function timberView(time: number, eye: Vector3, focus: Vector3) {
   // each impulse, tracking lag and ballistic contact.
   focus.y -= 0.25 * ease(boxTime, 0, 0.13);
   focus.z -= 0.15 * ease(boxTime, 0.9, 2.1);
-  // Cross one plank every two shots, leading the sight by 7 cm.
+  // Cross one plank every two shots, adjusting the lead as recoil builds.
   const x = POOL.x - 2.35;
   const sweep = MathUtils.clamp(wallTime, 0, 2.105);
-  const side = -1.2 + sweep * 1.2 + 0.072;
+  const side =
+    -1.2 +
+    sweep * 1.2 +
+    0.032 +
+    0.11 * ease(wallTime, 0.14, 0.58) -
+    0.165 * ease(wallTime, 0.69, 1.0) +
+    0.095 * ease(wallTime, 1.05, 1.22);
   const height = 1.25 - 0.27 * ease(wallTime, 0, 0.14);
   focus.lerp(next.set(x, height, -30 + side), ease(boxTime, 3.1, 4.37));
   // With the face clear, trace the exposed frame. Break the near post,
