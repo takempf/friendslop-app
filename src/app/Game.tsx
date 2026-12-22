@@ -5,6 +5,7 @@ import { usePreferences, hint, moveHint } from "@/engine/input/preferences";
 import type { ActiveDevice } from "@/engine/input/actions";
 import { EQUIPMENT } from "@/gameplay/equipment/equipment";
 import { TouchControls } from "@/ui/controls/TouchControls";
+import { useTiltLook } from "@/ui/controls/useTiltLook";
 import { Kbd, Panel } from "tk-design-system";
 import { RangeHUD } from "@/games/firingRange/RangeHUD";
 import { ChallengeHUD } from "@/games/basketball/challenge/ChallengeHUD";
@@ -172,6 +173,8 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
   const measuring = gameConfig.diagnostics && mode === "playing";
   const modeRef = useRef<UiMode>(mode);
   const activeDevice = useActiveDevice();
+  const touchActive = mode === "playing" && activeDevice === "touch";
+  const tilt = useTiltLook(touchActive);
   const [isCursorHidden, setIsCursorHidden] = useState(false);
 
   const { dpr, minimum, maximum, sceneHeight, outputHeight, onHeight } =
@@ -449,8 +452,9 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
         )}
       </div>
 
-      {mode === "playing" && activeDevice === "touch" && (
+      {touchActive && (
         <TouchControls
+          tilt={tilt}
           held={held}
           menu={handleMenuAction}
           chat={() => switchMode("chat")}

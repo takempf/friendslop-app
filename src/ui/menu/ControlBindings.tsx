@@ -103,6 +103,12 @@ export function ControlBindings() {
           Toggle controller aim
         </SettingSwitch>
         <Eyebrow as="h3">Touch</Eyebrow>
+        <span className={styles.hint}>
+          Tilt to look or drag on the action side. Tap Tilt to enable motion and
+          Center to reset your grip. Push the stick to the edge to sprint, tap
+          it to jump, or use Jump while moving. Tap Aim to keep aiming while
+          firing.
+        </span>
         <SettingSwitch
           checked={preferences.leftHand}
           onCheckedChange={(v) => setPreference("leftHand", v)}

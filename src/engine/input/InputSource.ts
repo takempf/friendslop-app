@@ -1,9 +1,14 @@
-import type { ButtonAction, InputFrame } from "./actions";
+import type { ButtonAction, ButtonTransition, InputFrame } from "./actions";
 
 export interface InputEvents {
   isGameplayActive(): boolean;
   /** Event-based inputs can change several times between polls. */
-  button(action: ButtonAction, down: boolean, time: number): void;
+  button(
+    action: ButtonAction,
+    down: boolean,
+    time: number,
+    gesture?: ButtonTransition["gesture"],
+  ): void;
   /** Event devices can timestamp movement changes between polls. */
   move?(x: number, y: number, time: number): void;
   /** Loss of control must not synthesize a release. */

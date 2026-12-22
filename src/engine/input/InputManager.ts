@@ -75,13 +75,13 @@ export class InputManager {
     const unsubs = this.sources.map((from) =>
       from.source.connect({
         isGameplayActive: () => this.gameplayActive,
-        button: (action, down, time) => {
+        button: (action, down, time, gesture) => {
           if (!this.gameplayActive && action !== "menu") return;
           // A partial history could release the wrong item. Cancel the gesture
           // instead of replaying a truncated prefix after a long stall.
           if (this.pending.length + this.movement.length >= MAX_PENDING_CHANGES)
             return this.reset();
-          this.pending.push({ from, action, down, time });
+          this.pending.push({ from, action, down, time, gesture });
         },
         move: (x, y, time) => {
           if (!this.gameplayActive) return;
@@ -128,7 +128,11 @@ export class InputManager {
     return this.changes;
   }
 
-  private mergeButton(action: ButtonAction, time: number): void {
+  private mergeButton(
+    action: ButtonAction,
+    time: number,
+    gesture?: ButtonTransition["gesture"],
+  ): void {
     let down = false;
     for (const state of this.sources) {
       if (state.frame.buttons[action]) {
@@ -138,7 +142,9 @@ export class InputManager {
     }
     if (down === this.currentFrame.buttons[action]) return;
     this.currentFrame.buttons[action] = down;
-    this.changes.push({ action, down, time });
+    this.changes.push(
+      gesture ? { action, down, time, gesture } : { action, down, time },
+    );
   }
 
   public update(dt: number, sampleTimeMs?: number): void {
@@ -151,10 +157,10 @@ export class InputManager {
     // devices. A second binding cannot release an action still held elsewhere.
     let active: ActiveDevice | undefined;
     let lastPress: ActiveDevice | undefined;
-    for (const { from, action, down, time } of this.pending) {
+    for (const { from, action, down, time, gesture } of this.pending) {
       from.blocked.delete(action);
       from.frame.buttons[action] = down;
-      this.mergeButton(action, time);
+      this.mergeButton(action, time, gesture);
       if (down)
         lastPress =
           from.source.id === "touch"

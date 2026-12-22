@@ -26,15 +26,15 @@ export class PlayerMovement {
     if (cancelled) this.reset();
     const moving = Math.hypot(frame.moveX, frame.moveY) > 0.1;
     let canJump = grounded;
-    for (const { action, down } of transitions) {
+    for (const { action, down, gesture } of transitions) {
       if (action === "sprint" && down && moving)
-        this.sprintToggle = !this.sprintToggle;
+        this.sprintToggle = gesture !== "hold" && !this.sprintToggle;
       if (action !== "jump") continue;
       // A quick press and release in one tick still makes a short hop.
       if (down && canJump) {
         vertical = JUMP_VELOCITY;
         canJump = false;
-      } else if (!down && vertical > 0) {
+      } else if (!down && gesture !== "tap" && vertical > 0) {
         vertical *= JUMP_CUT_MULT;
       }
     }

@@ -74,10 +74,10 @@ export class InputTimeline<T = unknown> {
       this.cancel();
       return;
     }
-    for (const { action, down, time } of transitions) {
+    for (const change of transitions) {
       // An event queued by the OS before suspension can arrive after resume.
-      if (action !== "menu" && time >= this.resumeMs) {
-        const edge = { action, down, time };
+      if (change.action !== "menu" && change.time >= this.resumeMs) {
+        const edge = { ...change };
         this.latestEdges.push(edge);
         this.insert(edge);
       }

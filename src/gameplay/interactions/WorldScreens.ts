@@ -109,7 +109,7 @@ export class WorldScreens {
         this.hovered = this.view = panel;
       };
     }
-    // A gamepad trigger reports both actions. Touch only reports chargeThrow.
+    // A gamepad trigger reports both actions. Touch reports Fire or Throw.
     if (action === "fire" || (action === "chargeThrow" && device === "touch")) {
       const button = panel.buttonAt(this.pointer);
       if (button) return () => button.click();

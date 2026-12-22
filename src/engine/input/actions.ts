@@ -19,6 +19,8 @@ export interface ButtonTransition {
   readonly action: ButtonAction;
   readonly down: boolean;
   readonly time: number;
+  /** A stick hold ends with deflection. A recognized tap has no hold duration. */
+  readonly gesture?: "hold" | "tap";
 }
 
 /** A change to the merged movement axes between display samples. */
