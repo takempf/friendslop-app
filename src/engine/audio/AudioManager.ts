@@ -16,6 +16,8 @@ function perceptualGain(sliderValue: number): number {
   return Math.pow(sliderValue / 100, 2);
 }
 
+type MicrophoneState = "off" | "requesting" | "on" | "blocked";
+
 class AudioManager extends SoundEffects {
   private analyserMic: AnalyserNode | null = null;
   private micDataArray: Uint8Array | null = null;
@@ -31,7 +33,8 @@ class AudioManager extends SoundEffects {
   private masterGain: GainNode | null = null;
   private _masterVolume: number = 100; // slider value 0–100
   private _masterMuted: boolean = false;
-  private _micMuted: boolean = false;
+  private micState: MicrophoneState = "off";
+  private micListeners = new Set<() => void>();
 
   // Remote player audio graph: clientId -> nodes
   private remotePeers = new Map<
@@ -79,87 +82,126 @@ class AudioManager extends SoundEffects {
     void this.rangeSounds.load();
   }
 
-  public async getLocalStream(deviceId?: string): Promise<MediaStream> {
-    const request = ++this.micRequest;
-    const ctx = this.ctx;
-    if (!ctx) throw new Error("Initialize audio before opening a microphone");
-    if (ctx.state === "suspended") await ctx.resume();
-    // A remembered device may have been unplugged since it was chosen, so
-    // prefer it without failing. A device picked just now must open.
-    const device = deviceId ?? this.inputDevice;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        ...(device !== "default"
-          ? { deviceId: deviceId ? { exact: device } : { ideal: device } }
-          : {}),
-      },
-    });
-    if (request !== this.micRequest) {
-      stream.getTracks().forEach((t) => t.stop());
-      throw new DOMException("Microphone request superseded", "AbortError");
-    }
-    for (const track of stream.getAudioTracks())
-      track.enabled = !this._micMuted;
+  public microphoneState = () => this.micState;
+  public subscribeMicrophone = (listener: () => void) => {
+    this.micListeners.add(listener);
+    return () => this.micListeners.delete(listener);
+  };
 
-    // Keep a single outgoing track across device switches. Let the capture
-    // device handle gain once, without another boost or compressor.
-    let source: MediaStreamAudioSourceNode;
+  private updateMic(state: MicrophoneState) {
+    this.micState = state;
+    this.micListeners.forEach((listener) => listener());
+  }
+
+  // Permission and capture belong to the player's switch, independent of
+  // joining a room or starting Web Audio. Off always releases the hardware.
+  public async setMicMuted(muted: boolean) {
+    if (muted) {
+      this.releaseCapture();
+      this.updateMic("off");
+    } else if (this.micState === "off" || this.micState === "blocked") {
+      this.updateMic("requesting");
+      await this.openMicrophone();
+    }
+  }
+
+  private async openMicrophone(deviceId?: string) {
+    const request = ++this.micRequest;
+    // Prefer a remembered device but require an explicitly selected one.
+    const device = deviceId ?? this.inputDevice;
     try {
-      source = ctx.createMediaStreamSource(stream);
-      if (!this.micDestination) {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          ...(device !== "default"
+            ? { deviceId: deviceId ? { exact: device } : { ideal: device } }
+            : {}),
+        },
+      });
+      if (request !== this.micRequest) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw new DOMException("Microphone request superseded", "AbortError");
+      }
+      try {
+        if (this.micDestination) this.connectSource(stream);
+      } catch (error) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw error;
+      }
+      this.localStream?.getTracks().forEach((track) => track.stop());
+      this.localStream = stream;
+      stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+        if (this.localStream !== stream) return;
+        this.releaseCapture();
+        this.updateMic("blocked");
+      });
+      this.updateMic("on");
+    } catch (error) {
+      if (request === this.micRequest && !this.localStream)
+        this.updateMic("blocked");
+      // Switching an existing input can fail without losing the old one.
+      // Report that failure to the device picker.
+      if (deviceId !== undefined) throw error;
+    }
+  }
+
+  private connectSource(stream: MediaStream) {
+    const source = this.ctx!.createMediaStreamSource(stream);
+    source.connect(this.analyserMic!);
+    source.connect(this.micDestination!);
+    this.micSource?.disconnect();
+    this.micSource = source;
+  }
+
+  // Called by the room only. A stable mono destination lets us switch devices
+  // or turn capture off and back on without adding more tracks to every peer.
+  public outgoingStream() {
+    const ctx = this.ctx;
+    if (!ctx || !this.localStream) return;
+    if (!this.micDestination) {
+      try {
         this.micDestination = ctx.createMediaStreamDestination();
         this.micDestination.channelCount = 1;
         this.analyserMic = ctx.createAnalyser();
         this.analyserMic.fftSize = 256;
         this.micDataArray = new Uint8Array(this.analyserMic.frequencyBinCount);
+        this.connectSource(this.localStream);
+      } catch {
+        this.stopLocalStream();
+        this.updateMic("blocked");
+        return;
       }
-      source.connect(this.analyserMic!);
-      source.connect(this.micDestination);
-    } catch (error) {
-      stream.getTracks().forEach((t) => t.stop());
-      if (!this.micSource) this.stopLocalStream();
-      throw error;
     }
-    this.micSource?.disconnect();
-    this.localStream?.getTracks().forEach((t) => t.stop());
-    this.localStream = stream;
-    this.micSource = source;
     return this.micDestination.stream;
   }
 
-  public stopLocalStream() {
+  private releaseCapture() {
     this.micRequest++;
     this.micSource?.disconnect();
-    this.localStream?.getTracks().forEach((t) => t.stop());
-    this.micDestination?.stream.getTracks().forEach((t) => t.stop());
-    this.localStream = this.micSource = this.micDestination = null;
+    this.micSource = null;
+    this.localStream?.getTracks().forEach((track) => track.stop());
+    this.localStream = null;
+  }
+
+  public stopLocalStream() {
+    this.releaseCapture();
+    this.micDestination?.stream.getTracks().forEach((track) => track.stop());
+    this.micDestination = null;
     this.analyserMic = this.micDataArray = null;
+    this.updateMic("off");
   }
 
   public async enumerateDevices() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-      return [];
-    }
-    // Attempting to ask for permission so device labels are not blank, if not already granted.
-    try {
-      if (!this.localStream) {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-        });
-        stream.getTracks().forEach((t) => t.stop()); // close immediately, just unlocking permissions
-      }
-    } catch {
-      // User blocked or no mic available
-    }
-    return await navigator.mediaDevices.enumerateDevices();
+    // Labels may be blank until opt-in. Listing outputs must never open a mic.
+    return (await navigator.mediaDevices?.enumerateDevices?.()) ?? [];
   }
 
   public async setInputDevice(deviceId: string) {
-    if (this.micDestination) await this.getLocalStream(deviceId);
+    if (this.micState === "on" || this.micState === "requesting")
+      await this.openMicrophone(deviceId);
     this.inputDevice = deviceId;
   }
 
@@ -170,7 +212,7 @@ class AudioManager extends SoundEffects {
     // @ts-expect-error - setSinkId might not be correctly typed in standard DOM lib yet
     if (typeof this.ctx.setSinkId === "function") {
       // @ts-expect-error - setSinkId is relatively new and often missing from standard DOM types
-      await this.ctx.setSinkId(deviceId);
+      await this.ctx.setSinkId(deviceId === "default" ? "" : deviceId);
     } else {
       console.warn(
         "AudioContext.setSinkId not supported in this browser. Output routing is unavailable.",
@@ -420,20 +462,6 @@ class AudioManager extends SoundEffects {
 
   public isMasterMuted(): boolean {
     return this._masterMuted;
-  }
-
-  /** Mute/unmute the local microphone (stops transmitting audio to peers) */
-  public setMicMuted(muted: boolean) {
-    this._micMuted = muted;
-    if (this.localStream) {
-      this.localStream.getAudioTracks().forEach((t) => {
-        t.enabled = !muted;
-      });
-    }
-  }
-
-  public isMicMuted(): boolean {
-    return this._micMuted;
   }
 
   /** Set per-peer volume. @param pct 0–200 slider value (100 = unity) */

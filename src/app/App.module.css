@@ -13,19 +13,65 @@
     repeating-linear-gradient(0deg, transparent 0 3px, var(--tk-bg) 3px 4px),
     radial-gradient(ellipse at center, var(--tk-border) 0%, var(--tk-bg) 75%);
 }
-.startScreen:has(.join) {
-  cursor: pointer;
-}
 .startContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--tk-space-4);
   text-align: center;
   perspective: 1000px;
 }
 .logoImage {
   width: min(78vw, 46rem);
   height: auto;
-  max-height: 54svh;
+  max-height: 50svh;
   object-fit: contain;
-  margin-bottom: var(--tk-space-4);
+}
+.audio {
+  display: grid;
+  width: min(23rem, 100vw - 2 * var(--tk-space-5));
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: var(--tk-space-2) var(--tk-space-5);
+  margin-top: var(--tk-space-2);
+  text-align: left;
+}
+.device,
+.device :global(.tk-select-trigger) {
+  min-width: 0;
+}
+.device :global(.tk-select-trigger) {
+  gap: var(--tk-space-1);
+  padding-inline: var(--tk-space-2);
+  font-size: var(--tk-text-xs);
+}
+.toggle {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+}
+.toggle :global(.tk-switch) {
+  --_w: 1.85rem;
+  --_h: 1.05rem;
+  --_inset: 2px;
+}
+.toggle label {
+  flex: 1;
+  cursor: inherit;
+  padding-block: 0.35rem;
+  font-size: var(--tk-text-xs);
+  color: var(--tk-fg);
+  font-weight: var(--tk-weight-medium);
+}
+.audio p {
+  grid-column: 1 / -1;
+  min-height: 1lh;
+  font-size: var(--tk-text-xs);
+  text-align: center;
+}
+.warning {
+  color: var(--tk-warning);
+  text-wrap: balance;
+  font-size: var(--tk-text-sm);
 }
 .join {
   min-width: min(16rem, 78vw);
@@ -33,36 +79,75 @@
 }
 .loading {
   --tk-accent: var(--tk-accent-2);
-  width: min(20rem, 72vw);
-  min-height: 5.5rem;
-  justify-content: center;
-  gap: var(--tk-space-4);
+  width: min(26rem, 100vw - 2 * var(--tk-space-5));
+  text-align: left;
+  font-variant-numeric: tabular-nums;
 }
-.loading :global(.tk-range-header) {
-  justify-content: center;
-}
-.loading :global(.tk-range-label) {
+.loading :global(.tk-range-label),
+.loading :global(.tk-range-value) {
   color: var(--tk-fg);
   font-family: var(--tk-font-mono);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
+.loading :global(.tk-range-value) {
+  font-size: var(--tk-text-sm);
+  letter-spacing: 0;
+}
 .loading :global(.tk-meter-track) {
-  height: 0.25rem;
+  position: relative;
+  height: 0.5rem;
+  border-radius: 0;
   background: var(--tk-border);
   box-shadow: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .loading :global(.tk-meter-indicator) {
-    animation: none;
-    margin-inline: auto;
-  }
+.loading :global(.tk-meter-track)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to right,
+    transparent 0 calc(10% - 1px),
+    var(--tk-bg) calc(10% - 1px) 10%
+  );
 }
-.startHint {
-  margin: 0;
-  color: var(--tk-fg-muted);
+.activity {
+  margin-block: var(--tk-space-3) var(--tk-space-4);
   font-size: var(--tk-text-sm);
   text-wrap: balance;
+}
+.transfers {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--tk-space-2);
+  border-top: 1px solid var(--tk-border);
+  padding-top: var(--tk-space-3);
+  margin: 0;
+  font-size: var(--tk-text-xs);
+  color: var(--tk-fg-muted);
+}
+.transfers > :last-child {
+  text-align: right;
+}
+.transfers dd {
+  margin: var(--tk-space-1) 0 0;
+  font-family: var(--tk-font-mono);
+  color: var(--tk-fg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading :global(.tk-meter-indicator) {
+    transition: none;
+  }
+}
+.startHint,
+.estimate {
+  color: var(--tk-fg-muted);
+  text-wrap: balance;
+}
+.estimate {
+  font-family: var(--tk-font-mono);
+  font-size: var(--tk-text-xs);
 }
 @media (prefers-reduced-motion: no-preference) {
   .logoImage {
@@ -78,9 +163,23 @@
     transform: translateY(-1svh) rotateY(1deg);
   }
 }
-@media (max-height: 30rem) {
+@media (max-height: 42rem) {
   .logoImage {
-    max-height: 38svh;
-    margin-bottom: 0;
+    max-height: min(44svh, max(5rem, 100svh - 16rem));
+  }
+  .startContent {
+    gap: var(--tk-space-3);
+  }
+}
+@media (max-height: 26rem) and (min-width: 38rem) {
+  .startContent:has(.audio) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    justify-items: center;
+  }
+  .startContent:has(.audio) .logoImage {
+    grid-row: 1 / 3;
+    width: 100%;
+    max-height: 60svh;
   }
 }

@@ -32,7 +32,6 @@ interface SyncContextType {
   getPlayers: () => Map<number, PlayerState>;
   chatMessages: ChatMessage[];
   connectedPeers: ConnectedPeer[];
-  audioBlocked: boolean;
   myId: number;
   myName: string;
   myColorIndex: number;
@@ -51,7 +50,6 @@ const SyncContext = createContext<SyncContextType>({
   getPlayers: () => new Map(),
   chatMessages: [],
   connectedPeers: [],
-  audioBlocked: false,
   myId: 0,
   myName: "Connecting...",
   myColorIndex: 0,
@@ -83,7 +81,6 @@ export function GameSyncProvider({
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [connectedPeers, setConnectedPeers] = useState<ConnectedPeer[]>([]);
   const [scores, setScores] = useState<Map<number, number>>(new Map());
-  const [audioBlocked, setAudioBlocked] = useState(false);
   const [myColorIndex, setMyColorIndex] = useState(0);
   const [myEmojiIndex, setMyEmojiIndex] = useState(0);
 
@@ -207,30 +204,18 @@ export function GameSyncProvider({
       };
     }
 
-    let isCancelled = false;
-
-    // Connect immediately so player presence, movement, and 3D spawning happen right away
+    // Join immediately, even if permission is still pending. The splash owns
+    // capture so Strict Mode replay and reconnects never reopen the device.
     adapter.connect(roomName).catch(console.error);
-
-    // Acquire microphone asynchronously without blocking player spawn or networking
-    audioManager
-      .getLocalStream()
-      .then((localStream) => {
-        if (isCancelled) return;
-        setAudioBlocked(false);
-        adapter.setLocalStream?.(localStream);
-      })
-      .catch(() => {
-        if (isCancelled) return;
-        console.warn(
-          "Audio Context or Mic access blocked. Continuing without mic.",
-        );
-        setAudioBlocked(true);
-      });
+    const share = () => {
+      const stream = audioManager.outgoingStream();
+      if (stream) adapter.setLocalStream(stream);
+    };
+    const unsubscribeMic = audioManager.subscribeMicrophone(share);
+    share();
 
     return () => {
-      isCancelled = true;
-      audioManager.stopLocalStream();
+      unsubscribeMic();
       unsubChat();
       unsubEntities();
       adapter.disconnect();
@@ -262,7 +247,6 @@ export function GameSyncProvider({
         getPlayers,
         chatMessages,
         connectedPeers,
-        audioBlocked,
         myId: sync.myId,
         myName: sync.myName,
         myColorIndex,

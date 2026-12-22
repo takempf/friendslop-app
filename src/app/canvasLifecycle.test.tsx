@@ -5,10 +5,13 @@ import { flushGlobalEffects, type RootState } from "@react-three/fiber";
 import type { WebGLRenderer } from "three";
 import { expect, it, vi } from "vitest";
 import { GameMenu } from "@/ui/menu/GameMenu";
+import { beginStartup, endStartup } from "@/engine/startup";
 import { GameCanvas } from "./GameCanvas";
 
 vi.mock("@/engine/audio/AudioManager", () => ({
   audioManager: {
+    microphoneState: () => "off",
+    subscribeMicrophone: () => () => {},
     enumerateDevices: async () => [],
     getVolumes: () => ({ mic: 0 }),
   },
@@ -20,6 +23,7 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
+  const progress = beginStartup({});
   const bounds = vi
     .spyOn(HTMLDivElement.prototype, "getBoundingClientRect")
     .mockReturnValue(new DOMRect(0, 0, 800, 600));
@@ -122,6 +126,7 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
       window.dispatchEvent(new Event("resize"));
     });
     expect(createRenderer).toHaveBeenCalledTimes(1);
+    expect(progress.snapshot().activity).toContain("Initializing physics");
     expect(skylineDepth).toBeLessThan(1);
     expect(container.textContent).not.toContain("Lobby");
     await act(async () => advance(0));
@@ -132,6 +137,7 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
       await pending;
     });
     // Neither mounting the scene nor another canvas finishing is sufficient.
+    expect(progress.snapshot().activity).toBe("Rendering first frame");
     await act(async () => flushGlobalEffects("after", 1));
     expect(revealed).not.toHaveBeenCalled();
     render.mockClear();
@@ -173,6 +179,7 @@ it("keeps a single renderer through scene suspension and Play, then disposes it 
     expect(container.querySelector("canvas")).toBe(canvas);
     expect(forceContextLoss).not.toHaveBeenCalled();
   } finally {
+    endStartup();
     await act(async () => root.unmount());
     await vi.advanceTimersByTimeAsync(1000);
     bounds.mockRestore();

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { RANGE } from "@/constants/range";
+import { beginStartup, endStartup } from "@/engine/startup";
 import { afterEach, expect, it, vi } from "vitest";
 import { audioManager } from "./AudioManager";
 import { RangeSounds } from "./RangeSounds";
@@ -21,6 +22,7 @@ function microphone() {
   const track = {
     enabled: true,
     stop: vi.fn(),
+    addEventListener: vi.fn(),
     readyState: "live",
     getSettings: () => ({ deviceId: "hidden", echoCancellation: true }),
   };
@@ -286,6 +288,35 @@ it("limits overlapping tails separately from gunfire and frees ended voices", as
   expect(sources).toHaveLength(count + 3);
 });
 
+it("reports streaming audio without changing the samples or fetching twice", async () => {
+  const { bank, ctx } = fixture();
+  const join = beginStartup({});
+  const stream = new TransformStream<Uint8Array>();
+  const writer = stream.writable.getWriter();
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(stream.readable));
+  try {
+    const loading = bank.load();
+    await writer.write(Uint8Array.of(1, 2));
+    expect(join.snapshot()).toMatchObject({
+      sound: "loading",
+      bank: { loaded: 2 },
+    });
+    await writer.write(Uint8Array.of(3));
+    await writer.close();
+    await loading;
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(ctx.decodeAudioData).toHaveBeenCalledWith(
+      Uint8Array.of(1, 2, 3).buffer,
+    );
+    expect(join.snapshot()).toMatchObject({
+      sound: "ready",
+      bank: { loaded: 3 },
+    });
+  } finally {
+    endStartup();
+  }
+});
+
 it("leaves synthesis available if the sample bank fails to decode", async () => {
   const { bank, ctx, sources } = fixture();
   ctx.decodeAudioData.mockRejectedValueOnce(new Error("corrupt audio"));
@@ -517,7 +548,7 @@ it("spatializes speech without effect delays or a full-strength room return and 
   expect(peerGain.disconnect).toHaveBeenCalledOnce();
 });
 
-it("uses echo cancellation and one mono path, keeping mute through permission and device changes", async () => {
+it("keeps one mono path across device changes and releases the mic when switched off", async () => {
   const { ctx } = fixture();
   vi.stubGlobal(
     "AudioContext",
@@ -538,12 +569,14 @@ it("uses echo cancellation and one mono path, keeping mute through permission an
   vi.resetModules();
   const { audioManager: audio } = await import("./AudioManager");
   await audio.init();
-  audio.setMicMuted(true);
+  await audio.setMicMuted(true);
   const gains = ctx.createGain.mock.calls.length;
-  const outgoing = await audio.getLocalStream();
-  expect(first.getTracks()[0].enabled).toBe(false);
+  expect(audio.outgoingStream()).toBeUndefined();
+  expect(getUserMedia).not.toHaveBeenCalled();
+  await audio.setMicMuted(false);
+  const outgoing = audio.outgoingStream()!;
   const state = audio.getVoiceState();
-  expect(state.mic).toMatchObject({ enabled: false, echoCancellation: true });
+  expect(state.mic).toMatchObject({ enabled: true, echoCancellation: true });
   expect(JSON.stringify(state)).not.toContain("hidden");
   const settings = {
     channelCount: 1,
@@ -559,9 +592,7 @@ it("uses echo cancellation and one mono path, keeping mute through permission an
     audio: { ...settings, deviceId: { exact: "headset" } },
   });
   expect(first.getTracks()[0].stop).toHaveBeenCalledOnce();
-  expect(second.getTracks()[0].enabled).toBe(false);
-  audio.setMicMuted(false);
-  expect(second.getTracks()[0].enabled).toBe(true);
+  expect(audio.outgoingStream()).toBe(outgoing);
   expect(ctx.createGain).toHaveBeenCalledTimes(gains);
   expect(ctx.createMediaStreamDestination).toHaveBeenCalledOnce();
   const destination = ctx.createMediaStreamDestination.mock.results[0].value;
@@ -571,12 +602,20 @@ it("uses echo cancellation and one mono path, keeping mute through permission an
     expect(value.connect).toHaveBeenCalledWith(destination);
   audio.addRemoteStream(8, outgoing);
   expect(audio.getPeerCount()).toBe(0);
+  await audio.setMicMuted(true);
+  expect(audio.outgoingStream()).toBeUndefined();
+  expect(second.getTracks()[0].stop).toHaveBeenCalledOnce();
+  expect(outgoing.getTracks()[0].stop).not.toHaveBeenCalled();
+  const third = microphone();
+  getUserMedia.mockResolvedValueOnce(third);
+  await audio.setMicMuted(false);
+  expect(audio.outgoingStream()).toBe(outgoing);
   const pending = microphone();
   getUserMedia.mockResolvedValueOnce(pending);
   const deviceChange = audio.setInputDevice("usb");
   audio.stopLocalStream();
   await expect(deviceChange).rejects.toMatchObject({ name: "AbortError" });
-  for (const stream of [second, pending, outgoing])
+  for (const stream of [second, third, pending, outgoing])
     expect(stream.getTracks()[0].stop).toHaveBeenCalledOnce();
 });
 
@@ -603,19 +642,19 @@ it("opens the microphone on a device chosen before joining and falls back if it 
     autoGainControl: true,
     noiseSuppression: true,
   };
-  await audio.getLocalStream();
+  await audio.setMicMuted(false);
   expect(getUserMedia).toHaveBeenLastCalledWith({
     audio: { ...settings, deviceId: { ideal: "headset" } },
   });
   // Rejoining a room reopens the same device, and default needs no constraint.
   audio.stopLocalStream();
-  await audio.getLocalStream();
+  await audio.setMicMuted(false);
   expect(getUserMedia).toHaveBeenLastCalledWith({
     audio: { ...settings, deviceId: { ideal: "headset" } },
   });
   await audio.setInputDevice("default");
   expect(getUserMedia).toHaveBeenLastCalledWith({ audio: settings });
   audio.stopLocalStream();
-  await audio.getLocalStream();
+  await audio.setMicMuted(false);
   expect(getUserMedia).toHaveBeenLastCalledWith({ audio: settings });
 });

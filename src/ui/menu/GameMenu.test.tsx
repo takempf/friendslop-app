@@ -18,6 +18,8 @@ import { FrameTrace, summarizeTiming } from "@/gameplay/frameTrace";
 vi.mock("@/engine/audio/AudioManager", () => ({
   audioManager: {
     playMenu: vi.fn(),
+    microphoneState: () => "on",
+    subscribeMicrophone: () => () => {},
     enumerateDevices: async () => [
       { kind: "audioinput", deviceId: "default", label: "" },
       { kind: "audioinput", deviceId: "usb-mic", label: "USB Mic" },

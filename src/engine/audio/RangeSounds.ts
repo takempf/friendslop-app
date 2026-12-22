@@ -1,6 +1,7 @@
 import type { AcousticEffect, RoomAcoustics, Position } from "./RoomAcoustics";
 import clips from "@/assets/audio/range.json";
 import bankUrl from "@/assets/audio/range.wav?url";
+import { startup } from "@/engine/startup";
 
 type Clip = keyof typeof clips;
 interface Playback {
@@ -77,13 +78,33 @@ export class RangeSounds {
   }
 
   async load() {
+    const progress = startup;
+    progress?.audio("loading");
     try {
       const response = await fetch(bankUrl);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      this.buffer = await this.ctx.decodeAudioData(
-        await response.arrayBuffer(),
-      );
+      let data = response;
+      if (progress && response.body && typeof TransformStream !== "undefined") {
+        const total = Number(response.headers.get("Content-Length"));
+        let loaded = 0;
+        data = new Response(
+          response.body.pipeThrough(
+            new TransformStream({
+              transform(chunk, controller) {
+                loaded += chunk.byteLength;
+                progress.audio("loading", loaded, total);
+                controller.enqueue(chunk);
+              },
+            }),
+          ),
+        );
+      }
+      const samples = await data.arrayBuffer();
+      progress?.audio("decoding", samples.byteLength);
+      this.buffer = await this.ctx.decodeAudioData(samples);
+      progress?.audio("ready");
     } catch (error) {
+      progress?.audio("fallback");
       console.warn(
         "Using synthesized range audio. Sample bank unavailable.",
         error,

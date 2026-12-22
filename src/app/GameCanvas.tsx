@@ -1,5 +1,6 @@
 import { Suspense, useLayoutEffect, useRef } from "react";
 import { gameCamera } from "./camera";
+import { startup } from "@/engine/startup";
 import {
   addAfterEffect,
   Canvas,
@@ -15,6 +16,7 @@ function SceneReady({ onReady }: { onReady: () => void }) {
     started.current = true;
   });
   useLayoutEffect(() => {
+    startup?.advance("frame");
     const unsubscribe = addAfterEffect(() => {
       if (!started.current) return;
       unsubscribe();
@@ -32,6 +34,7 @@ interface GameCanvasProps extends CanvasProps {
 export function GameCanvas({
   children,
   onSceneReady,
+  onCreated,
   ...props
 }: GameCanvasProps) {
   return (
@@ -40,6 +43,10 @@ export function GameCanvas({
       gl={{ antialias: false }}
       camera={gameCamera}
       id="game-container"
+      onCreated={(state) => {
+        startup?.advance("physics");
+        onCreated?.(state);
+      }}
       {...props}
     >
       {/* Keep Rapier and model loading inside the renderer. Suspending Canvas

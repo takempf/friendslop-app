@@ -17,8 +17,6 @@ const isLocalhost =
     window.location.hostname === "127.0.0.1");
 
 const LS_MASTER_VOL = "friendslop_masterVolume";
-const LS_MASTER_MUTED = "friendslop_masterMuted";
-const LS_MIC_MUTED = "friendslop_micMuted";
 
 const TABS = [
   { value: "audio", label: "Audio" },
@@ -43,14 +41,8 @@ export function GameMenu({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }): JSX.Element {
-  const {
-    sync,
-    connectedPeers,
-    audioBlocked,
-    myName,
-    myColorIndex,
-    myEmojiIndex,
-  } = useGameSync();
+  const { sync, connectedPeers, myName, myColorIndex, myEmojiIndex } =
+    useGameSync();
 
   const voice = useVoiceDiagnostics(sync);
   const [activeTab, setActiveTab] = useState("audio");
@@ -60,13 +52,6 @@ export function GameMenu({
     const saved = localStorage.getItem(LS_MASTER_VOL);
     return saved !== null ? Number(saved) : 100;
   });
-  const [masterMuted, setMasterMuted] = useState(
-    () => localStorage.getItem(LS_MASTER_MUTED) === "true",
-  );
-  const [micMuted, setMicMuted] = useState(
-    () => localStorage.getItem(LS_MIC_MUTED) === "true",
-  );
-
   // ── Per-peer audio state ──────────────────────────────────────
   const [peerVolumes, setPeerVolumes] = useState<Record<number, number>>({});
   const [peerMuted, setPeerMuted] = useState<Record<number, boolean>>({});
@@ -75,18 +60,6 @@ export function GameMenu({
     setMasterVolume(value);
     localStorage.setItem(LS_MASTER_VOL, String(value));
     audioManager.setMasterVolume(value);
-  }, []);
-
-  const handleMasterMuted = useCallback((muted: boolean): void => {
-    setMasterMuted(muted);
-    localStorage.setItem(LS_MASTER_MUTED, String(muted));
-    audioManager.setMasterMuted(muted);
-  }, []);
-
-  const handleMicMuted = useCallback((muted: boolean): void => {
-    setMicMuted(muted);
-    localStorage.setItem(LS_MIC_MUTED, String(muted));
-    audioManager.setMicMuted(muted);
   }, []);
 
   const handlePeerVolume = useCallback((id: number, value: number): void => {
@@ -160,13 +133,8 @@ export function GameMenu({
           <Tabs.Panel value="audio">
             <AudioTab
               voice={voice}
-              audioBlocked={audioBlocked}
               masterVolume={masterVolume}
-              masterMuted={masterMuted}
-              micMuted={micMuted}
               onMasterVolume={handleMasterVolume}
-              onMasterMuted={handleMasterMuted}
-              onMicMuted={handleMicMuted}
             />
           </Tabs.Panel>
 
