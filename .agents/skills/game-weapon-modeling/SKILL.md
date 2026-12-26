@@ -1,6 +1,6 @@
 ---
 name: game-weapon-modeling
-description: Model, refine or review this game's first- and third-person weapon props. Use for Blender and procedural meshes, assembly depth, material finish, markings, hand contact, animation, camera composition and export checks.
+description: Model, refine or review this game's first- and third-person weapon props. Use for Blender and procedural meshes, assembly depth, material finish, markings, hand contact, animation, camera composition and export checks. Also covers how parts are manufactured, including milled, turned, forged, cast, stamped, molded and wooden parts, and how that shapes edges and surfaces.
 ---
 
 ## Start from the brief
@@ -9,7 +9,18 @@ For a new weapon or redesign, use [game-weapon-concepting](../game-weapon-concep
 
 Read the [project checklist](../../../docs/weapon-modeling.md), actual game definition and editable asset. Keep gameplay facts separate from artistic assumptions. Match the maker, user, era and operating story to specific visible choices.
 
+## Decide how it was made
+
+Write a short parts plan from the [manufacturing guide](../../../docs/weapon-manufacturing.md) before the blockout. Name each real part, its material, stock, main operations, joints and finish. Read the sections for the processes this maker uses, then let them set the shapes.
+
+- **Real parts only.** Each seam is a joint, each fastener holds two named parts, and a tool or mold could reach each surface.
+- **Edges follow the process.** Milled steel has true flats, round inside corners and small crisp chamfers. Turned parts are round about one axis. Castings and moldings have softer edges and draft. Sheet has constant thickness. Rubber is softer than the metal beside it.
+- **Strength shows.** Keep solid sections around the bore, chambers, hinges and hand loads. Avoid thin fins and knife edges.
+- **Unify the body.** Model one part as one continuous surface. Get detail from insets, flutes, swells, tapers, fading creases and skin that tightens over internals. Do not place panels, braces, trim or label plates over finished forms.
+
 ## Review the blockout before detailing
+
+- **Clay first.** Approve form in one plain material before cutting small features or applying finishes. Check for tacked-on parts, melted edges and thin, anemic masses. Fixing one often causes another, so check all three each round.
 
 - **Match the reference.** Frame the blockout at the supplied angles and scale. Compare the outline, visible openings and part proportions side by side. Give any feature the user singled out its own close-up from a second angle. Preserve deliberate omissions through both levels of detail.
 - **Primary forms.** Compare the outline and the openings within it from the side, above and behind. Check weight, cross sections, hand contacts and scale alongside the other weapons. Protect the selected silhouette through later passes.
@@ -26,10 +37,18 @@ Read the [project checklist](../../../docs/weapon-modeling.md), actual game defi
 
 ## Finish and verify
 
-Sweep a long light across the export and compare it with the source. Also check the game’s lighting and reflection map. Use the maker's material and graphic choices, from an unmarked tool to a bold commercial product. Relate roughness, grain and any wear to the substrate, process and use. Drive live indicators from actual game state.
+Sweep a long light across the export and compare it with the source. Also check the game’s lighting and reflection map. Use the maker's material and graphic choices, from an unmarked tool to a bold commercial product. Relate roughness, grain and any wear to the substrate, process and use, following the [finish notes](../../../docs/weapon-manufacturing.md#finishes-and-wear). Separate neighbouring materials with small shifts in value and roughness before reaching for contrasting trim. Drive live indicators from actual game state.
 
 Measure [markings](../../../docs/weapon-modeling.md#marking-scale) at final export scale. Aim for 1–2 mm capitals on labels and other words, 2–3 mm for the maker, 3–5 mm across a logo and about 6 × 15 mm for a small decal. Check actual glyphs and ink bounds up close, then check for shimmer in motion. Let tiny marks disappear at gameplay distance. Keep rack identification on the sign.
 
 Hide questionable groups and compare the same poses. Refine details that contribute to character or function. Remove duplicate cues and misleading controls. Check both sides, undersides and surfaces revealed in motion. Compare the actual export with the source in first person, on the rack and at distance. Use offline renders and CLI tests. Compare matched crops at the detail switch and full frames at gameplay size. Fix visible jumps in contour, value or highlights and re-render the affected views. Record the triangle counts, any remaining compromises and the checks performed.
+
+## Work in review rounds
+
+- Save the last round, then compare every claimed fix from the same camera under the same light. Revert anything that got worse.
+- Write numbered notes that name the part, what is wrong and the intended result. State what to protect. Ask for form and proportion before asking for more detail, since requests for layers or extra controls tend to produce tacked-on parts.
+- When offering options, make each difference obvious at normal viewing size. If two variants or detail levels look alike in the sheet, rework them before presenting.
+- Judge the rear, sights, hammer and backstrap in first person every round. Those surfaces fill the player's view.
+- Report weak points plainly. Stop when a round no longer brings a visible improvement.
 
 For the [Vesper K32](../../../docs/weapons/vesper-k32.md), follow the worked example and export notes in the checklist. When editing it, keep Blender mesh `purpose` properties current, re-export from the edited source and refresh affected previews. Report design decisions, verification and remaining assumptions.

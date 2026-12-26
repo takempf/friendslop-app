@@ -20,6 +20,15 @@ Before sketching or blocking out a new design, answer all four questions in the 
 - Plan [marking sizes](../../../docs/weapon-modeling.md#marking-scale) in millimetres. Start with one discreet maker's mark or leave the surface bare. Allow 1–2 mm capitals for labels and other words, 2–3 mm for the maker, 3–5 mm across a logo and about 6 × 15 mm for a small decal. Put names and stories for players on the stand or HUD. Identify the reason for any larger graphic in the brief.
 - Compose the ready view and key action poses early. Identify what the player should recognise in hand, on the rack and during reload. Choose a visible cue for each important change of state. Record what can happen offscreen.
 
+## Choose how it would be made
+
+Pick production methods and materials that suit the maker, era, price and purpose, using the [manufacturing guide](../../../docs/weapon-manufacturing.md). The choice should be visible in the silhouette. Milling from solid steel suggests heavy sections, true flats and crisp chamfers. Folded sheet suggests constant thickness, ribs and flanges. A molded frame suggests even walls, soft edges and textured zones.
+
+- List the real parts and why each is separate. Fewer, larger parts usually look stronger and more expensive.
+- Build the identity from a few main masses, one defining line and one repeated kind of cut. Integrate mounts, controls and markings into those masses.
+- Give references a role, such as proportion, edge quality or surface flow. Measure key ratios against them, including grip depth at the frame, rear mass and the height of the body around the action. A narrow grip junction or tail makes the whole object look weak.
+- Present alternatives that differ in form at normal viewing size. Offer finish and detail level as separate choices so they can be combined.
+
 ## Design for a high-quality model
 
 Judge the proposal in the views where the model has to work. On a redesign, save the existing profile and held view for a same-camera comparison. Identify what to preserve and which specific weakness the new shapes should fix.
@@ -29,4 +38,4 @@ Judge the proposal in the views where the model has to work. On a redesign, save
 - **Give the eye a hierarchy.** Pick a defining contour, a repeated construction detail and a place to leave quiet. Check the contour in silhouette, the construction under plain grey light and the finish at arm’s length. If removing a logo or a texture erases the identity, revisit the forms.
 - **Budget by visibility.** Decide which shapes need depth, parallax or a moving highlight, which belong in the finish and which disappear at game size. Show the most exposed junction from a second angle and in its widest open pose. Pass these views and the intended light response to the modeler.
 
-For a concept request, deliver the brief and the requested design studies. When modeling is in scope, pass the chosen direction, alternatives considered, material study, camera views and open assumptions to [game-weapon-modeling](../game-weapon-modeling/SKILL.md).
+For a concept request, deliver the brief and the requested design studies. When modeling is in scope, pass the chosen direction, alternatives considered, parts plan, material study, camera views and open assumptions to [game-weapon-modeling](../game-weapon-modeling/SKILL.md).

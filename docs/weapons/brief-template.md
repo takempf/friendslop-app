@@ -26,6 +26,8 @@ Use the model name as the title and save the answers in `docs/weapons/<model>.md
 
 ## Design studies
 
+List the main parts with their material, production method, joints and finish, following the [manufacturing guide](../weapon-manufacturing.md#write-a-parts-plan-first). Explain how those choices fit the maker, period and price, and which visible shapes result from them.
+
 Which marks, if any, need to be on the object? Give the location, finish and [physical size](../weapon-modeling.md#marking-scale) of each. Record capital heights for lettering and overall dimensions for logos and decals. Keep identification for players on the rack sign or HUD.
 
 After answering the questions, capture the chosen direction as the concept develops. Keep references with the observation each supports, contrasting silhouettes and the reason for the choice, a material study, and the intended reads from the rack and player camera. Note what must be visible during an action and what can be inferred. Carry those decisions into [modeling](../weapon-modeling.md).
