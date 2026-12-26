@@ -237,6 +237,13 @@ it.each([
   },
 );
 
+it("keeps the first detached sheet at its world-v11 network ID", () => {
+  // Adding even one prop changes sheet IDs and requires a new room version.
+  for (const face of [1, 2, 3]) breakFace(0, face);
+  expect(lab.sheetId(0, 0)).toBe(239);
+  expect(lab.part(239)?.singleFace).toBe(0);
+});
+
 it("keeps two sheets fastened when they share an edge", () => {
   const joints = world.impulseJoints.len();
   for (const face of [0, 1, 4]) breakFace(0, face);

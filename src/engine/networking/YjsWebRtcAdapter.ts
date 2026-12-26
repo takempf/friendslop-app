@@ -141,7 +141,7 @@ export class YjsWebRtcAdapter implements IGameSync {
         : signalingHost;
     const signalingServerUrl = `wss://${host}/signaling/${encodeURIComponent(roomName)}`;
 
-    this.provider = new WebrtcProvider(`${roomName}:world-v10`, this.doc, {
+    this.provider = new WebrtcProvider(`${roomName}:world-v11`, this.doc, {
       signaling: [signalingServerUrl],
       peerOpts: this.localStream ? { stream: this.localStream } : {},
     });

@@ -5,6 +5,7 @@ import { YjsWebRtcAdapter } from "./YjsWebRtcAdapter";
 import { networkTime } from "./motion";
 
 const transport = vi.hoisted(() => {
+  const openRoom = vi.fn();
   const states = new Map<number, unknown>();
   const local: Record<string, unknown> = {};
   type Change = { added: number[]; updated: number[]; removed: number[] };
@@ -13,6 +14,7 @@ const transport = vi.hoisted(() => {
   type PeerChange = { added: string[]; removed: string[] };
   let connections: (change: PeerChange) => void;
   return {
+    openRoom,
     states,
     local,
     join(id: string, peer: EventEmitter) {
@@ -26,6 +28,9 @@ const transport = vi.hoisted(() => {
     change: (c: Partial<Change>) =>
       observe({ added: [], updated: [], removed: [], ...c }),
     provider: class {
+      constructor(name: string) {
+        openRoom(name);
+      }
       awareness = {
         getStates: () => states,
         getLocalState: () => local,
@@ -45,6 +50,16 @@ const transport = vi.hoisted(() => {
   };
 });
 vi.mock("y-webrtc", () => ({ WebrtcProvider: transport.provider }));
+
+it("isolates the expanded lab from peers with incompatible sheet IDs", async () => {
+  const sync = new YjsWebRtcAdapter();
+  try {
+    await sync.connect("summit");
+    expect(transport.openRoom).toHaveBeenLastCalledWith("summit:world-v11");
+  } finally {
+    sync.disconnect();
+  }
+});
 
 it("keeps the local appearance in sync after a lower-ID peer claims our color", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

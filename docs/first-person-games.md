@@ -129,7 +129,7 @@ A rack slot uses the ID of its original occupant. Returning an item records that
 
 ## Multiplayer contract
 
-`IGameSync` provides transient presence; `ISharedWorld` provides transport-independent durable entity checkpoints and scoped session records. `SharedWorld` implements that contract using the existing Yjs document. Room names carry a `:world-v10` suffix to keep players on the same facility layout and equipment registry. All participants need the updated client.
+`IGameSync` provides transient presence. `ISharedWorld` provides transport-independent durable entity checkpoints and scoped session records. `SharedWorld` implements that contract using the existing Yjs document. The WebRTC room suffix `:world-v11` keeps players on the same facility layout and equipment registry. [Detached crate sheet IDs](../src/gameplay/props/PropWorld.ts) depend on the total prop count, so even appending props requires a new room version. All participants need the updated client.
 
 - The owner simulates an entity. Other peers render kinematic replicas with frame-rate-independent smoothing.
 - A single publisher samples the latest completed state every third tick. It sends at most one 20 Hz awareness update per frame after catch-up, with separate durable transitions. Sleeping items and unchanged poses avoid repeated motion. Idle presence refreshes once a second.
