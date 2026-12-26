@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
-import { dragon, raven, drahov } from "@/assets/models/sceneModels";
+import { dragon, raven, drahov, kestrel } from "@/assets/models/sceneModels";
 import type { AutomaticParts } from "./automaticRig";
+import { settle, tap } from "@/gameplay/equipment/poseMotion";
 import { cmpParts } from "./cmp";
 import type { WeaponId } from "@/gameplay/equipment/weapons";
 
@@ -12,10 +13,13 @@ const stroke = 0.038;
 // Reach the rear stop within one 60 Hz frame, dwell briefly and spring
 // forward before the next trigger press can fire.
 export function slideTravel(age: number) {
-  if (age <= 0 || age >= 0.105) return 0;
-  if (age < ejectionTime) return stroke * (1 - (1 - age / ejectionTime) ** 2);
-  const progress = Math.max(0, (age - 0.026) / 0.079);
-  return stroke * 0.5 * (1 + Math.cos(progress * Math.PI));
+  if (age <= 0 || age >= 0.117) return 0;
+  if (age < ejectionTime) return stroke * settle(age, 0, ejectionTime);
+  // Accelerate into battery. The small rebound stays inside the slide rails.
+  return (
+    stroke * settle(0.094 - age, 0, 0.071) +
+    0.00054 * tap(age, 0.094, 0.101, 0.117)
+  );
 }
 
 // The slide drives the hammer back over the tail of the grip, then
@@ -43,9 +47,9 @@ export function gunModel(weapon: WeaponId) {
       distant: dragon.Distant,
     };
   const pistol = weapon === "falcon9";
-  const body = automatic?.body ?? (pistol ? raven.Body : drahov.Body);
-  const distant =
-    automatic?.distant ?? (pistol ? raven.Distant : drahov.Distant);
+  const kit = weapon === "kestrel" ? kestrel : pistol ? raven : drahov;
+  const body = automatic?.body ?? kit.Body;
+  const distant = automatic?.distant ?? kit.Distant;
   const moving = pistol ? raven.Slide : undefined;
   const spur = pistol ? raven.Hammer : undefined;
   body.computeBoundingBox();
@@ -68,6 +72,10 @@ export function gunModel(weapon: WeaponId) {
     }
     // Centre the collider on the grip despite the offset handle.
     bounds.max.x = Math.max(bounds.max.x, -bounds.min.x);
+    bounds.min.x = -bounds.max.x;
+  } else if (weapon === "kestrel") {
+    // The closed drum is the widest part.
+    bounds.max.x = 0.02231;
     bounds.min.x = -bounds.max.x;
   } else {
     // Decorative grip inlays do not change the pickup width.

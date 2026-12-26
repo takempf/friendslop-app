@@ -1,6 +1,6 @@
 # Drahov B-36
 
-Two rifles sit on the [Firing Range stand](../../art/weapons/drahov-rack.webp) between the pistol and the Dragon. A third sits at the end of the Physics Lab rack. With the default controls, pick one up with **E**, aim with **right mouse** or **F**, fire with **left mouse** and reload with **R**.
+Two rifles sit on the [Firing Range stand](../../art/weapons/drahov-rack.webp) between the pistol and the Dragon. A third sits between the Raven and the Kestrel on the Physics Lab rack. With the default controls, pick one up with **E**, aim with **right mouse** or **F**, fire with **left mouse** and reload with **R**.
 
 > “We knew it could break the first plate. We built it for the second.”
 >

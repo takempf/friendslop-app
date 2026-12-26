@@ -1,3 +1,4 @@
+import { settle as quickSettle } from "./poseMotion";
 import { MathUtils, Object3D, Quaternion, Vector3 } from "three";
 import type { RapierRigidBody } from "@react-three/rapier";
 
@@ -33,16 +34,28 @@ export class HeldPose {
     rotation: Quaternion,
     delta: number,
     secondsAhead: number,
+    handgun = false,
   ) {
     if (this.pickupTime >= pickupDuration) return;
     this.pickupTime += delta;
     const time = this.pickupTime + secondsAhead;
-    const t = MathUtils.smoothstep(time, 0, pickupDuration);
+    // Handguns clear the stand quickly, the wrist following the grip.
+    // Both converge on the moving pose with zero relative speed.
+    const t = handgun
+      ? quickSettle(time, 0, pickupDuration)
+      : MathUtils.smoothstep(time, 0, pickupDuration);
     position.lerp(this.pickupPosition, 1 - t);
-    rotation.slerp(this.pickupRotation, 1 - t);
+    rotation.slerp(
+      this.pickupRotation,
+      1 - (handgun ? MathUtils.smoothstep(time, 0.023, pickupDuration) : t),
+    );
     // Lift out of the rack recess before settling into the hand.
-    const lift = MathUtils.smoothstep(time, 0, 0.07);
-    const settle = MathUtils.smoothstep(time, 0.09, pickupDuration);
+    const lift = MathUtils.smoothstep(time, 0, handgun ? 0.054 : 0.07);
+    const settle = MathUtils.smoothstep(
+      time,
+      handgun ? 0.054 : 0.09,
+      pickupDuration,
+    );
     position.y += 0.14 * lift * (1 - settle);
   }
 

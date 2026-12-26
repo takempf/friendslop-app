@@ -9,6 +9,12 @@ const placards: Partial<Record<WeaponStand["weapon"], string[]>> = {
     "“We used to strip No. 12 for parts.",
     "Now it’s the first one signed out.”",
   ],
+  kestrel: [
+    "Kestrel · .44 Magnum",
+    "Hadley Match · Worcester, MA",
+    "“Six shots. The far plates",
+    "are yours.”",
+  ],
   b36: [
     "B-36 · Bolt Action",
     "Drahov · Ostrava, Czechia",

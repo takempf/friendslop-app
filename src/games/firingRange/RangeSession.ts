@@ -61,13 +61,14 @@ export class RangeSession extends RangeTrials {
     return hit;
   }
 
-  ejectBrass(position: Vector3, rotation: Quaternion) {
+  ejectBrass(position: Vector3, rotation: Quaternion, spent?: number) {
     this.world?.emit(RELOAD_SCOPE, {
       id: `${this.myId}:${++this.effectSequence}:${this.stepTime}`,
       time: this.stepTime,
-      weapon: "b36",
+      weapon: spent ? "kestrel" : "b36",
+      ...(spent ? { spent } : {}),
       action: "eject",
-      from: new Vector3(0.009, 0.035, -0.14)
+      from: (spent ? new Vector3() : new Vector3(0.009, 0.035, -0.14))
         .applyQuaternion(rotation)
         .add(position)
         .toArray(),

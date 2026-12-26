@@ -1,3 +1,4 @@
+import { chamberIndex, roundCount } from "@/gameplay/equipment/revolver";
 import { inRange } from "@/constants/range";
 import { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -18,6 +19,7 @@ import {
   type EquippedGun,
 } from "./gunPose";
 import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
+import { HandgunCarry } from "./handgunMotion";
 import { Recoil } from "./recoil";
 import {
   advanceWeapon,
@@ -72,7 +74,7 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
         0,
         1,
       );
-      pose.solve(
+      const sight = pose.solve(
         def,
         gun,
         ctx.camera,
@@ -85,6 +87,7 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       );
       position.copy(pose.position);
       rotation.copy(pose.rotation);
+      return sight;
     },
     use(ctx) {
       const weapon = EQUIPMENT[ctx.id].variant!;
@@ -110,6 +113,26 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           Number.isInteger(data.ammo)
         ) {
           fresh.ammo = Math.max(0, Math.min(def.magazine, data.ammo));
+          if (fresh.revolver) {
+            fresh.revolver.head = chamberIndex(data.chamber);
+            fresh.revolver.spent = roundCount(
+              data.spent,
+              def.magazine - fresh.ammo,
+            );
+            if (
+              typeof data.lastFire === "number" &&
+              Number.isFinite(data.lastFire)
+            )
+              fresh.nextShot =
+                now +
+                Math.max(
+                  0,
+                  Math.min(
+                    def.interval,
+                    def.interval - (rangeTime - data.lastFire),
+                  ),
+                );
+          }
           fresh.bolt?.resume(fresh, data.boltPhase, now);
         }
         equipped.current = {
@@ -122,6 +145,7 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           bob: 0,
           movementLag: new Vector3(),
           spread: new ShotSpread(def, ctx.direction),
+          carry: def.cant !== undefined ? new HandgunCarry() : undefined,
           sprint: 0,
           sprinting: false,
           time: now,
@@ -129,12 +153,19 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       }
       const gun = equipped.current!;
       const { state } = gun;
-      const { bolt } = state;
+      const { bolt, revolver } = state;
+      const swingStart = revolver?.since;
       const priorPhaseStart = bolt?.since;
       // Trigger on the magazine seating motion. Manual and automatic
       // reloads share the same clock, and a dropped gun can't finish one.
       const seat = state.reloadUntil - 0.42 * def.reloadSeconds;
-      if (!bolt && state.reloadUntil && gun.time < seat && now >= seat)
+      if (
+        !bolt &&
+        !revolver &&
+        state.reloadUntil &&
+        gun.time < seat &&
+        now >= seat
+      )
         range.reloadAction(weapon, ctx.camera.position);
       gun.time = now;
       if (ctx.secondaryPressed && def.secondary) {
@@ -209,13 +240,19 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       if (firing) lowered.current = 0;
       // Ease in and out on the movement clock. Keep the weapon shouldered
       // between shots, even for short taps while sprint is toggled on.
-      gun.sprint = sprintProgress(gun, ctx.delta);
+      gun.carry?.advance(
+        range.playerVelocity,
+        ctx.delta,
+        ctx.camera.position.y,
+      );
+      if (!gun.carry) gun.sprint = sprintProgress(gun, ctx.delta);
       gun.sprinting =
         ctx.sprinting &&
         !ctx.manualAim &&
         !firing &&
-        now - state.lastShot > 0.2 &&
+        now - state.lastShot > (revolver ? def.interval : 0.2) &&
         now >= gun.whipUntil;
+      if (gun.carry) gun.carry.sprint.goal = gun.sprinting ? 1 : 0;
       let fired = false;
       if (state.secondary && weapon !== "cmp150") {
         advanceWeapon(state, weapon, now, false, false);
@@ -226,6 +263,7 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           !state.reloadUntil
         ) {
           gun.sprint = 0;
+          gun.carry?.sprint.reset();
           state.nextShot = now + 0.6;
           if (weapon === "dragon" && state.ammo > 0) {
             const data = {
@@ -262,10 +300,18 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
         }
       } else {
         fired =
-          advanceWeapon(state, weapon, now, firing, ctx.firePressed) === 1;
+          advanceWeapon(
+            state,
+            weapon,
+            now,
+            firing,
+            ctx.firePressed,
+            revolver && ctx.firePressed ? recoil.stamina(now) : 1,
+          ) === 1;
         if (fired) {
           // The very first round must leave the same aimed barrel we draw.
           gun.sprint = 0;
+          gun.carry?.sprint.reset();
           pose.solve(
             def,
             gun,
@@ -297,7 +343,8 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           ctx.handling.spread = gun.spread.kick(kick);
         }
       }
-      if (bolt?.cue === "eject") {
+      const cue = bolt?.cue ?? revolver?.cue;
+      if (cue === "eject") {
         // Use the current pose, since the player can turn during the cycle.
         pose.solve(
           def,
@@ -310,9 +357,9 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           ctx.constrain,
           MathUtils.smoothstep(lowered.current, 0, 1),
         );
-        range.ejectBrass(pose.position, pose.rotation);
-      } else if (bolt?.cue) {
-        range.reloadAction(weapon, ctx.camera.position, bolt.cue);
+        range.ejectBrass(pose.position, pose.rotation, revolver?.ejected);
+      } else if (cue) {
+        range.reloadAction(weapon, ctx.camera.position, cue);
       }
       const data = entityGameData.current.get(ctx.id);
       // Replicate one epoch timestamp for both automatic and manual reloads.
@@ -326,6 +373,12 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           (gun !== previous ||
             data?.boltPhase !== bolt.phase ||
             priorPhaseStart !== bolt.since)) ||
+        (revolver &&
+          (gun !== previous ||
+            data?.swingPhase !== revolver.phase ||
+            swingStart !== revolver.since ||
+            data?.spent !== revolver.spent ||
+            data?.seated !== revolver.seated)) ||
         reloadChanged ||
         fired ||
         data?.ammo !== state.ammo ||
@@ -340,6 +393,13 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
         if (bolt) {
           next.boltPhase = bolt.phase;
           next.boltAt = rangeTime - (now - bolt.since);
+        }
+        if (revolver) {
+          next.chamber = revolver.head;
+          next.spent = revolver.spent;
+          next.swingPhase = revolver.phase;
+          next.swingAt = rangeTime - (now - revolver.since);
+          next.seated = revolver.seated;
         }
         if (reloadChanged) {
           if (state.reloadUntil) next.reloadAt = rangeTime;

@@ -24,10 +24,12 @@ The [Blender source](../../art/weapons/Raven.blend) includes a packed copy of th
 
 The Raven starts with eight rounds loaded and unlimited spares. Each press fires once, at least 120 ms apart. Alternate fire performs a pistol whip. The HUD shows the loaded count and the reticle provides the aim point.
 
+The [ready hold](../../src/gameplay/equipment/weapons.ts) starts at (147, −164, −398) mm in view space with zero cant. The [handgun motion](../../src/games/firingRange/weapons/handgunMotion.ts) lets the grip lead the muzzle through a stride and a magazine change. The slide reaches full travel at the 16 ms case release, returns to battery at 94 ms and settles after a short rebound by 117 ms.
+
 The [held pose](../../src/games/firingRange/weapons/gunPose.ts) dips and returns during a reload. The [seating sound](../../src/games/firingRange/weapons/useGunBehavior.ts) comes 58% through the motion. Empty and partial reloads transfer only the missing rounds at the end of 1.15 seconds. Dropping the pistol interrupts the reload.
 
 ## Review
 
 - The [game mesh](../../art/weapons/raven.webp) uses 19,770 triangles in three draws up close. The distant assembly uses 2,174 triangles in one draw. It keeps the solid hammer and curved crown and omits the fine recesses and ribbing. The rounded heel meets the [stand](../../art/weapons/raven-rack.webp).
-- The [player views](../../art/weapons/raven-pose.webp) show ready, recoil, reload and recovery at 50°, 65° and 100°. The higher ready pose keeps the paddle visible at narrow fields of view. The trigger and magazine heel remain fixed to the frame.
+- The [player views](../../art/weapons/raven-pose.webp) show ready, recoil, reload and recovery at 50°, 65° and 100°. These images document the earlier, higher hold. The trigger and magazine heel remain fixed to the frame.
 - Scrub frames 1–27 at 240 fps to inspect [hammer travel](../../art/weapons/raven-motion.webp). The [export tests](../../src/games/firingRange/weapons/ravenSlide.test.ts) check mesh closure, the bare curved top, rear bevel, slide recesses, fixed insert, paddle ribbing and clearance, finishes, port and movement. A separate Blender check sampled 153 positions across the stroke and found no intersections between the moving parts or with the frame. The hidden eight-round fit study uses approximate volumes for the game’s magazine count.

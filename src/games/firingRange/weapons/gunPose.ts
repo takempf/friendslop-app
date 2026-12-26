@@ -1,3 +1,5 @@
+import { SWING } from "@/gameplay/equipment/revolver";
+import { settle } from "@/gameplay/equipment/poseMotion";
 import { Euler, MathUtils, Quaternion, Vector3, type Camera } from "three";
 import { BASE_FOV } from "@/gameplay/player/fieldOfView";
 import { SPRINT_SPEED } from "@/gameplay/player/playerMovement";
@@ -10,6 +12,12 @@ import {
   type Cast,
 } from "@/games/firingRange/ballistics/ballistics";
 import { drahovMotion, drahovRecoil } from "./drahovMotion";
+import {
+  type HandgunCarry,
+  handPose,
+  kickWrist,
+  handgunTravel,
+} from "./handgunMotion";
 import { boreY } from "./gunModels";
 import type { RangeSession } from "@/games/firingRange/RangeSession";
 import {
@@ -86,6 +94,7 @@ export interface EquippedGun {
   bob: number;
   movementLag: Vector3;
   spread: ShotSpread;
+  carry?: HandgunCarry;
   sprint: number;
   sprinting: boolean;
   time: number;
@@ -103,6 +112,7 @@ function pulse(t: number, center: number, width: number) {
 
 export function recoilTravel(def: WeaponDefinition, age: number) {
   if (def === WEAPONS.b36) return drahovRecoil(age);
+  if (def.cant !== undefined) return handgunTravel(def, age);
   const stroke = age < 0.16 ? age * 55 : 0;
   return (0.01 + 0.002 * def.impulse) * stroke * Math.exp(1 - stroke);
 }
@@ -172,7 +182,8 @@ export class GunPose {
     handling.spread = gun.spread.advance(direction, pace, delta);
     if (delta <= 0) return;
     // Ease the grip bob too, including the last step when stopping.
-    gun.bob = MathUtils.damp(gun.bob, speed * 0.0012, 2 / delay, delta);
+    if (!gun.carry)
+      gun.bob = MathUtils.damp(gun.bob, speed * 0.0012, 2 / delay, delta);
     const lag = gun.movementLag;
     if (!speed && lag.lengthSq() < 1e-10) {
       lag.setScalar(0);
@@ -225,9 +236,10 @@ export class GunPose {
     const matrix = view.projectionMatrix.elements;
     const width = Math.min(1, 0.78 / (matrix[0] * baseScale));
     const height = 1 / (matrix[5] * baseScale);
-    const { hold } = def;
+    const { hold, boreY: axisY = boreY } = def;
     // At full travel the B-36's knob reaches 6 cm right of the bore,
     // about 22 cm from the eye. Leave room for it on narrow screens.
+    const handgun = def.cant !== undefined;
     const b36 = def === WEAPONS.b36;
     const restX = b36
       ? MathUtils.clamp(0.22 / matrix[0] - 0.06, 0, hold[0])
@@ -237,30 +249,54 @@ export class GunPose {
     // Time the rifle strokes separately from the work between them. A
     // B-36 top-off can take several rounds or finish early on a trigger press.
     const remaining = state?.reloadUntil ? state.reloadUntil - now : 0;
-    const elapsed = state?.bolt
-      ? now - state.bolt.reloadAt
+    const action = state?.bolt ?? state?.revolver;
+    const elapsed = action
+      ? now - action.reloadAt
       : def.reloadSeconds - remaining;
     const t = remaining > 0 ? elapsed / def.reloadSeconds : 0;
     const rifleReload = remaining > 0 && (def === WEAPONS.dragon || b36);
-    const reload = rifleReload
-      ? MathUtils.smoothstep(elapsed, 0, 0.18) *
-        MathUtils.smootherstep(remaining, 0.035, 0.275)
-      : MathUtils.smoothstep(t, 0, 0.19) *
-        (1 - MathUtils.smoothstep(t, 0.77, 1));
-    const sprint = gun
-      ? MathUtils.smoothstep(sprintProgress(gun, secondsAhead), 0, 1) *
-        (1 - reload)
-      : 0;
+    const reload = handgun
+      ? state?.revolver
+        ? settle(elapsed, 0, 0.204) *
+          settle(remaining, 0, SWING.close - SWING.latch)
+        : settle(elapsed, 0, 0.235) * settle(remaining, 0, 0.245)
+      : rifleReload
+        ? MathUtils.smoothstep(elapsed, 0, 0.18) *
+          MathUtils.smootherstep(remaining, 0.035, 0.275)
+        : MathUtils.smoothstep(t, 0, 0.19) *
+          (1 - MathUtils.smoothstep(t, 0.77, 1));
+    const running = gun?.carry
+      ? gun.carry.sprint.sample(secondsAhead)
+      : gun
+        ? MathUtils.smoothstep(sprintProgress(gun, secondsAhead), 0, 1)
+        : 0;
+    const sprint = running * (1 - reload);
     const ready = 1 - reload - sprint;
     const pivot = this.position.set(
       restX * ready,
-      (restY + bob + boreY) * ready,
+      (restY + bob + axisY) * ready,
       hold[2] - Math.sin(swing * Math.PI) * 0.35,
     );
     const angles = this.euler.set(0, 0, 0);
     // A slight cant keeps the handle on the far side visible from the hip.
     if (b36) angles.z = 0.24 * ready;
-    if (sprint) {
+    if (handgun) {
+      handPose(
+        pivot,
+        angles,
+        def,
+        gun,
+        now,
+        axisY,
+        stride,
+        width,
+        height,
+        sprint,
+        reload,
+        elapsed,
+        remaining,
+      );
+    } else if (sprint) {
       // One side-to-side swing and two footfalls per stride. Let the muzzle
       // follow the grip a little late instead of translating the whole model.
       const bounce = -Math.cos(2 * stride);
@@ -302,27 +338,17 @@ export class GunPose {
         angles.y += (0.245 + 0.03 * seat) * width * reload;
         angles.z -= (0.34 + 0.05 * tug + 0.04 * seat) * wrist;
       }
-    } else if (reload) {
+    } else if (!handgun && reload) {
       // A tug down, a firmer push up and a short settling motion.
       const tug = -pulse(t, 0.29, 0.08) + 0.6 * pulse(t, 0.38, 0.07);
       const seat = pulse(t, 0.58, 0.07) - 0.6 * pulse(t, 0.67, 0.06);
       const lift = tug + 1.35 * seat;
       pivot.x += hold[0] * width * (0.8 + 0.04 * tug) * reload;
-      if (def === WEAPONS.falcon9) {
-        // Turn the slide across the lower frame, keeping the heel in view
-        // as the grip dips below the camera for the magazine exchange.
-        pivot.y += (-0.142 + 0.012 * lift) * height * reload;
-        pivot.z -= 0.044 * reload;
-        angles.x += (-0.12 + 0.026 * lift) * reload;
-        angles.y += (0.72 + 0.035 * seat) * width * reload;
-        angles.z += (-0.32 + 0.05 * tug - 0.045 * seat) * reload;
-      } else {
-        pivot.y +=
-          (hold[1] * (1 - 0.07 * lift) + def.muzzleZ * 0.3) * height * reload;
-        angles.x += (-0.28 + 0.026 * lift) * height * reload;
-        angles.y += (0.2 + 0.035 * seat) * width * reload;
-        angles.z += (-0.37 + 0.05 * tug - 0.045 * seat) * reload;
-      }
+      pivot.y +=
+        (hold[1] * (1 - 0.07 * lift) + def.muzzleZ * 0.3) * height * reload;
+      angles.x += (-0.28 + 0.026 * lift) * height * reload;
+      angles.y += (0.2 + 0.035 * seat) * width * reload;
+      angles.z += (-0.37 + 0.05 * tug - 0.045 * seat) * reload;
     }
     const age = now - (state?.lastShot ?? -Infinity);
     if (state?.bolt)
@@ -337,6 +363,7 @@ export class GunPose {
     pivot.applyQuaternion(view.quaternion).add(view.position);
 
     const setback = recoilTravel(def, age);
+    let zero = 0;
     if (ready > 0 && down < 1) {
       // Zero the bore for parallax and drop at the handled ray's depth.
       const eye = view.position;
@@ -344,12 +371,8 @@ export class GunPose {
       // A fast face can move beyond its radius during flight. Check the
       // led ray at arrival so the bore still zeros at the face's depth.
       const hit = range.trace(eye, ray, wall, range.stepTime, 1 / def.speed);
-      const aim = this.aim
-        .copy(eye)
-        .addScaledVector(
-          ray,
-          Math.max(hit?.distance ?? wall, -def.muzzleZ - hold[2] + 0.15),
-        );
+      zero = Math.max(hit?.distance ?? wall, -def.muzzleZ - hold[2] + 0.15);
+      const aim = this.aim.copy(eye).addScaledVector(ray, zero);
       const flight =
         Math.max(0, pivot.distanceTo(aim) + def.muzzleZ + setback) / def.speed;
       aim.y -= 0.5 * GRAVITY * flight * flight;
@@ -360,6 +383,33 @@ export class GunPose {
       angles.x += Math.asin(MathUtils.clamp(local.y, -1, 1)) * ready;
       angles.y += Math.atan2(-local.x, -local.z) * ready;
     }
+    const wrist = state?.revolver;
+    const recovering = wrist && age < wrist.recovery;
+    if (recovering) {
+      // Carry the full angle and velocity across ignition, then let the
+      // new lift take over before the old wrist's settling dip rebounds.
+      kickWrist(
+        pivot,
+        angles,
+        view.quaternion,
+        now - wrist.previousShot,
+        state.shots - 1,
+        wrist.previousRecovery,
+        width,
+        this.aim,
+        1 - MathUtils.smoothstep(age, 0, 0.12),
+      );
+      kickWrist(
+        pivot,
+        angles,
+        view.quaternion,
+        age,
+        state.shots,
+        wrist.recovery,
+        width,
+        this.aim,
+      );
+    }
     if (down) {
       angles.x = MathUtils.lerp(angles.x, -0.64, down);
       angles.y = MathUtils.lerp(angles.y, 0.36, down);
@@ -369,11 +419,21 @@ export class GunPose {
     this.forward.set(0, 0, -1).applyQuaternion(this.rotation);
     this.position
       .addScaledVector(this.forward, -setback)
-      .sub(this.aim.set(0, boreY, 0).applyQuaternion(this.rotation));
+      .sub(this.aim.set(0, axisY, 0).applyQuaternion(this.rotation));
     constrain?.(this.position, this.rotation);
     this.muzzle
-      .set(0, boreY, def.muzzleZ)
+      .set(0, axisY, def.muzzleZ)
       .applyQuaternion(this.rotation)
       .add(this.position);
+
+    // Project the centre of the launched cone back to the eye at the
+    // zeroing depth. Keep this out of the spring and the next input sample.
+    if (recovering && zero && !remaining && sprint < 0.001 && !down) {
+      const sight = this.aim.subVectors(this.muzzle, view.position);
+      const travel = (zero - sight.dot(ray)) / this.forward.dot(ray);
+      sight.addScaledVector(this.forward, travel);
+      sight.y += 0.5 * GRAVITY * (travel / def.speed) ** 2;
+      return sight.normalize();
+    }
   }
 }

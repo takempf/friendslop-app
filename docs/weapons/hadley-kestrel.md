@@ -1,0 +1,98 @@
+# Hadley Match Kestrel .44 Magnum
+
+## Who built it?
+
+In the proposed [Hadley Match](manufacturers/hadley-match.md) history, the Worcester shop built this six-shot revolver for the travelling club that lent out the Raven. The continuous rubber grip follows the same palm pattern. Hadley gave the longer upper flats a dark satin oxide finish so a reflection across the top would leave the sight dots easy to pick out.
+
+## Why did this model exist?
+
+The league added a slow-fire event across the hall. The visitors wanted a steadier first shot on the long plates and a way to follow the cylinder between shots. The Kestrel trades the Raven’s eight shots for six and a longer pause between them.
+
+## When and where does it belong?
+
+The club still lends out this set in 2036. Its inventory number sits on the lower rail where a steward could read it at the bench. The grip and thumb controls show more use than the long barrel flats. A little soot survives at the front of the cylinder and around the muzzle after a morning on the range.
+
+## How does it work in play?
+
+The [six-shot Kestrel](../../src/gameplay/equipment/weapons.ts) fires once per press with at least 350 ms between shots. Standard aim, no alternate fire. Resting spread is 2.4 mm at one metre against the Raven’s 3.5 mm. Recoil impulse rises from 1.82 to 4.9. The 1.23 kg revolver launches a game projectile at 295 m/s with a 10.6 N·s prop impulse, between the Raven and the B-36. Plate scoring is standard. Spare ammunition is unlimited.
+
+Press R or tap fire on empty. The cylinder swings left. Spent brass lifts out at 0.45 s and loading starts at 0.60 s. Listen for the extraction, the click of each insertion or the loader release, then the latch. The deeper shot uses the existing pistol recording with a short mechanical tail.
+
+- From empty, the speedloader seats all six together at 1.183 s. The gun is ready at 1.933 s.
+- With live rounds still in the gun, each missing round takes 0.40 s and seats 0.317 s into that stroke. Opening and closing add 0.983 s in total. Two rounds take 1.783 s. Tap fire during opening to skip insertion or during insertion to finish that round and close. Press again to fire.
+- The HUD counts seated live rounds only. The [action](../../src/gameplay/equipment/revolver.ts) tracks the next chamber, the continuous run of live rounds from it and the spent cases immediately behind it. The intervening chambers are empty. The [rig](../../src/games/firingRange/weapons/kestrel.ts) reads the same counts, phase, start time and seating flag on each peer. [Dropping the gun](../../src/games/firingRange/weapons/useGunBehavior.ts) cancels the motion and removes loose rounds. A new holder inherits the seated rounds, spent cases, chamber index and remaining firing delay.
+
+Two range copies sit between the Dragon and Machine Pistol. A third sits beyond the B-36 in the lab. Equipment IDs 29–31 use the last gap before the challenge balls. The new stands are static. Equipment capacity stays at 59 and the base lab prop count stays at 239. Room version `world-v12` isolates clients with different equipment registries and stand colliders.
+
+## Design studies
+
+The supplied R8 views informed how the light moves over the flutes and how the brass contrasts with the dark centre of the cylinder. The Plasma studies suggested long upper planes and a swept heel. Pure keeps the frame, barrel facets, guard and square tail continuous. The H3 drum has six soft lobes and open flutes. The .44 has a stronger silhouette beside the frame than the smaller study. The C.I.P. .44 Rem. Mag. drawing informed the visible cartridge proportions only. All dimensions here describe the game art.
+
+The left side is the side facing the player. The milled crescent behind the cylinder reveals two case heads in the ready pose while the opposite shoulder stays solid. The upper primer goes dark after one shot. The lower follows after the second. A third rim passes through view partway through indexing. This cue tells the player that the cylinder moved. The HUD gives the total.
+
+The [ready hold](../../src/gameplay/equipment/weapons.ts) places the grip origin at (142, −137, −323) mm in view space before bore correction, with a clockwise 5° cant. The left window turns further towards the eye on narrow screens. The [pose solver](../../src/games/firingRange/weapons/gunPose.ts) zeros the bore at target depth, compensates for drop and checks cover. Manual aim keeps the normal field of view. Both reloads move the drum up and left, leaving room to approach the open chambers.
+
+[Wrist motion](../../src/games/firingRange/weapons/handgunMotion.ts) starts with an 18 mm rearward stroke at 11 ms. The hand rises by 30 mm while the wrist turns. At 1920 × 1080 with a 65° vertical field of view and a 10 m target, the first shot lifts the front sight about 158 px at 55 ms. It hangs through 68 ms and is still 14 px high at 350 ms. The sight dips 8.5 px below rest at 434 ms, then settles within one pixel at 463 ms. The hammer falls in 14 ms. Indexing begins at 31 ms and the cylinder settles against the stop at 154 ms.
+
+At standard strength a shot costs 33% of the [arm reserve](../../src/games/firingRange/weapons/recoil.ts). Refill begins after 180 ms and restores 14.2 percentage points by the next legal press. The reserve just before firing determines the duration of that shot’s arc. A rested wrist recovers in 470 ms. For each quarter of the reserve missing, add 6% to that time. Stronger arms spend less reserve and absorb more of the initial impulse. Neither swapping weapons nor starting a reload resets stamina.
+
+At minimum spacing, shots two through six leave progressively higher. The previous arc continues across ignition, so the [solver](../../src/games/firingRange/weapons/gunPose.ts) applies it to the zeroed grip before sampling the launch pose. A new arc starts with zero displacement. The ring follows the centre of the cone at the zeroing depth. Pulling down moves the aim line underneath both arcs. Shot count drives the lateral motion and roll, with portrait framing corrections ending before the next shot. The owner sends the held transform and the round’s muzzle position and velocity to peers. The tracer and projectile share that launch.
+
+The grip leads the wrist into the reload. The cylinder turns up towards the ceiling panels and the hand follows each push. After the last insertion or loader withdrawal the wrist gathers outward for five ticks, then reverses. The cylinder trails the roll by three ticks and swings home over six. The frame jolts on contact, then the gun lifts to ready with a slight overshoot. A trigger interrupt uses the same close once the current stroke ends. The rig, sound cues, cases, ammunition and remote phase timestamps follow the [same clock](../../src/gameplay/equipment/revolver.ts). Times below start at each phase boundary and use 60 simulation ticks per second.
+
+| Phase             | Duration | Contact                                                     |
+| ----------------- | -------: | ----------------------------------------------------------- |
+| Open and extract  | 36 ticks | Swing from 83 to 215 ms, spent cases clear at tick 27       |
+| Each single round | 24 ticks | Seat at tick 19                                             |
+| Speedloader       | 57 ticks | Transfer all six at tick 35                                 |
+| Close             | 23 ticks | Roll at tick 5, swing at tick 8, latch and sound at tick 14 |
+
+## Finish and markings
+
+The [manufacturing notes](../weapon-manufacturing.md) guide the placement of detail. The same slotted drive appears wherever a screw is visible. The small fasteners, witness marks and inspection stamp use the surface maps. None needs a separate draw.
+
+| Location             | Job and surface treatment                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crane and lower rail | A flush screw retains the crane pivot. A small oil recess and two matching witness cuts pick out the moving joint.                                                                |
+| Lockwork             | A slotted hammer pivot retainer and a plain trigger pin end sit on their respective axes. The release has a polished centre and darker knurl valleys.                             |
+| Rear sight           | The recessed screw locks the sight to its seat. The five graduations give a centre reference. Fine horizontal grooves quiet the rear face around the sight dots.                  |
+| Cylinder             | Short ticks index the chambers. Dark floors define the stops against the lightly polished turn line. Faint powder residue softens the highlights at the gap and crown.            |
+| Grip and controls    | A recessed screw fixes the rubber stock to its core. The stipple falls away at the screw seat. The trigger and hammer spur catch narrower highlights at finger and thumb contact. |
+| Identification       | The .44 MAGNUM legend has 2 mm capitals. The K 04271 serial uses 1.6 mm capitals beside a plain hollow inspection diamond. A soft brush runs along the milled flats.              |
+
+## Blender source and export
+
+Edit [Kestrel.blend](../../art/weapons/Kestrel.blend) at metre scale. The source is Pure .44 R7. Frame 1 is the closed export pose. Scrub 4–13 for indexing, 29–45 for swing, 54–84 for extraction and 150 for closure. The later frames show the mount fit study. These poses illustrate the game meshes. The action clock controls play. The carrier moves the spindle. The extractor follows the cylinder and lifts during full extraction. On partial reloads only the spent cases move. The spare cases, loader, stock, cutters and linked fit copies remain in their own collections.
+
+Run the [shared exporter](../../art/README.md#export-the-glbs) for `weapons/Kestrel`. It writes [Kestrel.glb](../../src/assets/models/weapons/Kestrel.glb) and copies the three packed lossless WebPs alongside it. Repack changed images under their existing names before exporting. The GLB takes 510,588 bytes and the maps take 622,954 bytes. The three RGBA8 textures with full mip chains use about 32 MiB combined.
+
+| Map    | Dimensions  | Contents                                                                                                                                                                           |
+| ------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Colour | 1024 × 1024 | sRGB pigment and lettering. Use white vertex tint for oxide and steel. Rounding dark linear vertex colours to eight bits previously shifted the tail toward teal.                  |
+| Normal | 2048 × 2048 | Linear tangent normals. The grip shares its mould pattern across both sides with a separate patch opposite the screw. The calibre and serial have dedicated space for their edges. |
+| ORM    | 1024 × 1024 | Linear occlusion, roughness, metalness and specular intensity in RGBA order. Preserve alpha as data. The rubber uses 0.48 specular intensity and the metal uses 1.                 |
+
+All parts share the [material](../../src/games/firingRange/weapons/kestrelFinish.ts). Keep the normal map at full size for the moulded dimples and recessed slots. Its lettering has about 19–20 texels per mm of cap height, the drum about 7 and the sight 15–17. The two smaller maps use half that density on each axis. Mipmaps and 4× anisotropy filter the grooves at an angle.
+
+Check the finish under the range panels. The reflection map has a dark horizon and omits the white stand. The blue-black oxide uses a metalness of 0.76 and roughness near 0.42 so room light still separates the flats. The drum reflects more light, with metalness near 0.91 and roughness near 0.36. Both drum meshes, the extractor and the loader collar use the same satin steel colour. The hammer channel has its own finish so the moving spur stays distinct from the walls.
+
+Burnishing follows exposed convex edges on the muzzle, front sight, strap, frame, guard, crane and cylinder window. The flute shoulders and turn line, latch, hammer and trigger have local contact polish. The [source](../../art/weapons/Kestrel.blend) uses the last four swatches in the existing atlas for graded oxide, bevel, spur and trigger finishes. The UVs select a grade along V. The tail uses palette slot 4 for a continuous falloff across both radii. On charted surfaces, distance to a convex edge and local contact determine the width and strength of the band. Lower roughness narrows the reflection. Loss of oxide pigment raises reflectance towards steel where contact is strongest. The lighter band remains visible when it reflects the dark horizon. Check against the dark horizon as well as the overhead lights. The broad flats, grip and protected recesses retain their finishes.
+
+The [muzzle flash](../../src/games/firingRange/weapons/muzzleFlash.ts) peaks at 38, between the Raven’s 24 and the B-36’s 56, and fades over 44 ms. The room receives the full pulse. The [weapon material](../../src/games/firingRange/weapons/muzzleOcclusion.ts) projects the barrel and lower frame from the light to shade the cylinder, hammer channel and guard. The front sight and crown catch a softer reflection. With the cylinder open, the narrow strip along the far side of the window shows the background through the frame.
+
+The model draws 19,266 triangles loaded, 19,818 with six spent cases and 19,890 with the loader and six fresh rounds. The 2,440-triangle distant assembly drops the fine lettering and moving parts. A slightly lighter oxide swatch on the distant frame compensates for the loss of small highlights at the switch. The local holder keeps full detail. Other copies switch out at seven metres and return inside six. The visible length of 278.83 mm centres the model on its stand. The effective length for inertia stays at 261 mm to preserve aim lag and recoil.
+
+Use the [export tests](../../src/games/firingRange/weapons/kestrel.test.ts) for winding, UVs, material channels, sockets, chamber state, visible primers and framing. Check the finish from the ready camera and at grazing angles. The [input replays](../../src/games/firingRange/weapons/weaponReplay.test.tsx) cover movement, interrupted reloads, drops and transfers.
+
+## Attachment proposal
+
+The export includes two empty seats with named anchors in GLB root space. Each points local −Z toward the muzzle and +Y away from its seat. The lower anchor rolls 180° about the bore. The paired tracks and lock pockets are part of the frame. The fit dummies stay in the source file.
+
+| Slot         | Anchor position in mm | Possible game accessory                                                         |
+| ------------ | --------------------- | ------------------------------------------------------------------------------- |
+| `MountTop`   | (0, 37.05, −94.70)    | A 1× dot for contrast or a short optic using the existing magnification control |
+| `MountUnder` | (0, −9.95, −129.28)   | A balance weight or a training pointer                                          |
+
+Check the swing, extraction, loader path, hand poses and sight picture again with any proposed accessory pair.
+
+For a future selector, allow one option or none per slot while the gun is idle on its rack. Start bare. Have the equipment owner validate a requested pair against a per-slot allowlist, then checkpoint those two IDs together in the existing item game data. Keep the pair through drops and handoffs. Use bare slots for unknown values and reset. Store an optional versioned local preference to preselect the next request, never to overwrite the shared item. Review room compatibility when those IDs affect play. There are no accessory meshes, selection controls, saved settings or attachment effects in this version.

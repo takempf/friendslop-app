@@ -17,6 +17,7 @@ import {
   Quaternion,
   Raycaster,
   Vector3,
+  type WebGLRenderer,
 } from "three";
 import { it, expect, onTestFinished, vi } from "vitest";
 import {
@@ -78,7 +79,10 @@ it.each(["drop", "level throw", "downward throw"])(
     const guns = LAB_GUNS.map(({ id, variant }, i) => {
       const body = equipment.bodyRefs.current[id]!;
       body.setBodyType(physics.rapier.RigidBodyType.Dynamic, true);
-      body.setTranslation({ x: (i - 1) * 4, y: 1.5, z: 0 }, true);
+      body.setTranslation(
+        { x: (i - (LAB_GUNS.length - 1) / 2) * 4, y: 1.5, z: 0 },
+        true,
+      );
       body.setRotation(rotation, true);
       if (mode !== "drop") body.setLinvel(velocity, true);
       return { body, variant, landingZ: null as number | null, bounce: 0 };
@@ -341,7 +345,7 @@ it("keeps the gun alone at the bottom of the view across aspect ratios, sprint a
       if (obj instanceof Mesh) meshes.push(obj);
     });
     expect(meshes).toHaveLength(
-      { falcon9: 3, cmp150: 4, dragon: 4, b36: 3 }[variant!],
+      { falcon9: 3, cmp150: 4, dragon: 4, b36: 3, kestrel: 12 }[variant!],
     );
     for (const aspect of [16 / 9, 9 / 16]) {
       camera.aspect = aspect;
@@ -443,7 +447,11 @@ it("lowers every barrel while pointing at a screen and lifts it smoothly on exit
     expect(down, variant).toBeLessThan(-0.5);
     expect(down).toBeLessThan(halfway);
     expect(position.y).toBeLessThan(start.y);
-    const muzzle = new Vector3(0, boreY, WEAPONS[variant!].muzzleZ)
+    const muzzle = new Vector3(
+      0,
+      WEAPONS[variant!].boreY ?? boreY,
+      WEAPONS[variant!].muzzleZ,
+    )
       .applyQuaternion(rotation)
       .add(position);
     expect(muzzle.project(camera).y, variant).toBeLessThan(-0.85);
@@ -594,14 +602,14 @@ it("lights the held muzzle and the nearest simultaneous shot, then fades both li
   }
 });
 
-it.each(["falcon9", "dragon", "cmp150", "b36"] as const)(
+it.each(["falcon9", "dragon", "cmp150", "b36", "kestrel"] as const)(
   "keeps the %s flash at the bore, fading between shots and showing late arrivals once",
   (weapon) => {
     const { mesh, update } = muzzleFlash(weapon);
     onTestFinished(() => mesh.material.dispose());
     expect(mesh.position.toArray()).toEqual([
       0,
-      boreY,
+      WEAPONS[weapon].boreY ?? boreY,
       WEAPONS[weapon].muzzleZ,
     ]);
     expect(mesh.material).toMatchObject({
@@ -631,3 +639,52 @@ it.each(["falcon9", "dragon", "cmp150", "b36"] as const)(
     expect(mesh.visible).toBe(false);
   },
 );
+
+it("binds each pickup's flash to every moving part and both detail levels", async () => {
+  let equipment!: ReturnType<typeof useEquipment>;
+  function Fixture() {
+    equipment = useEquipment();
+    return <Guns />;
+  }
+  const mount = await createPhysicsScene();
+  const { camera, advance } = await mount(
+    <EquipmentProvider>
+      <FiringRangeProvider>
+        <Fixture />
+      </FiringRangeProvider>
+    </EquipmentProvider>,
+  );
+  const owners = new Set();
+  for (const { id, spawn, variant } of GUNS) {
+    const root = equipment.visualRefs.current[id]!;
+    camera.position.set(...spawn);
+    advance(0);
+    let owner;
+    const near = new Map<Mesh, Pick<Mesh, "geometry" | "material">>();
+    root.traverse((obj) => {
+      if (!(obj instanceof Mesh) || obj.name === "Muzzle flash") return;
+      near.set(obj, { geometry: obj.geometry, material: obj.material });
+      const mat = obj.material as MeshStandardMaterial;
+      expect(mat.customProgramCacheKey(), variant).toContain(
+        "-muzzle-occlusion",
+      );
+      const shader = {
+        fragmentShader: "#include <lights_pars_begin>",
+        uniforms: {},
+      } as Parameters<typeof mat.onBeforeCompile>[0];
+      mat.onBeforeCompile(shader, {} as WebGLRenderer);
+      owner ??= shader.uniforms.gunFlash.value;
+      expect(shader.uniforms.gunFlash.value).toBe(owner);
+    });
+    expect(near.size).toBeGreaterThan(1);
+    owners.add(owner);
+    camera.position.z += 10;
+    advance(0);
+    const distant = Array.from(near.keys()).filter((obj) => obj.visible);
+    expect(distant).toHaveLength(1);
+    const original = near.get(distant[0])!;
+    expect(distant[0].geometry).not.toBe(original.geometry);
+    expect(distant[0].material).toBe(original.material);
+  }
+  expect(owners.size).toBe(GUNS.length);
+});

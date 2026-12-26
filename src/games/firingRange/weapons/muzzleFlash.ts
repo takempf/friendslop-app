@@ -7,6 +7,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { flashOffset, muzzleOcclusion } from "./muzzleOcclusion";
 import { boreY } from "./gunModels";
 import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
 
@@ -89,6 +90,7 @@ const fragmentShader = /* glsl */ `
 const end = new PlaneGeometry(2, 2);
 const cards = mergeGeometries([end, end.clone().translate(0, 0, 1)]);
 const bursts = {
+  kestrel: { size: 0.106, intensity: 38 },
   falcon9: { size: 0.068, intensity: 24 },
   dragon: { size: 0.125, intensity: 42 },
   b36: { size: 0.155, intensity: 56 },
@@ -99,6 +101,7 @@ const bursts = {
 // variants. Give the shooter priority, then favour bright, nearby bursts.
 export function createMuzzleLights() {
   const lights = [0, 1].map(() => new PointLight(0xffae60, 0, 4.8, 1.5));
+  const owners: ReturnType<typeof muzzleOcclusion>[] = [];
   const weights = [0, 0];
   const position = new Vector3();
   return {
@@ -106,14 +109,24 @@ export function createMuzzleLights() {
     reset() {
       weights.fill(0);
       for (const light of lights) light.intensity = 0;
+      for (const owner of owners) owner.clear();
+      owners.length = 0;
     },
-    emit(mesh: Mesh, intensity: number, eye: Vector3, held: boolean) {
-      mesh.localToWorld(position.set(0, 0, -0.075));
+    emit(
+      flash: ReturnType<typeof muzzleFlash>,
+      intensity: number,
+      eye: Vector3,
+      held: boolean,
+    ) {
+      flash.mesh.localToWorld(position.set(0, 0, -flashOffset));
       const weight = held
         ? Infinity
         : intensity / (1 + position.distanceToSquared(eye));
       const index = weights[0] <= weights[1] ? 0 : 1;
       if (weight <= weights[index]) return;
+      owners[index]?.clear();
+      owners[index] = flash.shadow;
+      flash.shadow.emit(flash.mesh, position);
       weights[index] = weight;
       lights[index].position.copy(position);
       lights[index].intensity = intensity;
@@ -136,11 +149,12 @@ export function muzzleFlash(weapon: WeaponId) {
   });
   const mesh = new Mesh(cards, material);
   mesh.name = "Muzzle flash";
-  mesh.position.set(0, boreY, WEAPONS[weapon].muzzleZ);
+  mesh.position.set(0, WEAPONS[weapon].boreY ?? boreY, WEAPONS[weapon].muzzleZ);
   mesh.visible = false;
   let lastShot = -Infinity;
   return {
     mesh,
+    shadow: muzzleOcclusion(weapon),
     update(shot: number, age: number) {
       // A late frame or remote packet can miss the peak. Present it once,
       // but never replay a stale shot on pickup or reconnect.

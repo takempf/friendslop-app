@@ -369,7 +369,10 @@ it.each([EQUIPMENT[0], GUNS[0], LAB_GUNS[1], LAB_GUNS[2]])(
       samples[86].worldY - 0.2,
     );
     if (kind === "gun") {
-      for (; frame <= 240; frame++) advance(PHYSICS_STEP + frame / 120 + 1e-7);
+      // A lower grip changes the drop time. Compare the body and mesh
+      // after the last bounce, not on a particular contact frame.
+      for (; frame <= 480 && !body.isSleeping(); frame++)
+        advance(PHYSICS_STEP + frame / 120 + 1e-7);
       expect(
         body.collider(0).contactCollider(floor.current!, 0.01),
       ).not.toBeNull();

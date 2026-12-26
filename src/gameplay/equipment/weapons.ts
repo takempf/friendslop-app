@@ -1,7 +1,8 @@
+import { CHAMBERS, Revolver, SWING } from "./revolver";
 import type { Handling } from "@/gameplay/equipment/HeldAim";
 import { BoltAction, CYCLE_SECONDS, CLIP_RELOAD } from "./boltAction";
 
-export type WeaponId = "falcon9" | "dragon" | "cmp150" | "b36";
+export type WeaponId = "falcon9" | "dragon" | "cmp150" | "b36" | "kestrel";
 export function isWeapon(value: unknown): value is WeaponId {
   return typeof value === "string" && Object.hasOwn(WEAPONS, value);
 }
@@ -17,11 +18,20 @@ export interface WeaponDefinition extends Handling {
   speed: number;
   /** Effective angular impulse at the grip, before accounting for inertia. */
   impulse: number;
+  /** Optional fraction of standard arm reserve spent at launch. */
+  staminaCost?: number;
+  /** Time to catch the wrist after a rested shot, in seconds. */
+  recoverySeconds?: number;
   impactImpulse?: number;
   secondary: string;
   /** Local origin of the muzzle and neutral camera-space hold in metres. */
   muzzleZ: number;
+  boreY?: number;
+  /** Physical display length when it differs from the tuned inertia length. */
+  modelLength?: number;
   hold: [number, number, number];
+  /** Handgun cant in degrees, measured about the bore. */
+  cant?: number;
 }
 export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
   falcon9: {
@@ -37,7 +47,8 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     impulse: 1.82,
     secondary: "PISTOL WHIP",
     muzzleZ: -0.14,
-    hold: [0.115, -0.111, -0.292],
+    cant: 0,
+    hold: [0.147, -0.164, -0.398],
   },
   dragon: {
     name: "Dragon",
@@ -68,6 +79,27 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     secondary: "FOLLOW LOCK-ON",
     muzzleZ: -0.315,
     hold: [0.155, -0.195, -0.409],
+  },
+  kestrel: {
+    name: "Kestrel",
+    magazine: CHAMBERS,
+    interval: 0.35,
+    reloadSeconds: SWING.open + SWING.loader + SWING.close,
+    automatic: false,
+    restSpread: 0.0024,
+    speed: 295,
+    massKg: 1.23,
+    lengthM: 0.261,
+    impulse: 4.9,
+    staminaCost: 0.33,
+    recoverySeconds: 0.47,
+    impactImpulse: 10.6,
+    secondary: "",
+    muzzleZ: -0.198,
+    boreY: 0.01805,
+    modelLength: 0.27883,
+    cant: -5,
+    hold: [0.142, -0.137, -0.323],
   },
   b36: {
     name: "Drahov B-36",
@@ -114,6 +146,7 @@ export function stoneImpact(weapon: WeaponId) {
 
 export interface WeaponState {
   bolt?: BoltAction;
+  revolver?: Revolver;
   /** Rounds currently loaded. All firearms have unlimited spare ammunition. */
   ammo: number;
   nextShot: number;
@@ -125,6 +158,7 @@ export interface WeaponState {
 }
 export function freshWeapon(id: WeaponId): WeaponState {
   return {
+    revolver: id === "kestrel" ? new Revolver() : undefined,
     bolt: id === "b36" ? new BoltAction() : undefined,
     ammo: WEAPONS[id].magazine,
     nextShot: 0,
@@ -136,6 +170,7 @@ export function freshWeapon(id: WeaponId): WeaponState {
   };
 }
 export function reloadWeapon(state: WeaponState, id: WeaponId, now: number) {
+  if (state.revolver) return state.revolver.reload(state, now);
   if (state.bolt) return state.bolt.reload(state, WEAPONS[id], now);
   if (!state.reloadUntil && state.ammo < WEAPONS[id].magazine)
     state.reloadUntil = now + WEAPONS[id].reloadSeconds;
@@ -148,8 +183,17 @@ export function advanceWeapon(
   now: number,
   firing: boolean,
   pressed: boolean,
+  stamina = 1,
 ): 0 | 1 {
   const weapon = WEAPONS[id];
+  if (state.revolver)
+    return state.revolver.advance(
+      state,
+      weapon,
+      now,
+      firing && pressed,
+      stamina,
+    );
   if (state.bolt)
     return state.bolt.advance(state, weapon, now, firing && pressed);
   if (state.reloadUntil) {

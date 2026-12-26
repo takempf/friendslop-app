@@ -107,3 +107,35 @@ describe("arm stamina", () => {
     expect(span(tired.side)).toBeGreaterThan(2 * span(fresh.side));
   });
 });
+
+it("spends Kestrel reserve at full cadence, retains fatigue on a swap and recovers between paced shots", () => {
+  const def = WEAPONS.kestrel;
+  function series(spacing: number, strength = 1) {
+    const { aim, recoil } = shooter();
+    aim.reset(def, level);
+    return Array.from({ length: 6 }, (_, i) => {
+      const t = i * spacing;
+      const before = recoil.stamina(t);
+      recoil.kick(aim, level, def, t, strength);
+      return before;
+    });
+  }
+  const rapid = series(def.interval);
+  expect(rapid[1]).toBeCloseTo(0.812, 3);
+  expect(rapid[3]).toBeLessThan(0.45);
+  expect(rapid[5]).toBeCloseTo(0.142, 3);
+  expect(series(def.interval, 1.5)[5]).toBeGreaterThan(0.6);
+  expect(series(0.5)[5]).toBeCloseTo(0.683, 3);
+  expect(series(0.7)).toEqual([1, 1, 1, 1, 1, 1]);
+  expect(series(1)).toEqual(series(0.7));
+  const { aim, recoil } = shooter();
+  aim.reset(def, level);
+  recoil.kick(aim, level, def, 0);
+  aim.reset(WEAPONS.falcon9, level);
+  expect(recoil.stamina(0.1)).toBeCloseTo(0.67);
+  recoil.kick(aim, level, WEAPONS.falcon9, 0.1);
+  expect(recoil.stamina(0.1)).toBeCloseTo(
+    0.67 - Math.sqrt(WEAPONS.falcon9.impulse) / 18,
+  );
+  expect(recoil.stamina(1.5)).toBe(1);
+});

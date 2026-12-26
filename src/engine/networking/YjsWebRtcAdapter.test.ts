@@ -55,7 +55,7 @@ it("isolates the expanded lab from peers with incompatible sheet IDs", async () 
   const sync = new YjsWebRtcAdapter();
   try {
     await sync.connect("summit");
-    expect(transport.openRoom).toHaveBeenLastCalledWith("summit:world-v11");
+    expect(transport.openRoom).toHaveBeenLastCalledWith("summit:world-v12");
   } finally {
     sync.disconnect();
   }

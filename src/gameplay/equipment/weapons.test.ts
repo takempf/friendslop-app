@@ -47,7 +47,7 @@ describe("held firearms", () => {
     advanceWeapon(s, "dragon", end, false, false);
     expect(s.ammo).toBe(WEAPONS.dragon.magazine);
   });
-  it.each(["falcon9", "dragon", "cmp150", "b36"] as const)(
+  it.each(["falcon9", "dragon", "cmp150", "b36", "kestrel"] as const)(
     "keeps reloading %s after twelve full magazines",
     (id) => {
       const state = freshWeapon(id);

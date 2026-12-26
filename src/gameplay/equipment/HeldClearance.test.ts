@@ -1,8 +1,10 @@
 import RAPIER from "@dimforge/rapier3d-compat";
-import { Euler, Quaternion, Vector3 } from "three";
+import { Euler, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { BALL_RADIUS, RACK_Z } from "@/constants/basketball";
 import { gunModel } from "@/games/firingRange/weapons/gunModels";
+import { GunPose } from "@/games/firingRange/weapons/gunPose";
+import { RangeSession } from "@/games/firingRange/RangeSession";
 import { WEAPONS } from "@/gameplay/equipment/weapons";
 import { ballRack } from "@/world/summit/fixtures/ballRack";
 import { HeldClearance } from "./HeldClearance";
@@ -55,7 +57,7 @@ it("eases out from thin cover at the same rate with or without fractional frames
   expect(sample(0)).toBeCloseTo(limited, 6);
 });
 
-it.each(["falcon9", "cmp150", "dragon"] as const)(
+it.each(["falcon9", "cmp150", "dragon", "kestrel"] as const)(
   "keeps the full angled %s on the near side of cover",
   (weapon) => {
     const model = gunModel(weapon);
@@ -65,7 +67,7 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
       body,
     );
     // Thin counter below eye level. A straight ray from the eye would miss.
-    const face = -(weapon === "falcon9" ? 0.36 : 0.52);
+    const face = -(weapon === "falcon9" || weapon === "kestrel" ? 0.36 : 0.52);
     world.createCollider(
       shape.cuboid(2, 0.85, 0.008).setTranslation(0, 0.85, face - 0.008),
     );
@@ -90,7 +92,7 @@ it.each(["falcon9", "cmp150", "dragon"] as const)(
     };
     expect(farthest(target)).toBeLessThan(face);
     clearance.constrain(body, eye, target, rotation, PHYSICS_STEP, 0, identity);
-    expect(target.x).toBeGreaterThan(0.09);
+    expect(target.x).toBeGreaterThan(0.8 * WEAPONS[weapon].hold[0]);
     expect(farthest(target)).toBeGreaterThan(face);
     expect(farthest(target)).toBeLessThan(face + 0.12);
     model.body.dispose();
@@ -150,3 +152,53 @@ it("handles compound prop colliders, including a missing crate face", () => {
   }
   props.wood.dispose();
 });
+
+it.each(["falcon9", "kestrel"] as const)(
+  "sweeps the actual %s bore clear of a wall when standing and a counter when crouched",
+  (key) => {
+    const model = gunModel(key);
+    const collider = world.createCollider(
+      shape.cuboid(...model.halfSize).setTranslation(...model.center),
+      body,
+    );
+    const camera = new PerspectiveCamera(65, 16 / 9, 0.01, 150);
+    const pose = new GunPose(),
+      range = new RangeSession();
+    for (const height of [1.83, 1.3]) {
+      clearance.reset();
+      const cover = world.createCollider(
+        shape
+          .cuboid(1, 1, 0.012)
+          .setTranslation(0, height === 1.3 ? 0.17 : 1, -0.365),
+      );
+      world.step();
+      camera.position.set(0, height, 0);
+      pose.solve(
+        WEAPONS[key],
+        null,
+        camera,
+        new Vector3(0, 0, -1),
+        range,
+        () => 10,
+        0,
+        (p, q) => {
+          clearance.constrain(
+            body,
+            camera.position,
+            p,
+            q,
+            PHYSICS_STEP,
+            0,
+            identity,
+          );
+        },
+      );
+      body.setTranslation(pose.position, true);
+      body.setRotation(pose.rotation, true);
+      world.propagateModifiedBodyPositionsToColliders();
+      expect(cover.contactCollider(collider, 0)).toBeNull();
+      expect(pose.muzzle.z).toBeGreaterThan(-0.353);
+      world.removeCollider(cover, false);
+    }
+  },
+);

@@ -5,6 +5,7 @@ import { WorldAudio } from "@/engine/audio/WorldAudio";
 import { WorldProps } from "@/gameplay/props/WorldProps";
 import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
 import { FiringRange } from "@/games/firingRange/FiringRange";
+import { kestrelMaps } from "@/games/firingRange/weapons/kestrelFinish";
 import { dragonMaps } from "@/games/firingRange/weapons/dragonFinish";
 import { Physics } from "@react-three/rapier";
 import { HilltopFacility } from "@/world/summit/HilltopFacility";
@@ -44,6 +45,7 @@ interface GameSceneProps {
  * React retries an uncommitted subtree from scratch on each suspension. */
 export function GameScene(props: GameSceneProps) {
   useLoader.preload(TextureLoader, dragonMaps);
+  useLoader.preload(TextureLoader, kestrelMaps);
   return (
     <Physics
       gravity={[0, GRAVITY, 0]}
@@ -65,6 +67,7 @@ function LoadedScene({
 }: GameSceneProps) {
   const moonSurface = useLoader(TextureLoader, moonUrl);
   useLoader(TextureLoader, dragonMaps);
+  useLoader(TextureLoader, kestrelMaps);
   const [palette] = useState(() => makePalette(benchmark?.lighting));
   const [architecture] = useState(() => createArchitecture(palette));
   useEffect(() => () => architecture.dispose(), [architecture]);

@@ -237,7 +237,7 @@ it.each([
   },
 );
 
-it("keeps the first detached sheet at its world-v11 network ID", () => {
+it("keeps the first detached sheet at its world-v12 network ID", () => {
   // Adding even one prop changes sheet IDs and requires a new room version.
   for (const face of [1, 2, 3]) breakFace(0, face);
   expect(lab.sheetId(0, 0)).toBe(239);

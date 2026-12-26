@@ -447,7 +447,7 @@ export class SoundEffects {
 
   public playWeaponSound(
     position: [number, number, number],
-    profile: "pistol" | "rifle" | "smg" | "explosion" | "heavy",
+    profile: "pistol" | "rifle" | "smg" | "explosion" | "heavy" | "revolver",
   ) {
     if (!this.ctx || !this.analyserOut) return;
     const ctx = this.ctx;
@@ -474,6 +474,27 @@ export class SoundEffects {
       noise(ctx, crack, 2800, 0.7, 0.14, 1.45 * intensity, out);
       tone(ctx, boom, "triangle", 136, 46, 0.16, 1.7, 0.65 * intensity, out);
       noise(ctx, boom, 240, 0.7, 1.6, 1.9 * intensity, out);
+      return;
+    }
+    if (profile === "revolver") {
+      // A short, low pistol report with a separate metallic index click.
+      if (
+        this.rangeSounds?.play("pistol", position, {
+          effect: "gunshot",
+          rate: 0.81,
+          intensity: 1.2,
+        })
+      ) {
+        this.rangeSounds.play("tink", position, {
+          delay: 0.125,
+          rate: 1.46,
+          intensity: 0.44,
+        });
+        return;
+      }
+      const out = this.effectInput(position, "gunshot");
+      noise(ctx, now, 2600, 0.82, 0.095, 1, out);
+      tone(ctx, now + 0.007, "triangle", 152, 48, 0.1, 0.23, 0.44, out);
       return;
     }
     if (this.rangeSounds?.play(profile, position, { effect: "gunshot" })) {

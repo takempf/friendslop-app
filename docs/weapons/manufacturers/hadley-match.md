@@ -10,6 +10,7 @@ When the shop began making complete match pistols, one club ordered a set for it
 
 ## Family resemblance
 
-The shop’s pistols have a broad polished upper surface above a dark frame. The rubber sweeps uninterrupted from the thumb to the heel. Small brass marks pick out the joints in the frame.
+The rubber sweeps from the thumb to the heel on both club guns. The Raven pairs a polished upper surface with a dark frame and small brass marks at its joints. The longer Kestrel uses a satin oxide finish across one continuous block. Its brightest detail is the brass in the cylinder.
 
 - The [Raven](../hadley-raven.md) carries the shared grip into the club’s modern range set.
+- The [Kestrel](../hadley-kestrel.md) is the club’s six-shot .44 Magnum for the long plates. A crescent milled into the left shoulder reveals two case heads to the shooter. The turning brass and dark struck primers make the last shots easy to follow. A small inspection diamond and serial sit together under the drum.

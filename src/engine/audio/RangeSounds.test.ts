@@ -398,6 +398,18 @@ it.each(["range", "lab"] as const)(
   },
 );
 
+it("gives the Kestrel a lower report and delayed cylinder click", async () => {
+  vi.resetModules();
+  const { audioManager: manager } = await import("./AudioManager");
+  const { sources } = await loadManager(manager);
+  vi.spyOn(Math, "random").mockReturnValue(0);
+  manager.playWeaponSound(position, "revolver");
+  expect(sources).toHaveLength(2);
+  expect(sources[0].value.start).toHaveBeenCalledWith(12, clips.pistol[0][0]);
+  expect(sources[0].value.playbackRate.value).toBe(0.81);
+  expect(sources[1].value.start).toHaveBeenCalledWith(12.125, clips.tink[0][0]);
+});
+
 it("plays a different full-speed B-36 take on each successive shot", async () => {
   vi.resetModules();
   const { audioManager: manager } = await import("./AudioManager");

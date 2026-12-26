@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   CoefficientCombineRule,
@@ -14,25 +14,33 @@ import {
 } from "@/constants/physics";
 import { impactTags } from "@/gameplay/impacts/impactSurface";
 import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
+import { prewarmImpact } from "@/gameplay/impacts/prewarmImpact";
 import { createMuzzleLights, muzzleFlash } from "./muzzleFlash";
 import { gunModel, slideTravel, hammerAngle, hammerPivot } from "./gunModels";
 import { automaticRig } from "./automaticRig";
 import { useDragonFinish } from "./dragonFinish";
 import { drahovRig } from "./drahov";
 import { drahovFinish } from "./drahovFinish";
-import { drahov } from "@/assets/models/sceneModels";
+import { useKestrelFinish } from "./kestrelFinish";
+import { kestrelRig } from "./kestrel";
+import { drahov, kestrel } from "@/assets/models/sceneModels";
 import { ravenFinish } from "./ravenFinish";
 import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
 
-function createParts(dragonFinish: ReturnType<typeof useDragonFinish>) {
+function createParts(
+  dragonFinish: ReturnType<typeof useDragonFinish>,
+  kestrelFinish: ReturnType<typeof useKestrelFinish>,
+) {
   return {
     ravenFinish: ravenFinish(),
     dragonFinish,
+    kestrelFinish,
     drahovFinish: drahovFinish(),
     muzzleLights: createMuzzleLights(),
     falcon9: gunModel("falcon9"),
     dragon: gunModel("dragon"),
     cmp150: gunModel("cmp150"),
+    kestrel: gunModel("kestrel"),
     b36: gunModel("b36"),
   };
 }
@@ -75,7 +83,14 @@ function Gun({
       weapon === "b36" ? drahovRig(parts.drahovFinish, environment) : undefined,
     [weapon, parts.drahovFinish, environment],
   );
-  const rig = boltRig ?? automatic;
+  const revolver = useMemo(
+    () =>
+      weapon === "kestrel"
+        ? kestrelRig(parts.kestrelFinish, environment)
+        : undefined,
+    [weapon, parts.kestrelFinish, environment],
+  );
+  const rig = boltRig ?? automatic ?? revolver;
   useEffect(() => rig?.dispose, [rig]);
   const [position] = useState(() => new Vector3());
   const body = useRef<Mesh>(null);
@@ -83,6 +98,12 @@ function Gun({
   const hammer = useRef<Mesh>(null);
   const [flash] = useState(() => muzzleFlash(weapon));
   useEffect(() => () => flash.mesh.material.dispose(), [flash]);
+  // All five bursts share a program. Submit one clipped copy with the
+  // scene's actual lights and render target before the first shot.
+  useLayoutEffect(() => {
+    if (id === GUNS[0].id)
+      return prewarmImpact(parts.muzzleLights.lights[0], flash.mesh);
+  }, [id, parts, flash]);
   useFrame(({ camera }) => {
     const now = range.now();
     const data = entityGameData.current.get(id);
@@ -96,7 +117,7 @@ function Gun({
     const intensity = flash.update(shot, age);
     if (intensity > 0)
       parts.muzzleLights.emit(
-        flash.mesh,
+        flash,
         intensity,
         camera.position,
         heldEntityRef.current === id,
@@ -118,7 +139,19 @@ function Gun({
       slide.current.position.z = travel;
       hammer.current.rotation.x = hammerAngle(travel);
     }
-    if (boltRig) {
+    if (revolver) {
+      const local = heldEntityRef.current === id;
+      revolver.update(
+        camera.position,
+        local,
+        local ||
+          bodyRefs.current[id]?.collider(0).collisionGroups() ===
+            HELD_BALL_COLLISION_GROUPS,
+        age,
+        now - correction,
+        data,
+      );
+    } else if (boltRig) {
       const local = heldEntityRef.current === id;
       const boltAge =
         typeof data?.boltAt === "number" ? now - data.boltAt - correction : 0;
@@ -188,6 +221,7 @@ function Gun({
       <group
         ref={(group) => {
           registerVisual(id, group);
+          if (group) flash.shadow.attach(group);
         }}
       >
         {rig ? (
@@ -250,13 +284,15 @@ function Gun({
 }
 export function Guns({ environment }: { environment?: Texture }) {
   const dragonFinish = useDragonFinish();
-  const [parts] = useState(() => createParts(dragonFinish));
+  const kestrelFinish = useKestrelFinish();
+  const [parts] = useState(() => createParts(dragonFinish, kestrelFinish));
   // Clear last frame's contributions before the individual gun callbacks.
   useFrame(parts.muzzleLights.reset, -1);
   useEffect(
     () => () => {
       parts.ravenFinish.dispose();
       parts.drahovFinish.dispose();
+      for (const geometry of Object.values(kestrel)) geometry.dispose();
       for (const geometry of Object.values(drahov)) geometry.dispose();
       for (const model of [parts.falcon9, parts.dragon, parts.cmp150]) {
         if (model.automatic?.weapon === "cmp150")

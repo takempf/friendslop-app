@@ -12,6 +12,7 @@ from mathutils import Matrix
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = {
     "fixtures/ScreenMount": ("Ring", "Fork", "Shaft", "Swivel", "RingProxy"),
+    "weapons/Kestrel": ("Body", "Hammer", "Trigger", "Crane", "Cylinder", "Extractor", "Round", "Case", "Loader", "Distant"),
     "weapons/Raven": ("Body", "Slide", "Hammer", "Distant"),
     "weapons/Drahov": ("Body", "Bolt", "Trigger", "Clip", "Round", "Distant"),
     "weapons/Dragon": ("Body", "Magazine", "Bolt", "Trigger"),
@@ -69,7 +70,9 @@ def export(model, names):
         parts.append(bake(surfaces, "Distant", Matrix.Identity(4), distant=True))
 
     bpy.ops.object.select_all(action="DESELECT")
-    for obj in parts:
+    # Named sockets retain the authored orientation in the rigid root space.
+    sockets = [obj for obj in bpy.context.scene.objects if obj.get("socket")]
+    for obj in parts + sockets:
         obj.select_set(True)
     path = ROOT / "src/assets/models" / (model + ".glb")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -91,6 +94,11 @@ def export(model, names):
              "-i", str(raw), "-o", str(path), "-cc", "-kn", "-kv", "-noq"],
             check=True,
         )
+
+    if model == "weapons/Kestrel":
+        for channel in ("color", "normal", "orm"):
+            name = f"Kestrel-{channel}.webp"
+            path.with_name(name).write_bytes(bpy.data.images[name].packed_file.data)
 
 
 selection = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

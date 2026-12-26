@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   BallCollider,
+  CuboidCollider,
   RigidBody,
   useAfterPhysicsStep,
 } from "@react-three/rapier";
@@ -82,6 +83,7 @@ async function replay(
     mode?: number;
     minePosition?: Vector3;
     followTargets?: boolean;
+    floor?: boolean;
     afterStep?: (
       tick: number,
       range: RangeSession,
@@ -98,6 +100,7 @@ async function replay(
   const effects: string[] = [];
   const effectTimes: number[] = [];
   const directions: Vector3[] = [];
+  const origins: Vector3[] = [];
   const reloadActions: number[] = [];
   replica.listen(RELOAD_SCOPE, (cue) => {
     expect(cue.weapon).toBe(weapon);
@@ -109,6 +112,8 @@ async function replay(
     if (effect && effect.id !== effects.at(-1)) {
       effects.push(String(effect.id));
       effectTimes.push(Number(effect.time));
+      if (Array.isArray(effect.from))
+        origins.push(new Vector3().fromArray(effect.from));
       if (Array.isArray(effect.velocity))
         directions.push(new Vector3().fromArray(effect.velocity).normalize());
     }
@@ -196,7 +201,7 @@ async function replay(
           if (!body.isDynamic()) return;
           body.setTranslation(bay, true);
           body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-          body.setGravityScale(0, true);
+          if (!trial.floor) body.setGravityScale(0, true);
         });
         range.start(
           weapon,
@@ -232,6 +237,14 @@ async function replay(
     });
     return (
       <>
+        {trial?.floor && (
+          <RigidBody type="fixed" colliders={false}>
+            <CuboidCollider
+              args={[16, 0.25, 16]}
+              position={[RANGE.x, -0.25, RANGE.firingLine]}
+            />
+          </RigidBody>
+        )}
         <FirstPersonPlayer
           spawn={{ position: [0, 3, 0], yaw: trial?.yaw ?? 0 }}
           armStrength={trial?.armStrength}
@@ -272,7 +285,8 @@ async function replay(
   });
   if (device === "gamepad") pressed.add(2);
   advance(0);
-  const seconds = trial?.followTargets ? 12 : 4;
+  // Allow a full checkpoint interval after the movement replay’s final shot.
+  const seconds = trial?.followTargets ? 12 : trial?.floor ? 5 : 4;
   for (let frame = 1; frame <= fps * seconds; frame++) {
     ms = (frame * 1000) / fps;
     if (
@@ -328,6 +342,7 @@ async function replay(
     effects,
     effectTimes,
     directions,
+    origins,
     remote: replica.getEntities().get(id),
     result: replica.records<Trial>(RANGE_SCOPE).get(1),
     finishedAt,
@@ -937,3 +952,209 @@ it.each([1750, 2000])(
     });
   },
 );
+
+it("replicates the rising Kestrel bore through six fastest presses, including catch-up frames", async () => {
+  const def = WEAPONS.kestrel;
+  const keys = Array.from({ length: 6 }, (_, i) =>
+    tap(305 + i * 350, "KeyQ"),
+  ).flat();
+  async function run(fps: number, stalls: boolean, armStrength = 1) {
+    const axes: Vector3[] = [],
+      muzzles: Vector3[] = [],
+      rings: Vector3[] = [];
+    const result = await replay("kestrel", keys, fps, stalls, {
+      startMs: 0,
+      armStrength,
+      afterStep(tick, _range, _owner, pose) {
+        axes[tick] = new Vector3(0, 0, -1).applyQuaternion(pose.rotation);
+        muzzles[tick] = new Vector3(0, def.boreY, def.muzzleZ)
+          .applyQuaternion(pose.rotation)
+          .add(pose.position);
+        rings[tick] = pose.direction.clone();
+      },
+    });
+    expect(result.shots).toEqual([19, 40, 61, 82, 103, 124]);
+    expect(result.result?.shots).toBe(6);
+    expect(result.directions).toHaveLength(6);
+    for (const [i, tick] of result.shots.entries()) {
+      expect(result.origins[i].distanceTo(muzzles[tick])).toBeLessThan(1e-5);
+      expect(result.directions[i].angleTo(axes[tick])).toBeLessThan(0.003);
+    }
+    expect(rings[40].y - rings[19].y).toBeGreaterThan(0.02);
+    expect(rings[230].y).toBeCloseTo(rings[19].y, 4);
+    return result.directions;
+  }
+  const regular = await run(144, false);
+  const stalled = await run(30, true);
+  for (const [i, v] of regular.entries())
+    expect(stalled[i].distanceTo(v)).toBeLessThan(1e-6);
+  const stronger = await run(60, false, 1.5);
+  expect(regular[5].y - regular[0].y).toBeGreaterThan(0.075);
+  expect(regular[5].y - regular[0].y).toBeLessThan(0.12);
+  expect(stronger[5].y).toBeLessThan(regular[5].y - 0.025);
+});
+
+it("can clear both stationary waves with paced Kestrel shots and one speedloader", async () => {
+  const keys = [
+    500, 1500, 2500, 3500, 4500, 5500, 5700, 7900, 8900, 9900, 10900,
+  ].flatMap((ms) => tap(ms, "KeyQ"));
+  const run = await replay("kestrel", keys, 60, false, {
+    startMs: 0,
+    followTargets: true,
+  });
+  expect(run.result).toMatchObject({
+    status: "passed",
+    shots: 10,
+    hits: 10,
+    destroyed: 10,
+  });
+});
+
+it.each(rates)(
+  "replicates Kestrel indexing, extraction and a cancelled top-off at %i FPS",
+  async (fps) => {
+    const run = await replay(
+      "kestrel",
+      [
+        ...tap(18, "KeyQ"),
+        ...tap(160, "KeyQ"),
+        ...tap(380, "KeyQ"),
+        ...tap(730, "KeyQ"),
+        ...tap(820, "KeyR"),
+        ...tap(1660, "KeyQ"),
+        ...tap(2500, "KeyQ"),
+      ],
+      fps,
+      true,
+    );
+    expect(run.shots).toEqual([2, 23, 44, 150]);
+    expect(run.reloads).toEqual([105]);
+    expect(run.reloadActions).toEqual([77, 105, 124]);
+    expect(run.remote?.gameData).toMatchObject({
+      ammo: 3,
+      spent: 1,
+      chamber: 4,
+      swingPhase: "ready",
+      secondary: false,
+    });
+  },
+);
+it.each([
+  [870, 4, 2],
+  [1360, 4, 0],
+  [1710, 5, 0],
+])(
+  "resumes the Kestrel on transfer at %i ms with only seated cartridges",
+  async (drop, ammo, spent) => {
+    const run = await replay(
+      "kestrel",
+      [
+        ...tap(18, "KeyQ"),
+        ...tap(380, "KeyQ"),
+        ...tap(530, "KeyR"),
+        ...tap(drop, "KeyE"),
+        ...tap(2130, "KeyE"),
+      ],
+      60,
+      true,
+    );
+    expect(run.remote).toMatchObject({
+      held: true,
+      gameData: { ammo, spent, chamber: 2, swingPhase: "ready" },
+    });
+  },
+);
+
+it.each(rates)(
+  "replicates the six-case eject, speedloader transfer and latch on their exact ticks at %i FPS",
+  async (fps) => {
+    const run = await replay(
+      "kestrel",
+      [
+        ...Array.from({ length: 6 }, (_, i) =>
+          tap(18 + 355 * i, "KeyQ"),
+        ).flat(),
+        ...tap(1850, "KeyR"),
+        ...tap(3820, "KeyQ"),
+      ],
+      fps,
+      true,
+      { startMs: 0, floor: true },
+    );
+    // Reload starts at tick 111. The loader seats all six at once.
+    expect(run.reloadActions).toEqual([138, 182, 218]);
+    expect(run.reloads).toEqual([182]);
+    expect(run.shots.at(-1)).toBe(230);
+    expect(run.remote?.gameData).toMatchObject({
+      ammo: 5,
+      spent: 1,
+      chamber: 1,
+      swingPhase: "ready",
+    });
+  },
+);
+
+it.each([
+  [3000, 0],
+  [3050, 6],
+])(
+  "transfers all or none of the speedloader on a drop at %i ms",
+  async (drop, ammo) => {
+    const run = await replay(
+      "kestrel",
+      [
+        ...Array.from({ length: 6 }, (_, i) =>
+          tap(18 + 355 * i, "KeyQ"),
+        ).flat(),
+        ...tap(1850, "KeyR"),
+        ...tap(drop, "KeyE"),
+        ...tap(3780, "KeyE"),
+      ],
+      60,
+      true,
+    );
+    expect(run.shots).toHaveLength(6);
+    expect(run.remote).toMatchObject({
+      held: true,
+      gameData: { ammo, spent: 0, chamber: 0, swingPhase: "ready" },
+    });
+  },
+);
+
+it("carries the Kestrel through a walk, sprint, crouch, jump and aimed shot", async () => {
+  const height: number[] = [],
+    side: number[] = [];
+  const run = await replay(
+    "kestrel",
+    [
+      [350, "KeyW", true],
+      [730, "ShiftLeft", true],
+      [1210, "ShiftLeft", false],
+      [1210, "KeyW", false],
+      [1440, "KeyC", true],
+      [1910, "KeyC", false],
+      [2240, "Space", true],
+      [2790, "Space", false],
+      [3300, "KeyF", true],
+      ...tap(3600, "KeyQ"),
+      [3790, "KeyF", false],
+    ],
+    60,
+    false,
+    {
+      startMs: 0,
+      floor: true,
+      afterStep(tick, _range, _doc, pose) {
+        height[tick] = pose.position.y;
+        side[tick] = new Vector3(0, 0, -1).applyQuaternion(pose.rotation).x;
+      },
+    },
+  );
+  expect(side[35]).toBeGreaterThan(-0.1);
+  expect(side[65]).toBeLessThan(-0.3);
+  expect(height[110]).toBeLessThan(height[35] - 0.4);
+  expect(height[161]).toBeGreaterThan(height[35] + 0.7);
+  expect(height[210]).toBeCloseTo(height[35], 1);
+  expect(run.shots).toEqual([216]);
+  expect(run.remote?.gameData).toMatchObject({ ammo: 5, chamber: 1, spent: 1 });
+});

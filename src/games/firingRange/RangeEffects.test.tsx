@@ -537,3 +537,56 @@ it("waits for the B-36 rear stroke and ejects once at the new position", async (
   }
   expect(audioManager.playReload).toHaveBeenCalledTimes(5);
 });
+
+it("keeps rimmed cases through firing and ejects exactly the spent chambers once", async () => {
+  let now = 1;
+  const mount = await createPhysicsScene();
+  const { scene, advance } = await mount(
+    <FiringRangeProvider now={() => now}>
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  const range = new RangeSession(() => now);
+  range.attach(sync.world, 1, "Test");
+  const cue = vi.fn();
+  const stop = sync.world.listen(RELOAD_SCOPE, cue);
+  onTestFinished(() => {
+    stop();
+    range.attach(null, 1, "Test");
+    vi.clearAllMocks();
+  });
+  const eye = new Vector3(0, 1.65, 0);
+  advance(0);
+  range.update(now, eye, "kestrel");
+  range.launch(
+    "kestrel",
+    "test",
+    eye,
+    new Vector3(0, 1.5, -1),
+    new Vector3(0, 0, -1),
+    () => undefined,
+  );
+  expect(audioManager.playWeaponSound).toHaveBeenCalledWith(
+    [0, 1.5, -1],
+    "revolver",
+  );
+  const cases = scene.getObjectByName("range:rimmed") as InstancedMesh;
+  now += 0.1;
+  advance(0.1);
+  expect(cases.count).toBe(0);
+  expect((scene.getObjectByName("range:brass") as InstancedMesh).count).toBe(0);
+  range.update(now, eye, "kestrel");
+  range.ejectBrass(eye, new Quaternion(), 3);
+  sync.world.receive(RELOAD_SCOPE, cue.mock.calls[0][0]);
+  advance(0);
+  expect(cases.count).toBe(3);
+  const transform = new Matrix4();
+  for (let i = 0; i < 3; i++) {
+    cases.getMatrixAt(i, transform);
+    expect(transform.elements[12]).toBeLessThan(-0.02);
+  }
+  expect(audioManager.playReload).toHaveBeenCalledExactlyOnceWith(
+    eye.toArray(),
+    "eject",
+  );
+});

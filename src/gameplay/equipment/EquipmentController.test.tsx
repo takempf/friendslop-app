@@ -122,10 +122,9 @@ function tick(delta = 1 / 60) {
 it("keeps live equipment on stable wire IDs and ignores retired slots", () => {
   expect(Object.values(EQUIPMENT).map((item) => [item.id, item.kind])).toEqual([
     ...Array.from({ length: 8 }, (_, id) => [id, "basketball"]),
-    ...[16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28].map((id) => [
-      id,
-      "gun",
-    ]),
+    ...[16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31].map(
+      (id) => [id, "gun"],
+    ),
     ...Array.from({ length: 27 }, (_, i) => [32 + i, "basketball"]),
   ]);
   expect(GUNS.map((gun) => gun.variant)).toEqual([
@@ -137,10 +136,13 @@ it("keeps live equipment on stable wire IDs and ignores retired slots", () => {
     "cmp150",
     "b36",
     "b36",
+    "kestrel",
+    "kestrel",
     "falcon9",
     "dragon",
     "cmp150",
     "b36",
+    "kestrel",
   ]);
 });
 

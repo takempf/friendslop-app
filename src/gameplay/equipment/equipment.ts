@@ -45,6 +45,7 @@ const racks = {
   falcon9: { first: 16, lab: 23, height: 1.06, spacing: 1 },
   dragon: { first: 18, lab: 24, height: 1.141, spacing: 1 },
   cmp150: { first: 20, lab: 25, height: 1.105, spacing: 1 },
+  kestrel: { first: 29, lab: 31, height: 1.043, spacing: 1 },
   b36: { first: 26, lab: 28, height: 1.072, spacing: 1.28 },
 };
 // Centre each silhouette on its light table with the barrel to the viewer's right.
@@ -57,7 +58,8 @@ function gun(
   side: boolean,
 ): EquipmentDefinition {
   const handling = WEAPONS[variant];
-  const offset = handling.muzzleZ + handling.lengthM / 2;
+  const offset =
+    handling.muzzleZ + (handling.modelLength ?? handling.lengthM) / 2;
   return {
     id,
     kind: "gun",

@@ -20,6 +20,7 @@ const field = "summit-pull:v2";
 const fractures = "summit-wood:v2";
 const panelDamage = {
   falcon9: 1,
+  kestrel: 2,
   cmp150: 1,
   dragon: 2,
   b36: sheetHealth,

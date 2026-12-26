@@ -3,7 +3,7 @@ import type { HeldAim } from "@/gameplay/equipment/HeldAim";
 import { randomStream } from "@/world/summit/architecture/geometry";
 import type { WeaponDefinition } from "@/gameplay/equipment/weapons";
 
-// A pause longer than any firing interval lets the arms start to rest.
+// Slower weapons can start to refill before the next legal shot.
 const REST_DELAY = 0.18;
 const REFILL_SECONDS = 1.2;
 // At standard strength a full reserve absorbs seven rifle rounds or
@@ -83,10 +83,11 @@ export class Recoil {
     this.drift.x += side * drift;
     this.drift.clampLength(0, MAX_DRIFT);
     this.recoveryRate = strength / response;
-    this.remaining = Math.max(
-      0,
-      stamina - Math.sqrt(def.impulse) / (ENDURANCE * strength),
-    );
+    const cost =
+      def.staminaCost === undefined
+        ? Math.sqrt(def.impulse) / (ENDURANCE * strength)
+        : def.staminaCost / strength;
+    this.remaining = Math.max(0, stamina - cost);
     this.lastShot = now;
     // Use the same strength and fatigue for spread, before random pitch/yaw.
     return kick;

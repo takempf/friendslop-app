@@ -62,7 +62,12 @@ interface HeldBehavior {
   aimTargetKind?: string;
   /** Optical magnification requested while manually aiming this item. */
   aimMagnification?: (heldId: number) => number;
-  hold: (context: HoldContext, position: Vector3, rotation: Quaternion) => void;
+  /** Return the corrected eye ray if the grip itself deflects the bore. */
+  hold: (
+    context: HoldContext,
+    position: Vector3,
+    rotation: Quaternion,
+  ) => Vector3 | void;
 }
 /** A held item is either a continuous tool or a charge-and-release projectile. */
 export type EquipmentBehavior = HeldBehavior &

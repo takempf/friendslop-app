@@ -1,3 +1,5 @@
+import { kestrel } from "@/assets/models/sceneModels";
+import { roundCount } from "@/gameplay/equipment/revolver";
 import { useRapier } from "@react-three/rapier";
 import { brassGeometry, casingCapacity, Casings } from "./weapons/casings";
 import { audioManager } from "@/engine/audio/AudioManager";
@@ -32,6 +34,7 @@ const shotProfiles = {
   dragon: "rifle",
   cmp150: "smg",
   b36: "heavy",
+  kestrel: "revolver",
 } as const;
 type Effect = {
   start?: number;
@@ -64,6 +67,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
   const { sync } = useGameSync();
   const effects = useRef(new Map<string, Effect>());
   const trails = useRef<InstancedMesh>(null);
+  const rimmed = useRef<InstancedMesh>(null);
   const brass = useRef<InstancedMesh>(null);
   const shell = useMemo(() => brassGeometry(), []);
   useEffect(() => () => shell.dispose(), [shell]);
@@ -142,6 +146,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           item.velocity.fromArray(velocity);
           if (
             weapon !== "b36" &&
+            weapon !== "kestrel" &&
             item.origin.distanceToSquared(cameraPosition.current) <= 400
           )
             casings.eject(
@@ -173,7 +178,17 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
     );
     const reload = world.listen(
       RELOAD_SCOPE,
-      ({ id, time, from, weapon, action, forward, right, shooterVelocity }) => {
+      ({
+        id,
+        time,
+        from,
+        weapon,
+        action,
+        forward,
+        right,
+        shooterVelocity,
+        spent,
+      }) => {
         if (
           typeof time !== "number" ||
           !Number.isFinite(time) ||
@@ -183,21 +198,25 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           cameraPosition.current.distanceToSquared(head.fromArray(from)) >= 400
         )
           return;
-        if (weapon !== "b36")
+        if (weapon !== "b36" && weapon !== "kestrel")
           return audioManager.playReload(from, weapon === "falcon9");
         if (typeof id !== "string" || active.has(id)) return;
         // Tag the short-lived action as seen even if its packet is repeated.
         effect(id).stop = time + actionWindow;
         if (action === "eject" && point(forward) && point(right)) {
-          casings.eject(
-            id,
-            time,
-            weapon,
-            head,
-            tail.fromArray(forward),
-            right,
-            point(shooterVelocity) ? shooterVelocity : undefined,
-          );
+          const count = weapon === "kestrel" ? roundCount(spent) : 1;
+          if (!count) return;
+          for (let i = 1; i <= count; i++)
+            casings.eject(
+              weapon === "kestrel" ? id + "-" + i : id,
+              time,
+              weapon,
+              head,
+              tail.fromArray(forward),
+              right,
+              point(shooterVelocity) ? shooterVelocity : undefined,
+              -i,
+            );
           audioManager.playReload(from, "eject");
         } else if (
           action === "single" ||
@@ -281,6 +300,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
       now,
       (point, speed, pitch) => audioManager.playCasing(point, speed, pitch),
       brass.current ?? undefined,
+      rimmed.current ?? undefined,
     );
     for (const [id, fx] of effects.current) {
       const duration = fx.spray?.lifetime ?? (fx.explosion ? 0.45 : 0.105);
@@ -339,6 +359,19 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
     <>
       <primitive object={particles} />
       <primitive object={chunks} />
+      <instancedMesh
+        name="range:rimmed"
+        ref={rimmed}
+        args={[kestrel.Case, undefined, casingCapacity]}
+        frustumCulled={false}
+      >
+        <meshStandardMaterial
+          vertexColors
+          envMap={environment}
+          metalness={0.89}
+          roughness={0.31}
+        />
+      </instancedMesh>
       <instancedMesh
         name="range:brass"
         ref={brass}

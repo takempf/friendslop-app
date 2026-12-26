@@ -133,7 +133,7 @@ export function useEquipmentController({
       secondsAhead > 0
         ? handling.sample(secondsAhead, displayDirection)
         : handling.direction;
-    behaviors[EQUIPMENT[id].kind].hold(
+    const sight = behaviors[EQUIPMENT[id].kind].hold(
       {
         camera: view,
         direction,
@@ -160,9 +160,16 @@ export function useEquipmentController({
     );
     // Solve the grip first. A sweep from the eye to the starting pose
     // would pull a seated ball through the lip of its recess on frame one.
-    heldPose.current.blendPickup(position, rotation, delta, secondsAhead);
+    const variant = EQUIPMENT[id].variant;
+    heldPose.current.blendPickup(
+      position,
+      rotation,
+      delta,
+      secondsAhead,
+      variant === "falcon9" || variant === "kestrel",
+    );
     heldPose.current.set(id, position, rotation);
-    heldPose.current.setAim(direction, handling.spread);
+    heldPose.current.setAim(sight ?? direction, handling.spread);
   }
 
   function detach(
