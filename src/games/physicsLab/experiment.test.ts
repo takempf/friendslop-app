@@ -1633,6 +1633,118 @@ it("uses the first actual projectile contact, shares the collapse and ignores de
     doc.destroy();
   }
 });
+it.each(["single", "pair"] as const)(
+  "holds the stacked crates, then drops the blast deck starting with the %s drum",
+  (first) => {
+    const doc = new Y.Doc();
+    const shared = new SharedWorld(doc);
+    session = new PropSession(lab, shared, 1);
+    const range = new RangeSession();
+    range.attach(shared, 1, "Player");
+    onTestFinished(() => {
+      range.attach(null, 1, "");
+      doc.destroy();
+    });
+    const { x, z } = BLAST_BAY;
+    const eye = new Vector3(x + 7.5, 1.83, z - 0.5);
+    const cast = rangeCast(world, RAPIER);
+    const joints = world.impulseJoints.len();
+    const panels = lab.parts.filter((p) => p.model === "panel");
+    const crates = lab.parts.filter(
+      (p) =>
+        p.model === "crate" &&
+        Math.abs(p.position.x - x) < 1 &&
+        p.position.y > 2,
+    );
+    const drums = lab.parts.filter((p) => p.model === "explosive");
+    const load = [...panels, ...crates];
+    expect(panels).toHaveLength(18);
+    expect(crates).toHaveLength(14);
+    step(360);
+    expect(load.every((p) => p.position.y > 2.5 && p.body.isSleeping())).toBe(
+      true,
+    );
+
+    function shoot(which: "single" | "pair", time: number) {
+      const aim = new Vector3(...BLAST_BAY[which]).sub(eye).normalize();
+      range.update(time, eye, "falcon9");
+      range.launch(
+        "falcon9",
+        which,
+        eye,
+        eye.clone().addScaledVector(aim, 0.35),
+        aim,
+        cast,
+      );
+      range.advanceBullets(time + 0.1, cast);
+    }
+    shoot(first, 1);
+    expect(drums.filter((p) => p.broken)).toHaveLength(
+      first === "single" ? 1 : 2,
+    );
+    expect(lab.parts.some((p) => p.model === "post" && p.broken)).toBe(true);
+    expect(world.impulseJoints.len()).toBeLessThan(joints);
+    step(90);
+    expect(panels.some((p) => p.position.y < 1.5)).toBe(true);
+    expect(panels.some((p) => p.position.y > 2.5)).toBe(true);
+    shoot(first === "single" ? "pair" : "single", 3);
+    expect(drums.every((p) => p.broken)).toBe(true);
+    step(240);
+    expect(
+      crates.filter((p) => p.position.y < 2).length,
+    ).toBeGreaterThanOrEqual(12);
+
+    session.resetLab();
+    session.before(eye);
+    expect(world.impulseJoints.len()).toBe(joints);
+    for (const p of load) {
+      const rebuilt = lab.parts[p.data.physicsProp];
+      expect(rebuilt.model).toBe(p.model);
+      expect(rebuilt.position.y).toBeGreaterThan(2.5);
+    }
+  },
+);
+
+it("breaks individual deck panels from below without igniting the drums", () => {
+  const deck = lab.parts.filter((p) => p.model === "panel");
+  const center = deck.filter((p) => Math.abs(p.position.z - BLAST_BAY.z) < 1.5);
+  const crates = lab.parts.filter(
+    (p) =>
+      p.model === "crate" &&
+      Math.abs(p.position.x - BLAST_BAY.x) < 1 &&
+      Math.abs(p.position.z - BLAST_BAY.z) < 1.5,
+  );
+  const cast = rangeCast(world, RAPIER);
+  const up = new Vector3(0, 1, 0);
+  step(360);
+  for (const p of center) {
+    const from = p.position.clone().addScaledVector(up, -1);
+    const hit: Contact = {};
+    cast(from, up, 2, hit);
+    expect(hit).toMatchObject({
+      prop: p.data.physicsProp,
+      face: 0,
+      surface: "plywood",
+    });
+    lab.damagePanel(
+      hit.prop!,
+      0,
+      "cut",
+      new Vector3(-0.02, 0, 0),
+      new Vector3(1, 0, 0),
+      sheetHealth,
+      6,
+    );
+    expect(p.broken).toBe(true);
+  }
+  step(120);
+  expect(crates.some((p) => p.position.y < 1)).toBe(true);
+  expect(deck.filter((p) => !p.broken)).toHaveLength(12);
+  expect(lab.parts.every((p) => p.model !== "explosive" || !p.broken)).toBe(
+    true,
+  );
+});
+
 it("blasts exposed plywood and tumbles the surviving shell on a confirmed bullet hit", () => {
   const doc = new Y.Doc();
   const shared = new SharedWorld(doc);
@@ -1986,7 +2098,8 @@ it.each([-1, 1])(
     expect(p.board!.pins.size).toBe(2);
     view.draw(lab, 1, -1);
     const count = bolts.count;
-    expect(count).toBe(65); // Two 26-pin walls, twelve shelf pins and the barrel stop.
+    // Two walls, the load test, the barrel stop and three blast bay spans.
+    expect(count).toBe(2 * 26 + 12 + 1 + 3 * 12);
     fire(1, sign * 0.84);
     expect(p.board!.pins.size).toBe(1);
     expect(bolts.count).toBe(count - 1);

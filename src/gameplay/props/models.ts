@@ -134,6 +134,7 @@ export function propGeometry(
     case "timber":
     case "bearer":
     case "shelf":
+    case "panel":
     case "plank":
     case "rail":
     case "decking":

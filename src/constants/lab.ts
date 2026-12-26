@@ -30,9 +30,11 @@ export const POOL = {
 export const BLAST_BAY = {
   x: -47,
   z: -10,
-  single: [-46, 0.456, -13],
-  pair: [-46.4, 0.456, -7.85],
-  rear: [-47.55, 0.456, -5.75],
+  // Sit just inside the double uprights. The first blast must leave the
+  // other two drums outside its four-metre impulse radius.
+  single: [-47, 0.456, -12.24],
+  pair: [-47, 0.456, -7.76],
+  rear: [-47, 0.456, -5.42],
 } as const;
 // The upper four metres house the suspended dummies, ramp and brackets.
 // Keep two metres clear at both ends, including the steel mounting plates.

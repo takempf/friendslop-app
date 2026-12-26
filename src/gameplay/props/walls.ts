@@ -12,6 +12,7 @@ export const lumber = {
   bearer: { size: [0.14, 1.24, 0.22], mass: 20, lift: 1.85 },
   shelf: { size: [0.1, 0.242, 3.72], mass: 47, lift: 1.85 },
   plank: { size: [0.036, 2.4, 0.194], mass: 6.6, lift: 1.85 },
+  panel: { size: [0.04, 2.4, 0.5], mass: 15, lift: 1.85 },
   rail: { size: [0.068, 0.18, 3.04], mass: 14, lift: 1.85 },
   post: { size: [0.12, 2.46, 0.16], mass: 19, lift: 1.85 },
   decking: {
@@ -22,8 +23,8 @@ export const lumber = {
   stopper: { size: [0.21, BARREL_RAMP.depth, 0.76], mass: 83, lift: 1.85 },
 } satisfies Record<string, Buoyancy>;
 
-const postSpacing = 1.41;
-const railSpacing = 0.84;
+export const postSpacing = 1.41;
+export const railSpacing = 0.84;
 export const shelfSpacing = 1.47;
 const height = 1.25;
 
@@ -78,6 +79,7 @@ export const wallSheets = {
   bearer: sawnBoard("bearer"),
   shelf: sawnBoard("shelf"),
   plank: sawnBoard("plank"),
+  panel: sawnBoard("panel"),
   rail: sawnBoard("rail"),
   post: sawnBoard("post"),
   decking: sawnBoard("decking"),
@@ -103,6 +105,7 @@ export function pinBoards(
   front: Part,
   back: Part,
   index: number,
+  hingeAxis?: Vector3,
 ) {
   const { sheet } = front.board!;
   const { x, y } = sheet.fasteners[index];
@@ -117,7 +120,8 @@ export function pinBoards(
   // lighter wall boards use one compliant fixing so their free end flexes.
   const { JointData } = rapier;
   let data: Rapier.JointData;
-  if (front.model === "bearer")
+  if (hingeAxis) data = JointData.revolute(a, b, hingeAxis);
+  else if (front.model === "bearer")
     data = JointData.fixed(
       a,
       new Quaternion(),

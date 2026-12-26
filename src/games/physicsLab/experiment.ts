@@ -14,6 +14,8 @@ import { buildRagdoll } from "@/gameplay/props/ragdoll";
 import {
   buildWall,
   pinBoards,
+  postSpacing,
+  railSpacing,
   shelfSpacing,
   wallSheets,
 } from "@/gameplay/props/walls";
@@ -71,9 +73,10 @@ export function buildExperiment(state: PropWorld) {
   buildBarrelRamp(state);
   for (const { position, anchor } of additional)
     buildRagdoll(state, position, anchor);
-  buildBlastBay(state);
-  // Append the four new planks so all other experiments keep their network IDs.
+  // Append the new structure after the existing props to keep their IDs.
+  const addStructure = buildBlastBay(state);
   addSideBoards();
+  addStructure();
 
   return () => world.removeRigidBody(pivot);
 }
@@ -125,25 +128,115 @@ function buildLoadTest(state: PropWorld) {
   return () => [-2, -1, 1, 2].forEach(plank);
 }
 
-function buildBlastBay({ add }: PropWorld) {
-  const { single, pair, rear } = BLAST_BAY;
-  // Open towards the bridge. Expose the drums between stacks of plywood
-  // so the player can shoot either the charge or its surrounding cover.
-  const stack = (x: number, z: number, count = 1) => {
-    for (let i = 0; i < count; i++) add("crate", x, 0.382 + 0.765 * i, z);
-  };
-  add("explosive", ...single);
-  stack(single[0], single[2] - 0.96, 2);
-  stack(single[0] - 0.42, single[2] + 0.95);
-  stack(single[0] - 1.36, single[2] - 0.52);
-  add("drum", single[0] - 1.85, 0.456, single[2] + 0.68);
+function buildBlastBay(state: PropWorld) {
+  const { add } = state;
+  const { x, z, single, pair, rear } = BLAST_BAY;
+  const pitch = props.rail.size[2] + 0.02;
+  const header = props.post.size[1] - 0.05;
+  const deck = header + props.rail.size[1] / 2;
+  const top = deck + props.panel.size[0];
+  const bays = [
+    { center: z - pitch, dx: 0.35, rows: [2, 1] },
+    { center: z, dx: -0.2, rows: [3, 2, 1] },
+    { center: z + pitch, dx: 0.3, rows: [3, 2] },
+  ].map((bay) => ({ ...bay, load: [] as RigidBody[] }));
 
+  function row(
+    { center, dx, rows, load }: (typeof bays)[number],
+    level: number,
+  ) {
+    const count = rows[level];
+    const size = props.crate.size[1];
+    const y = top + size / 2 + 0.003 + level * (size + 0.005);
+    for (let i = 0; i < count; i++)
+      load.push(add("crate", x + dx, y, center + (i - (count - 1) / 2) * 0.8));
+  }
+
+  // Reuse the original ten crate slots for two loose cases beside the
+  // first drum and the bottom rows on the deck, preserving the drum IDs.
+  add("explosive", ...single);
+  for (const y of [0.382, 1.147]) add("crate", x, y, single[2] - 0.96);
+  row(bays[0], 0);
+  add("drum", x, 0.456, single[2] - 1.8);
   add("explosive", ...pair);
   add("explosive", ...rear);
-  stack(pair[0] - 0.34, pair[2] - 1.1, 2);
-  stack(pair[0] - 1.17, pair[2] + 0.46);
-  stack(rear[0] - 0.95, rear[2], 2);
-  stack(rear[0] + 0.22, rear[2] + 0.94);
+  row(bays[1], 0);
+  row(bays[2], 0);
+
+  return () => {
+    for (const bay of bays)
+      for (let i = 1; i < bay.rows.length; i++) row(bay, i);
+    for (const { center, load } of bays)
+      buildBlastSpan(state, center, header, deck, load);
+  };
+}
+
+function buildBlastSpan(
+  state: PropWorld,
+  z: number,
+  header: number,
+  deck: number,
+  load: RigidBody[],
+) {
+  const { x } = BLAST_BAY;
+  const [postDepth, height] = props.post.size;
+  const [railDepth] = props.rail.size;
+  const [thickness, , width] = props.panel.size;
+  const axis = new Vector3(1, 0, 0);
+  function member(
+    model: "post" | "rail" | "plank",
+    at: number,
+    y: number,
+    dz = 0,
+  ) {
+    const body = state.add(model, at, y, z + dz);
+    const part = state.parts.at(-1)!;
+    part.board!.load = load;
+    if (body.isDynamic()) load.push(body);
+    return part;
+  }
+
+  // Double posts at the seams let adjacent spans fail independently.
+  // All bolts pass along X, even through the angled braces at the back.
+  for (const side of [1, -1]) {
+    const at = x + side * railSpacing;
+    const posts = [-1, 1].map((end) =>
+      member(
+        "post",
+        at - (postDepth + railDepth) / 2,
+        height / 2,
+        end * postSpacing,
+      ),
+    );
+    function rail(y: number) {
+      const beam = member("rail", at, y);
+      posts.forEach((post, i) => pinBoards(state, beam, post, i, axis));
+      return beam;
+    }
+    rail(header);
+    if (side > 0) continue;
+    const angle = Math.PI / 6;
+    const rise = railSpacing * Math.cos(angle);
+    const mid = 1.35;
+    const rails = [rail(mid - rise), rail(mid + rise)];
+    const face = at + (railDepth + props.plank.size[0]) / 2;
+    for (const end of [-1, 1]) {
+      const brace = member("plank", face, mid, end * 0.77);
+      orient(brace, new Quaternion().setFromAxisAngle(axis, -end * angle));
+      rails.forEach((beam, i) => pinBoards(state, brace, beam, i, axis));
+    }
+  }
+
+  // Lay the panels loose so they slide off a falling beam independently.
+  const flat = new Quaternion().setFromAxisAngle(
+    new Vector3(0, 0, 1),
+    Math.PI / 2,
+  );
+  for (let i = 0; i < 6; i++) {
+    const at = z + (i - 2.5) * (width + 0.006);
+    load.push(state.add("panel", x, deck + thickness / 2, at));
+    orient(state.parts.at(-1)!, flat);
+  }
 }
 
 function buildBarrelRamp(state: PropWorld) {
