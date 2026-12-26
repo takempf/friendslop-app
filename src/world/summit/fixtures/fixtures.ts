@@ -2,6 +2,7 @@ import { LAB } from "@/constants/lab";
 import { COURT, GOAL_BAY } from "@/constants/basketball";
 import { RANGE } from "@/constants/range";
 import { courtHeight } from "./court";
+import { wallDepth } from "../architecture/fluting";
 import type { Point, Room } from "@/world/summit/layout";
 
 // All fixtures share local horizontal, vertical and depth axes. Positive depth
@@ -119,10 +120,12 @@ export function ceilingRod(room: Room, foot: Point, radius = 0.008) {
   room.taper("aluminum", foot, [x, room.ceiling, z], radius, radius, 8);
 }
 
+export const roofDepth = 0.4;
+
 export function ceilingPanels(room: Room) {
   const { centers, columns, rows, height } = panelBanks[room.zone];
-  // Overlap the court's beveled lintels so the sky can't leak through the joint.
-  const overlap = room.zone === "court" ? 0.08 : 0;
+  // Carry the court roof over the goal piers to the outer concrete wall.
+  const overlap = room.zone === "court" ? wallDepth : 0;
   for (const {
     center: [x, , z],
     size: [w, , d],
@@ -134,8 +137,8 @@ export function ceilingPanels(room: Room) {
     const maxZ = room.zone === "atrium" ? joint : z + d / 2;
     room.solid(
       "concrete",
-      [x, height + 0.2, (minZ + maxZ) / 2],
-      [w + 2 * overlap, 0.4, maxZ - minZ],
+      [x, height + roofDepth / 2, (minZ + maxZ) / 2],
+      [w + 2 * overlap, roofDepth, maxZ - minZ],
     );
   }
   for (const [u, v] of centers)

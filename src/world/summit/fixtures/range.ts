@@ -29,6 +29,7 @@ const {
 const length = entrance - back;
 const mid = (back + entrance) / 2;
 const pierWidth = 0.95;
+export const rangeBackDepth = 0.6;
 
 // Butt the returns into the long runs so the ledges don't overlap.
 function baseboards(room: Room, at: (inset: number) => number, side: number) {
@@ -116,7 +117,7 @@ function shell(room: Room) {
   room.solid(
     "concrete",
     [center, ceiling / 2, back],
-    [2 * halfWidth, ceiling, 0.6],
+    [2 * halfWidth, ceiling, rangeBackDepth],
   );
   // One recessed dark field behind the white targets, with sloped catch fins.
   room.solid(

@@ -74,7 +74,7 @@ function drawScoreboard(
   const icon = nameSize * 1.13;
   const nameLimit = columns - 2 * pad - icon - 4 - (solo ? 0 : scoreWidth + 5);
   players.forEach((player, index) => {
-    const y = solo ? rows * 0.2 : pad + (index + 0.5) * rowHeight;
+    const y = solo ? rows * 0.15 : pad + (index + 0.5) * rowHeight;
     ctx.font = gameFont(nameSize);
     // Allow modest compression, then abbreviate before the letters merge.
     const chars = Array.from(player.name);
@@ -105,7 +105,8 @@ function drawScoreboard(
 
     const score = String(player.points).padStart(2, "0");
     if (solo) {
-      text(score, led.gold, 82, mid, rows * 0.62, "center", columns - 2 * pad);
+      // Leave the lower part of the center bay clear behind the backboard.
+      text(score, led.gold, 82, mid, rows * 0.5, "center", columns - 2 * pad);
     } else {
       text(
         score,

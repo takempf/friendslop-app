@@ -16,6 +16,18 @@ import { rooms, type Zone } from "@/world/summit/layout";
 type Wing = keyof typeof gates;
 const wings: Wing[] = ["lab", "court", "range"];
 
+// Doorway clipping is valid only for an eye inside the building. Include
+// the recessed pool and use the stepped lab footprint, not its overall bounds.
+const interiors = rooms.flatMap((room) =>
+  room.slabs.map(
+    ({ center: [x, y, z], size: [w, h, d] }) =>
+      new Box3(
+        new Vector3(x - w / 2, y + h / 2, z - d / 2),
+        new Vector3(x + w / 2, room.ceiling, z + d / 2),
+      ),
+  ),
+);
+
 function opening(key: Wing) {
   const {
     center: [x, , z],
@@ -173,6 +185,14 @@ export class FacilityView {
       (Math.tan((35 * Math.PI) / 180) * camera.projectionMatrix.elements[5]);
     this.zone = inside(this.eye);
     this.exit.active = false;
+    if (!interiors.some((bounds) => bounds.containsPoint(this.eye))) {
+      this.exterior = this.rooms.atrium = true;
+      for (const wing of wings) {
+        this.rooms[wing] = true;
+        this.entries[wing].active = false;
+      }
+      return this;
+    }
     if (this.zone !== "atrium") this.exit.update(this.zone, this.eye);
     this.rooms.atrium =
       this.zone === "atrium" ||

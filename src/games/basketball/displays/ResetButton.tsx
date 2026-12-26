@@ -106,7 +106,9 @@ export function ResetButton({
   });
 
   return (
-    <group position={[0, board.button.y, 0]}>
+    <group
+      position={[board.end * (board.button.z - board.z), board.button.y, 0]}
+    >
       <mesh geometry={line}>
         <meshBasicMaterial ref={dots} toneMapped={false} vertexColors />
       </mesh>

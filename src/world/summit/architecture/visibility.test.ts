@@ -1,10 +1,58 @@
-import { PerspectiveCamera, Sphere, Vector3 } from "three";
-import { it, expect } from "vitest";
+import {
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Raycaster,
+  Sphere,
+  Vector3,
+} from "three";
+import { it, expect, onTestFinished } from "vitest";
+import { createArchitecture } from "./architecture";
 import { exteriorVisible, facilityView } from "./visibility";
 import { gates } from "@/world/summit/fixtures/fixtures";
 import { impactBay, impactPanels, RANGE } from "@/constants/range";
 import { COURT } from "@/constants/basketball";
 import { BLAST_BAY, LAB } from "@/constants/lab";
+
+it("shows concrete below the court from the cliff and through the gallery glass", () => {
+  const material = new MeshBasicMaterial();
+  const building = createArchitecture({ material: () => material });
+  onTestFinished(() => {
+    building.dispose();
+    material.dispose();
+  });
+  const camera = new PerspectiveCamera(18, 1, 0.05, 2600);
+  function sightline(eye: Vector3, target: Vector3) {
+    camera.position.copy(eye);
+    camera.lookAt(target);
+    building.update(camera);
+    const ray = new Raycaster(eye, target.sub(eye).normalize());
+    const opaque = building.pieces
+      .filter(({ mesh, finish }) => mesh.visible && finish !== "glass")
+      .map(({ mesh }) => mesh);
+    return ray.intersectObjects(opaque)[0]?.object.name;
+  }
+  const cliff = COURT.z + COURT.halfWidth;
+  for (const offset of [-15, 0, 15]) {
+    const x = COURT.x + offset;
+    expect(
+      sightline(new Vector3(x, -0.2, cliff + 2), new Vector3(x, -0.2, cliff)),
+    ).toBe("architecture:court:concrete");
+  }
+  // The doorway is outside this narrow view. Only the outer skin should be drawn.
+  expect(
+    sightline(
+      new Vector3(13.4, 1.83, -20),
+      new Vector3(19, -0.2, COURT.entryZ - 2 * COURT.entryWallDepth),
+    ),
+  ).toBe("architecture:court:concrete");
+  expect(facilityView(camera).rooms.court).toBe(false);
+  expect(sightline(new Vector3(6, 1.83, 1), new Vector3(6, 0, 1))).toBe(
+    "architecture:court:court",
+  );
+  expect(
+    building.pieces.some(({ exterior, mesh }) => exterior && mesh.visible),
+  ).toBe(false);
+});
 
 it("keeps lab props alongside the court when the court is hidden", () => {
   const camera = new PerspectiveCamera(70, 16 / 9, 0.1, 2600);

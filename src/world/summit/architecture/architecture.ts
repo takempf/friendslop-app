@@ -47,9 +47,16 @@ function batches() {
   return rooms.flatMap((room) => {
     const groups = new Map<
       string,
-      { parts: Piece[]; other?: Zone; detail: boolean }
+      { parts: Piece[]; other?: Zone; detail: boolean; exterior?: boolean }
     >();
+    // A window can reveal the outside of a wing whose doorway is hidden.
+    // Keep the concrete skin independent of the room's interior batches.
+    const shell: Piece[] = [];
     for (const piece of room.pieces) {
+      if ("center" in piece && piece.exterior) {
+        shell.push(piece);
+        continue;
+      }
       const other = partition(room.zone, piece);
       const detail = fineDetail(piece);
       // Limit subdivision to the long wings and small, dense trim.
@@ -78,19 +85,22 @@ function batches() {
       if (!group) groups.set(key, (group = { parts: [], other, detail }));
       group.parts.push(piece);
     }
-    return Array.from(groups.values()).flatMap(({ parts, other, detail }) => {
-      const far = detail ? batchPieces(room, parts, true) : null;
-      return batchPieces(room, parts).map(({ geometry, finish, zone }, i) => {
-        geometry.computeBoundingBox();
-        const box = geometry.boundingBox!;
-        const coarse = far?.[i].geometry;
-        if (coarse) {
-          coarse.computeBoundingBox();
-          box.union(coarse.boundingBox!);
-        }
-        return { geometry, finish, zone, other, box, coarse };
-      });
-    });
+    groups.set("shell", { parts: shell, detail: false, exterior: true });
+    return Array.from(groups.values()).flatMap(
+      ({ parts, other, detail, exterior }) => {
+        const far = detail ? batchPieces(room, parts, true) : null;
+        return batchPieces(room, parts).map(({ geometry, finish, zone }, i) => {
+          geometry.computeBoundingBox();
+          const box = geometry.boundingBox!;
+          const coarse = far?.[i].geometry;
+          if (coarse) {
+            coarse.computeBoundingBox();
+            box.union(coarse.boundingBox!);
+          }
+          return { geometry, finish, zone, other, box, coarse, exterior };
+        });
+      },
+    );
   });
 }
 
@@ -138,10 +148,19 @@ export function createArchitecture(palette: Pick<Palette, "material">) {
     pieces,
     update(camera: Camera) {
       const view = facilityView(camera);
-      for (const { mesh, zone, other, box, coarse, geometry } of pieces) {
-        mesh.visible =
-          view.seesBox(zone, box) ||
-          (other !== undefined && view.seesBox(other, box));
+      for (const {
+        mesh,
+        zone,
+        other,
+        box,
+        coarse,
+        geometry,
+        exterior,
+      } of pieces) {
+        mesh.visible = exterior
+          ? view.exterior && view.frustum.intersectsBox(box)
+          : view.seesBox(zone, box) ||
+            (other !== undefined && view.seesBox(other, box));
         if (!mesh.visible || !coarse) continue;
         const d = box.distanceToPoint(camera.position) * view.distanceScale;
         mesh.geometry =

@@ -1,6 +1,7 @@
 import type { Point, Room } from "@/world/summit/layout";
 
 export const fluteInset = 0.2;
+export const wallDepth = 0.4;
 
 // Express positions and sizes in the wall's depth, height and span axes.
 const wallAxes = {
@@ -16,7 +17,7 @@ export function flutedBand(
   span: number,
   height: number,
   axis: "x" | "z" = "x",
-  depth = 0.4,
+  depth = wallDepth,
 ) {
   const at = wallAxes[axis];
   const inset = face + end * fluteInset;
@@ -74,8 +75,8 @@ export function flutedWall(room: Room, wall: Wall) {
     [head, height],
   ]) {
     room.colliders.push({
-      center: at(depth(0.2), (bottom + top) / 2, mid),
-      size: at(0.4, top - bottom, span),
+      center: at(depth(wallDepth / 2), (bottom + top) / 2, mid),
+      size: at(wallDepth, top - bottom, span),
       restitution: 0.5,
     });
   }

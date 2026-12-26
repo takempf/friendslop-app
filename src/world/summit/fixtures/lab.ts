@@ -17,6 +17,8 @@ import { flutedBand, flutedWall } from "@/world/summit/architecture/fluting";
 import { controlDesk } from "./controlDesk";
 import type { Room } from "@/world/summit/layout";
 
+export const labBackDepth = 0.48;
+
 function tank(room: Room) {
   const { x, z, halfX, halfZ, bottom } = POOL;
   const depth = -bottom;
@@ -207,7 +209,7 @@ export function fitLab(room: Room) {
   } = LAB;
   tank(room);
   sides(room);
-  room.solid("concrete", [back, h / 2, z], [0.48, h, 2 * halfWidth]);
+  room.solid("concrete", [back, h / 2, z], [labBackDepth, h, 2 * halfWidth]);
   const wing = halfWidth - entryHalfWidth;
   const panelHeight = 5.4;
   const panelY = h - 4;

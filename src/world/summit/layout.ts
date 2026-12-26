@@ -12,6 +12,7 @@ import {
   gates,
 } from "./fixtures/fixtures";
 import { windowBench } from "./fixtures/seating";
+import { enclose } from "./architecture/exterior";
 
 export type Point = [number, number, number];
 export type Finish =
@@ -41,6 +42,7 @@ export const GLASS_DEPTH = 0.0254; // One inch, measured outwards from the playi
 export interface Box {
   center: Point;
   size: Point;
+  exterior?: boolean;
   roundedEdge?: {
     side: "top" | "bottom";
     faces: "front" | "both" | "all";
@@ -341,4 +343,11 @@ function lab() {
   fitLab(room);
   return room;
 }
-export const rooms = [atrium(), court(), range(), lab()];
+const building = {
+  atrium: atrium(),
+  court: court(),
+  range: range(),
+  lab: lab(),
+};
+export const rooms = Object.values(building);
+enclose(building);

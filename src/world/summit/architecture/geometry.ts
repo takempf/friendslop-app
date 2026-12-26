@@ -169,6 +169,21 @@ function shape(piece: Piece, detail: "near" | "far" | "probe") {
       : piece.geometry;
   if ("center" in piece) {
     const [x, y, z] = piece.size;
+    // The lacquered maple is a playing surface. Its full-depth collider
+    // remains in the layout, but the slab edge and soffit are concrete.
+    if (piece.finish === "court") {
+      const cuts = (length: number) =>
+        detail === "probe" ? 1 : Math.ceil(length / 0.9);
+      return projectUVs(
+        new PlaneGeometry(x, z, cuts(x), cuts(z))
+          .rotateX(-Math.PI / 2)
+          .translate(piece.center[0], piece.center[1] + y / 2, piece.center[2]),
+      );
+    }
+    // Square joints close the shell. The outside faces don't need the
+    // dense vertex grid used for indoor ceiling light reflections.
+    if (piece.exterior)
+      return projectUVs(new BoxGeometry(x, y, z).translate(...piece.center));
     if ("baseboard" in piece) return baseboard(piece, piece.baseboard);
     if (piece.finish === "warm" && y === 0)
       return new PlaneGeometry(x, z)
@@ -243,7 +258,7 @@ function shape(piece: Piece, detail: "near" | "far" | "probe") {
     const thickness = Math.min(x, y, z);
     if (
       thickness >= 0.05 &&
-      !["court", "tile", "deck", "lab", "glass", "warm"].includes(piece.finish)
+      !["tile", "deck", "lab", "glass", "warm"].includes(piece.finish)
     ) {
       const radius = Math.min(
         piece.finish === "obsidian" ? 0.026 : 0.018,

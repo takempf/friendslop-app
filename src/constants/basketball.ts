@@ -100,8 +100,7 @@ export const BACKBOARD_SQUARE_HEIGHT = 0.45;
 export const BACKBOARD_SQUARE_RADIUS = 0.05;
 export const BACKBOARD_SQUARE_STROKE = 0.04;
 
-// The four piers frame three equal bays. Both scoreboards occupy the bay
-// nearest the glass, with a reset switch on the concrete directly below.
+// The four piers frame three equal bays. Each scoreboard sits above its hoop.
 export const GOAL_PIER_WIDTH = 0.66;
 export const GOAL_BAY_PITCH = (2 * COURT.halfWidth - GOAL_PIER_WIDTH) / 3;
 export const GOAL_BAY = {
@@ -125,7 +124,7 @@ export function windowScreenPosition(
 
 export const SCOREBOARDS = HOOPS.map(({ end }) => {
   const wallX = COURT.x + end * COURT.halfLength;
-  const z = COURT.z + GOAL_BAY_PITCH;
+  const z = COURT.z;
   return {
     end,
     wallX,
@@ -134,7 +133,8 @@ export const SCOREBOARDS = HOOPS.map(({ end }) => {
     button: new THREE.Vector3(
       wallX - end * RESET_BUTTON_SIZE.depth,
       RESET_BUTTON_Y,
-      z,
+      // Keep the switch under the display, clear of the hoop support.
+      z + GOAL_BAY.width / 4,
     ),
   };
 });
