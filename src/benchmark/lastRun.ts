@@ -9,9 +9,15 @@ export function saveLastRun(
     recordedAt,
     total,
     sceneHeight,
+    width,
     height,
+    longFrameMs,
     settings,
-  }: ReturnType<typeof report> & { sceneHeight?: number; height?: number },
+  }: ReturnType<typeof report> & {
+    sceneHeight?: number;
+    width?: number;
+    height?: number;
+  },
   uncappedFps: number,
 ) {
   const { fps, frameMs, frames, longFrames } = total;
@@ -22,7 +28,9 @@ export function saveLastRun(
       JSON.stringify({
         recordedAt,
         sceneHeight,
+        width,
         height,
+        longFrameMs,
         settings,
         fps,
         p95,
@@ -49,7 +57,9 @@ export function useLastRun() {
     const run: {
       recordedAt: string;
       sceneHeight?: number;
+      width?: number;
       height?: number;
+      longFrameMs?: number;
       settings?: ReturnType<typeof report>["settings"];
       fps: number;
       p95: number;
@@ -65,15 +75,21 @@ export function useLastRun() {
     )
       return null;
     if (
-      [run.sceneHeight, run.height].some(
+      [run.sceneHeight, run.width, run.height].some(
         (value) =>
           value !== undefined && (!Number.isSafeInteger(value) || value <= 0),
       )
     )
       return null;
-    return [Date.parse(recordedAt), fps, p95, p99, frames, longFrames].every(
-      Number.isFinite,
-    )
+    return [
+      Date.parse(recordedAt),
+      fps,
+      p95,
+      p99,
+      frames,
+      longFrames,
+      run.longFrameMs ?? 0,
+    ].every(Number.isFinite)
       ? run
       : null;
   } catch {

@@ -1,5 +1,7 @@
 import type { RootState } from "@react-three/fiber";
-import { route, type RouteFrame, type Segment } from "./route";
+import { estimateRefreshRate, FramePacer } from "@/engine/rendering/pacing";
+import type { GraphicsSettings } from "@/engine/rendering/settings";
+import { budgetMs, route, type RouteFrame, type Segment } from "./route";
 import { report, type Sample } from "./report";
 
 // Time the interval *following* each submission. A final callback closes the
@@ -15,17 +17,26 @@ export function playback(
   prepare: (camera: RootState["camera"], frame: RouteFrame) => void,
   {
     frames,
+    graphics,
     context,
     onView,
     signal,
   }: {
     frames?: number;
+    graphics?: Pick<GraphicsSettings, "frameLimit" | "targetFps">;
     context?: WebGLRenderingContext | WebGL2RenderingContext;
     signal?: AbortSignal;
     onView?: (shot: Segment) => void;
   } = {},
 ) {
   const steps = route(frames);
+  const pacer = new FramePacer();
+  const intervals: number[] = [];
+  let previous: number | undefined;
+  let budget = budgetMs;
+  if (graphics?.targetFps)
+    budget =
+      1000 / Math.min(graphics.targetFps, graphics.frameLimit || Infinity);
   const samples: Sample[] = [];
   // Sample paced frames, where a deep uncapped queue can't distort the
   // timer. Defer all result checks until after the final delivery timestamp.
@@ -41,6 +52,18 @@ export function playback(
   let pending: Sample | undefined;
   let last = 0;
   return (now: number) => {
+    // Sample the display during warmup, including callbacks skipped by the
+    // player's cap. The simulation still consumes exactly one fixed step per draw.
+    if (graphics?.targetFps === 0 && intervals.length < 60) {
+      if (previous !== undefined && now > previous)
+        intervals.push(now - previous);
+      previous = now;
+      if (intervals.length === 60) {
+        const refresh = estimateRefreshRate(intervals);
+        budget = 1000 / Math.min(refresh, graphics.frameLimit || Infinity);
+      }
+    }
+    if (graphics && !pacer.due(now, graphics.frameLimit)) return;
     if (pending) {
       if (now <= last)
         throw Error("Display timestamps stopped advancing. Try another run.");
@@ -59,7 +82,7 @@ export function playback(
         }
       }
       releaseQueries();
-      return report(samples);
+      return report(samples, undefined, budget);
     }
     const { shot, progress, seconds, warmup } = next.value;
     if (!warmup && progress === 0) onView?.(shot);

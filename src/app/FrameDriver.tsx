@@ -6,6 +6,7 @@ import { MENU_FPS } from "@/constants/render";
 import {
   AdaptiveResolution,
   effectiveTarget,
+  estimateRefreshRate,
   FramePacer,
 } from "@/engine/rendering/pacing";
 
@@ -51,11 +52,7 @@ export function FrameDriver({
       if (previous && now > previous && !document.hidden) {
         intervals.push(now - previous);
         if (intervals.length === 60) {
-          intervals.sort((a, b) => a - b);
-          const rate = Math.max(
-            30,
-            Math.min(360, Math.round(1000 / intervals[6])),
-          );
+          const rate = estimateRefreshRate(intervals);
           // A busy scene may miss every other refresh. Keep the faster
           // observation from the menu rather than adopting a missed cadence.
           refreshRate.current = playing

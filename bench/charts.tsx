@@ -5,6 +5,7 @@ import { PerformanceCharts } from "@/benchmark/PerformanceCharts";
 
 type OffscreenReport = ComponentProps<typeof PerformanceCharts>["result"] & {
   mode: "offscreen";
+  sceneHeight?: number;
   width: number;
   height: number;
   device: string;
@@ -16,8 +17,9 @@ export function chartReport(result: OffscreenReport) {
     <main>
       <h1>Summit benchmark</h1>
       <p>
-        {result.width} × {result.height} · {result.total.frames} frames per pass
-        · {Math.round(1000 / result.budgetMs)} FPS target · {result.device}
+        {result.sceneHeight ?? result.height}p scene · {result.width} ×{" "}
+        {result.height} output · {result.total.frames} frames per pass ·{" "}
+        {Math.round(1000 / result.budgetMs)} FPS target · {result.device}
       </p>
       <PerformanceCharts result={result} />
     </main>,

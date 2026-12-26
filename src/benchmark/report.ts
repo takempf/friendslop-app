@@ -1,7 +1,7 @@
 import { graphicsSnapshot } from "@/engine/rendering/settings";
 import { distribution } from "@/utils/frameTiming";
 import { gameConfig } from "@/config";
-import { budgetMs, longFrameMs, scenes, type Segment } from "./route";
+import { budgetMs as standardBudget, scenes, type Segment } from "./route";
 export interface Sample {
   shot: Segment;
   frameMs: number;
@@ -11,7 +11,7 @@ export interface Sample {
   triangles: number;
 }
 
-export function summarize(samples: Sample[]) {
+export function summarize(samples: Sample[], budgetMs = standardBudget) {
   if (!samples.length) throw Error("No benchmark samples");
   const ms = samples.map((s) => s.frameMs);
   if (!ms.every((v) => Number.isFinite(v) && v > 0))
@@ -21,8 +21,7 @@ export function summarize(samples: Sample[]) {
     frames: ms.length,
     fps: (1000 * ms.length) / total,
     overBudget: ms.filter((v) => v > budgetMs).length,
-    // Distinguish a missed refresh from normal sub-ms timing jitter at 120 Hz.
-    longFrames: ms.filter((v) => v > longFrameMs).length,
+    longFrames: ms.filter((v) => v > 1.5 * budgetMs).length,
     overDoubleBudget: ms.filter((v) => v > 2 * budgetMs).length,
     frameMs: distribution(ms)!,
     submitMs: distribution(samples.map((s) => s.submitMs))!,
@@ -33,15 +32,23 @@ export function summarize(samples: Sample[]) {
     triangles: distribution(samples.map((s) => s.triangles))!,
   };
 }
-export function report(samples: Sample[], views: readonly Segment[] = scenes) {
+export function report(
+  samples: Sample[],
+  views: readonly Segment[] = scenes,
+  budgetMs = standardBudget,
+) {
   return {
     recordedAt: new Date().toISOString(),
     settings: graphicsSnapshot(gameConfig),
     budgetMs,
-    total: summarize(samples),
+    longFrameMs: 1.5 * budgetMs,
+    total: summarize(samples, budgetMs),
     segments: views.map((shot) => ({
       shot,
-      ...summarize(samples.filter((s) => s.shot === shot)),
+      ...summarize(
+        samples.filter((s) => s.shot === shot),
+        budgetMs,
+      ),
     })),
     samples,
   };

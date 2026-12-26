@@ -1,13 +1,18 @@
 import type { RootState } from "@react-three/fiber";
 import { distribution } from "@/utils/frameTiming";
-import { budgetMs, route, type RouteFrame, type Segment } from "./route";
+import {
+  budgetMs as standardBudget,
+  route,
+  type RouteFrame,
+  type Segment,
+} from "./route";
 
 type Sample = {
   shot: Segment;
   submitMs: number;
 };
 
-function summarize(samples: Sample[], elapsedMs: number) {
+function summarize(samples: Sample[], elapsedMs: number, budgetMs: number) {
   if (!samples.length || !Number.isFinite(elapsedMs) || elapsedMs <= 0)
     throw Error("Could not measure uncapped throughput.");
   const frames = samples.length;
@@ -37,11 +42,13 @@ export async function runUncapped(
   prepare: (camera: RootState["camera"], frame: RouteFrame) => void,
   {
     frames,
+    budgetMs = standardBudget,
     views,
     signal,
     onView,
   }: {
     frames?: number;
+    budgetMs?: number;
     views?: readonly Segment[];
     signal?: AbortSignal;
     onView?: (shot: Segment) => void;
@@ -123,12 +130,13 @@ export async function runUncapped(
       }
     }
     return {
-      total: summarize(samples, split - start),
+      total: summarize(samples, split - start, budgetMs),
       segments: splits.map(({ shot, elapsedMs }) => ({
         shot,
         ...summarize(
           samples.filter((s) => s.shot === shot),
           elapsedMs,
+          budgetMs,
         ),
       })),
       samples,

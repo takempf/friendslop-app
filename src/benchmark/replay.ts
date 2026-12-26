@@ -1,4 +1,11 @@
-import { Vector3, type Camera, type Scene, type Vector3Like } from "three";
+import {
+  PerspectiveCamera,
+  Vector3,
+  type Camera,
+  type Scene,
+  type Vector3Like,
+} from "three";
+import { gameConfig } from "@/config";
 import { BARREL_RAMP, DROP_SLOTS, LAB, pegCenters } from "@/constants/lab";
 import { impactPanels, TARGETS } from "@/constants/range";
 import { HOOPS } from "@/constants/basketball";
@@ -100,6 +107,11 @@ export class Replay {
   epoch = () => this.frame.skyTime;
   skyTime = () => this.environmentTime ?? this.epoch();
   prepare = (camera: Camera, frame: RouteFrame) => {
+    // The scripted player bypasses PlayerController's normal FOV update.
+    if (camera instanceof PerspectiveCamera && camera.fov !== gameConfig.fov) {
+      camera.fov = gameConfig.fov;
+      camera.updateProjectionMatrix();
+    }
     if (frame.progress === 0) {
       this.station = 0;
       this.panel = impactPanels.find((panel) => panel.id === frame.shot);

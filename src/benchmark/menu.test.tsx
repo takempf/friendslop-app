@@ -4,6 +4,9 @@ import { createRoot } from "react-dom/client";
 import { PerspectiveCamera } from "three";
 import { expect, it, vi } from "vitest";
 import { GraphicsTab } from "@/ui/menu/tabs/GraphicsTab";
+import { gameConfig, updateGraphics } from "@/config";
+import { graphicsSnapshot } from "@/engine/rendering/settings";
+import { currentBenchmark } from "./graphics";
 import Benchmark from "./Benchmark";
 import { Replay } from "./replay";
 import { route, scenes, warmupFrames } from "./route";
@@ -20,9 +23,20 @@ const getQueryParameter = vi.fn();
 const getParameter = vi.fn();
 const beginQuery = vi.fn();
 const endQuery = vi.fn();
+const canvas = document.createElement("canvas");
 
 vi.mock("@/app/GameCanvas", () => ({
-  GameCanvas: ({ children }: { children: ReactNode }) => children,
+  GameCanvas: ({
+    children,
+    style,
+  }: {
+    children: ReactNode;
+    style?: { width: number; height: number };
+  }) => {
+    canvas.width = style?.width ?? 2560;
+    canvas.height = style?.height ?? 1440;
+    return children;
+  },
 }));
 vi.mock("./BenchmarkScene", () => ({ BenchmarkScene: () => null }));
 vi.mock("@/games/firingRange/RangeHUD", () => ({ RangeHUD: () => null }));
@@ -50,7 +64,7 @@ vi.mock("@react-three/fiber", () => ({
         getError: () => 0,
         NO_ERROR: 0,
       }),
-      domElement: document.createElement("canvas"),
+      domElement: canvas,
       info: { render: { calls: 1, triangles: 1 }, reset: vi.fn() },
     },
     advance: () => {
@@ -106,15 +120,19 @@ it("links to the display benchmark and updates Graphics only after a complete ru
       (button) => button.textContent === "Performance & diagnostics",
     );
     await act(async () => diagnostics!.click());
-    const link = menu.querySelector("a")!;
-    expect(link.textContent).toBe("Run benchmark");
+    const [current, link] = menu.querySelectorAll("a");
+    expect(link.textContent).toBe("Run standard 1440p benchmark");
     expect(link.target).toBe("_blank");
     expect(link.search).toBe("?benchmark=menu");
-    const current = menu.querySelectorAll("a")[1];
-    expect(current.textContent).toBe("Test current settings");
-    expect(current.search).toContain(
-      `&scene=${Math.min(window.innerHeight, 1080)}&output=${window.innerHeight}`,
-    );
+    expect(current.textContent).toBe("Run with current settings");
+    expect(current.search).toBe("?benchmark=current&from=menu");
+    expect(current.target).toBe("_blank");
+    history.replaceState(null, "", current.href);
+    expect(currentBenchmark(gameConfig)).toMatchObject({
+      sceneHeight: Math.min(window.innerHeight, 1080),
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
     expect(summary()).toBeUndefined();
 
     const verify = vi.spyOn(Replay.prototype, "verify").mockReturnValue({
@@ -260,9 +278,43 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     getQueryParameter.mockReturnValueOnce(false);
     beginQuery.mockClear();
     endQuery.mockClear();
+    const saved = graphicsSnapshot(gameConfig);
+    await act(async () =>
+      updateGraphics({
+        fov: 83,
+        resolutionMode: "scale",
+        renderScale: 65,
+        frameLimit: 30,
+        effects: "off",
+        shadowSize: 512,
+        showClouds: false,
+        ditherEnabled: true,
+      }),
+    );
+    const snapshot = graphicsSnapshot(gameConfig);
+    history.replaceState(null, "", menu.querySelector("a")!.href);
+    // A later edit in the game tab must not change either benchmark pass.
+    await act(async () => updateGraphics(saved));
     await act(async () => benchmark.render(<Benchmark key="with-timer" />));
-    await act(async () => void vi.advanceTimersByTime((rendered + 1) * 16));
+    expect(graphicsSnapshot(gameConfig)).toEqual(snapshot);
+    await act(async () => void vi.advanceTimersByTime((rendered + 1) * 34));
+    expect(page.textContent).toContain("Uncapped · warmup");
     await runTasks();
+    expect(page.textContent).toContain("Current settings · Custom · 83° FOV");
+    expect(page.textContent).toContain("30 FPS target");
+    expect(page.textContent).toContain("30 FPS delivery limit");
+    expect(page.textContent).toContain("Over 50 ms");
+    const savedRun = JSON.parse(
+      localStorage.getItem("friendslop.benchmark.v2")!,
+    );
+    expect(savedRun.fps).toBeCloseTo(30, 1);
+    expect(savedRun).toMatchObject({
+      sceneHeight: Math.round(window.innerHeight * 0.65),
+      width: window.innerWidth,
+      height: window.innerHeight,
+      settings: snapshot,
+      longFrameMs: 50,
+    });
     expect(beginQuery).toHaveBeenCalledTimes(queries);
     expect(endQuery).toHaveBeenCalledTimes(queries);
     expect(deleteQuery).toHaveBeenCalledTimes(queries * 2);
@@ -271,10 +323,12 @@ it("links to the display benchmark and updates Graphics only after a complete ru
     expect(page.textContent).toContain(fps);
 
     // Never replace the last verified result with a run that skipped work.
+    history.replaceState(null, "", link.href);
     verify.mockImplementationOnce(() => {
       throw Error("Incomplete gameplay in benchmark. Check madeThree.");
     });
     await act(async () => benchmark.render(<Benchmark key="incomplete" />));
+    expect(graphicsSnapshot(gameConfig)).toEqual(saved);
     await act(async () => void vi.advanceTimersByTime((rendered + 1) * 16));
     expect(page.querySelector('[role="alert"]')?.textContent).toContain(
       "Check madeThree",

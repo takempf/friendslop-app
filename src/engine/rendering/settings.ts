@@ -208,6 +208,9 @@ export const GRAPHICS_DEFAULTS: GraphicsSettings = {
 };
 type Key = keyof GraphicsSettings;
 const keys = Object.keys(rules) as Key[];
+export function sameGraphics(a: GraphicsSettings, b: GraphicsSettings) {
+  return keys.every((key) => a[key] === b[key]);
+}
 export function matchingPreset(
   presets: Record<string, Partial<GraphicsSettings>>,
   current: GraphicsSettings,

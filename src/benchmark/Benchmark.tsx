@@ -1,6 +1,13 @@
 import { downloadJson } from "@/utils/downloadJson";
 import { Button } from "tk-design-system";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+  useRef,
+  useState,
+} from "react";
 import { useThree } from "@react-three/fiber";
 import { GameCanvas } from "@/app/GameCanvas";
 import { BenchmarkScene } from "./BenchmarkScene";
@@ -8,7 +15,15 @@ import { Replay } from "./replay";
 import { materialBurst } from "./materials";
 import { RangeHUD } from "@/games/firingRange/RangeHUD";
 import { Reticle } from "@/ui/hud/Reticle";
-import { benchmarkHeight, labels, longFrameMs, type Segment } from "./route";
+import { benchmarkHeight, labels, type Segment } from "./route";
+import { applySessionGraphics, gameConfig, subscribeToConfig } from "@/config";
+import {
+  graphicsSnapshot,
+  sameGraphics,
+  matchingPreset,
+  QUALITY_PRESETS,
+} from "@/engine/rendering/settings";
+import { currentBenchmark, type BenchmarkGraphics } from "./graphics";
 import { runUncapped } from "./uncapped";
 import { saveLastRun } from "./lastRun";
 import { playback } from "./playback";
@@ -18,6 +33,8 @@ import "./PerformanceCharts.css";
 import styles from "./Benchmark.module.css";
 
 type Delivery = ReturnType<typeof report> & {
+  profile: "current" | "standard";
+  deliveryFrameLimit: number;
   sceneHeight: number;
   width: number;
   height: number;
@@ -34,6 +51,7 @@ type Finish = (result: Result | string) => void;
 function Run({
   sceneHeight,
   outputHeight,
+  current,
   finish,
   progress,
   delivery,
@@ -41,6 +59,7 @@ function Run({
 }: {
   sceneHeight: number;
   outputHeight: number;
+  current?: BenchmarkGraphics;
   delivery?: Delivery;
   onDelivery: (report: Delivery) => void;
   finish: Finish;
@@ -52,6 +71,12 @@ function Run({
     const state = get();
     const { info, domElement } = state.gl;
     const { width, height } = domElement;
+    if (current && (width !== current.width || height !== current.height)) {
+      finish(
+        "The renderer could not match the game's output resolution. Start a new run from Graphics.",
+      );
+      return;
+    }
     const previous = info.autoReset;
     info.autoReset = false;
     function show(view: Segment | "warmup") {
@@ -63,6 +88,7 @@ function Run({
     const step =
       !delivery &&
       playback(state, run.prepare, {
+        graphics: current?.settings,
         onView: show,
         context: state.gl.getContext(),
         signal,
@@ -90,6 +116,8 @@ function Run({
           }
           onDelivery({
             ...stats,
+            profile: current ? "current" : "standard",
+            deliveryFrameLimit: current?.settings.frameLimit ?? 0,
             sceneHeight,
             width,
             height,
@@ -101,6 +129,7 @@ function Run({
         if (!delivery || delivery.width !== width || delivery.height !== height)
           return abort();
         const stats = await runUncapped(state, run.prepare, {
+          budgetMs: delivery.budgetMs,
           signal,
           onView: show,
         });
@@ -128,7 +157,7 @@ function Run({
       document.removeEventListener("visibilitychange", abort);
       domElement.removeEventListener("webglcontextlost", abort);
     };
-  }, [get, finish, progress, delivery, onDelivery, run, sceneHeight]);
+  }, [get, finish, progress, delivery, onDelivery, run, sceneHeight, current]);
   return (
     <BenchmarkScene
       run={run}
@@ -207,35 +236,70 @@ function UncappedTable({ result }: { result: Result }) {
 
 export default function Benchmark() {
   const params = new URLSearchParams(window.location.search);
-  const scene = Number(params.get("scene")),
-    output = Number(params.get("output"));
-  const current =
-    Number.isSafeInteger(scene) &&
-    Number.isSafeInteger(output) &&
-    scene > 0 &&
-    output >= scene &&
-    output <=
-      Math.ceil(
-        Math.max(window.innerHeight, window.screen.height) *
-          (window.devicePixelRatio || 1),
-      );
-  const sceneHeight = current ? scene : benchmarkHeight;
-  const outputHeight = current ? output : benchmarkHeight;
+  const [profile] = useState(() => {
+    try {
+      return currentBenchmark(gameConfig);
+    } catch {
+      return "Could not load the graphics settings for this display. Start a new run from Graphics.";
+    }
+  });
+  const current = typeof profile === "string" ? undefined : profile;
+  const sceneHeight = current?.sceneHeight ?? benchmarkHeight;
+  const outputHeight = current?.height ?? benchmarkHeight;
+  // Install the snapshot before any rendering resources are constructed.
+  // This tab never writes the captured settings back to preferences.
+  const ready = useSyncExternalStore(
+    subscribeToConfig,
+    () => !current || sameGraphics(gameConfig, current.settings),
+  );
+  useLayoutEffect(() => {
+    if (!current) return;
+    const previous = graphicsSnapshot(gameConfig);
+    applySessionGraphics(current.settings);
+    return () => applySessionGraphics(previous);
+  }, [current]);
   const [delivery, onDelivery] = useState<Delivery>();
-  const [result, finish] = useState<Result | string>();
+  const [result, finish] = useState<Result | string | undefined>(
+    typeof profile === "string" ? profile : undefined,
+  );
   const progressOutput = useRef<HTMLOutputElement>(null);
-  const progress = useCallback((label: string) => {
-    if (progressOutput.current) progressOutput.current.textContent = label;
-  }, []);
-  if (!result)
+  const progress = useCallback(
+    (label: string) => {
+      if (progressOutput.current)
+        progressOutput.current.textContent = `${label} · ${sceneHeight}p scene · ${outputHeight}p output`;
+    },
+    [sceneHeight, outputHeight],
+  );
+  if (!ready) return null;
+  if (!result) {
+    // Keep the original buffer dimensions even if the new tab has different
+    // browser chrome. Only the preview is scaled to fit the available space.
+    const scale =
+      current &&
+      Math.min(
+        window.innerWidth / current.width,
+        window.innerHeight / current.height,
+      );
     return (
       <>
         <GameCanvas
-          dpr={(outputHeight + 0.01) / window.innerHeight}
+          dpr={current ? 1 : (outputHeight + 0.01) / window.innerHeight}
+          resize={current && { offsetSize: true }}
+          style={
+            current && {
+              width: current.width,
+              height: current.height,
+              position: "absolute",
+              left: "50%",
+              top: "50%",
+              transform: `translate(-50%, -50%) scale(${scale})`,
+            }
+          }
           frameloop="never"
         >
           {/* Each pass needs intact targets, fresh gear and an unbroken lab. */}
           <Run
+            current={current}
             outputHeight={outputHeight}
             sceneHeight={sceneHeight}
             key={delivery ? "uncapped" : "display"}
@@ -248,10 +312,12 @@ export default function Benchmark() {
         <Reticle />
         <RangeHUD />
         <output ref={progressOutput} className={styles.progress}>
-          Measuring delivery · {sceneHeight}p scene · {outputHeight}p output
+          {current ? "Current settings" : "Standard"} · {sceneHeight}p scene ·{" "}
+          {outputHeight}p output
         </output>
       </>
     );
+  }
   return (
     <main className={styles.page}>
       <section>
@@ -260,8 +326,15 @@ export default function Benchmark() {
             <h1>Summit benchmark</h1>
             {typeof result !== "string" && (
               <p>
-                {result.sceneHeight}p scene · {result.width} × {result.height} ·{" "}
-                {result.total.frames} frames per pass · 120 FPS target
+                {current ? "Current settings" : "Standard"} ·{" "}
+                {matchingPreset(QUALITY_PRESETS, result.settings)} ·{" "}
+                {result.settings.fov}° FOV · {result.sceneHeight}p scene ·{" "}
+                {result.width} × {result.height} output · {result.total.frames}{" "}
+                frames per pass · {Math.round(1000 / result.budgetMs)} FPS
+                target
+                {current &&
+                  result.settings.frameLimit > 0 &&
+                  ` · ${result.settings.frameLimit} FPS delivery limit`}
               </p>
             )}
           </div>
@@ -310,7 +383,7 @@ export default function Benchmark() {
                       <th>p99</th>
                       {result.total.gpuMs && <th>GPU p95</th>}
                       <th>Over {result.budgetMs.toFixed(2)} ms</th>
-                      <th>Over {longFrameMs} ms</th>
+                      <th>Over {Number(result.longFrameMs.toFixed(2))} ms</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -349,8 +422,7 @@ export default function Benchmark() {
             </details>
           </>
         )}
-        {new URLSearchParams(window.location.search).get("benchmark") ===
-        "menu" ? (
+        {params.get("benchmark") === "menu" || params.get("from") === "menu" ? (
           <p>Close this tab to return to the game menu.</p>
         ) : (
           <a href={window.location.pathname}>Back to lobby</a>

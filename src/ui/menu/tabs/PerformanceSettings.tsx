@@ -1,11 +1,13 @@
 import {
   matchingPreset,
   QUALITY_PRESETS,
-  GRAPHICS_DEFAULTS,
+  sameGraphics,
   type GraphicsSettings,
 } from "@/engine/rendering/settings";
 import { downloadJson } from "@/utils/downloadJson";
 import { useLastRun } from "@/benchmark/lastRun";
+import { currentBenchmarkLink } from "@/benchmark/graphics";
+import type { resolveResolution } from "@/engine/rendering/useRenderResolution";
 import { benchmarkHeight, longFrameMs } from "@/benchmark/route";
 import { gameConfig, updateConfig, updateGraphics } from "@/config";
 import type { TimingCapture } from "@/app/Diagnostics";
@@ -24,14 +26,7 @@ function Recommendation({
   throughput: number;
   target: number;
 }) {
-  if (
-    !settings ||
-    !target ||
-    (Object.keys(GRAPHICS_DEFAULTS) as (keyof GraphicsSettings)[]).some(
-      (key) => settings[key] !== gameConfig[key],
-    )
-  )
-    return null;
+  if (!settings || !target || !sameGraphics(settings, gameConfig)) return null;
   if (throughput >= target * 0.95)
     return (
       <span className={styles.hint}>
@@ -69,45 +64,48 @@ function Recommendation({
 }
 
 export function BenchmarkControl({
-  sceneHeight,
-  outputHeight,
+  resolution,
 }: {
-  sceneHeight: number;
-  outputHeight: number;
+  resolution: ReturnType<typeof resolveResolution>;
 }) {
   const last = useLastRun();
+  const { sceneHeight, outputWidth, outputHeight } = resolution;
   return (
     <div className={styles.paramRow}>
       <div className={styles.deviceRow}>
-        <Eyebrow as="h3">Benchmark · {benchmarkHeight}p</Eyebrow>
+        <Eyebrow as="h3">Benchmark</Eyebrow>
         <Button
           size="sm"
           nativeButton={false}
-          render={<a href="?benchmark=menu" target="_blank" rel="noopener" />}
+          render={
+            <a
+              href={currentBenchmarkLink(gameConfig, resolution)}
+              target="_blank"
+              rel="noopener"
+            />
+          }
         >
-          Run benchmark
+          Run with current settings
         </Button>
       </div>
       <span className={styles.hint}>
-        Compare the standard 1440p run with your current resolution. Both replay
-        the same scenes at a fixed resolution without a frame limit. Keep the
-        new tab visible.
+        {matchingPreset(QUALITY_PRESETS, gameConfig)} · {sceneHeight}p scene ·{" "}
+        {outputWidth} × {outputHeight} output · {gameConfig.fov}° FOV
+      </span>
+      <span className={styles.hint}>
+        Both passes hold this resolution. Frame delivery uses your frame limit.
+        The second pass runs uncapped. Keep the new tab visible.
       </span>
       <Button
         size="sm"
         nativeButton={false}
-        render={
-          <a
-            href={`?benchmark=menu&scene=${sceneHeight}&output=${outputHeight}`}
-            target="_blank"
-            rel="noopener"
-          />
-        }
+        render={<a href="?benchmark=menu" target="_blank" rel="noopener" />}
       >
-        Test current settings
+        Run standard {benchmarkHeight}p benchmark
       </Button>
       <span className={styles.hint}>
-        {sceneHeight}p scene · {outputHeight}p output
+        Uses saved graphics options at {benchmarkHeight}p with a 120 FPS target
+        and no frame limit.
       </span>
       {last && (
         <output className={styles.paramRow} aria-label="Last benchmark">
@@ -126,11 +124,13 @@ export function BenchmarkControl({
             · p99 {last.p99.toFixed(2)} ms
           </span>
           <span className={styles.hint}>
-            {last.longFrames} of {last.frames} frames over {longFrameMs} ms
+            {last.longFrames} of {last.frames} frames over{" "}
+            {Number((last.longFrameMs ?? longFrameMs).toFixed(2))} ms
           </span>
         </output>
       )}
       {last?.sceneHeight === sceneHeight &&
+        (!last.width || last.width === outputWidth) &&
         last.height === outputHeight &&
         last.uncappedFps && (
           <Recommendation

@@ -24,6 +24,13 @@ export function effectiveTarget(
   return Math.min(requested || display, limit || Infinity, display);
 }
 
+// Use the faster intervals so a missed refresh does not halve the estimate.
+export function estimateRefreshRate(intervals: number[]) {
+  intervals.sort((a, b) => a - b);
+  const fast = intervals[Math.floor(intervals.length / 10)];
+  return Math.max(30, Math.min(360, Math.round(1000 / fast)));
+}
+
 // Sample sustained delivery rather than reacting to single missed refreshes.
 // A failed downshift is often a CPU bottleneck. Restore detail and wait before
 // trying again, instead of chasing it down to the minimum resolution.

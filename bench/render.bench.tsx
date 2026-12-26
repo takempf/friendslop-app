@@ -2,14 +2,15 @@ import { test, expect, vi } from "vitest";
 import { createRoot, extend, unmountComponentAtNode } from "@react-three/fiber";
 import { useEffect, Suspense } from "react";
 import * as THREE from "three";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { offscreen } from "./native";
 import { chartReport } from "./charts";
 import { Weather, isWeatherMode } from "@/world/environment/weather/Weather";
 import { gameCamera } from "@/app/camera";
 import { gameConfig } from "@/config";
 import { impactPanels } from "@/constants/range";
-import { QUALITY_PRESETS } from "@/engine/rendering/settings";
+import { graphicsSnapshot, QUALITY_PRESETS } from "@/engine/rendering/settings";
+import { readBenchmarkGraphics } from "@/benchmark/graphics";
 import {
   benchmarkHeight,
   budgetMs,
@@ -62,10 +63,29 @@ test("Summit gameplay frame budget", async () => {
   if (checkWood && process.env.BENCH_UNCAPPED === "0")
     throw Error("BENCH_CHECK=wood requires the uncapped pass.");
   const performancePreset = process.env.BENCH_PRESET === "Performance";
-  const height = performancePreset
-    ? QUALITY_PRESETS.Performance.sceneHeight
-    : benchmarkHeight;
-  const width = Math.round((height * 16) / 9);
+  const file = process.env.BENCH_SETTINGS;
+  if (file && process.env.BENCH_PRESET)
+    throw Error("Choose either BENCH_SETTINGS or BENCH_PRESET.");
+  const capture = file ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+  const current = file ? readBenchmarkGraphics(capture) : undefined;
+  const height =
+    current?.height ??
+    (performancePreset
+      ? QUALITY_PRESETS.Performance.sceneHeight
+      : benchmarkHeight);
+  const width = current?.width ?? Math.round((height * 16) / 9);
+  const sceneHeight = current?.sceneHeight ?? height;
+  // Offscreen passes have no display clock. Score against the captured
+  // target while still feeding the GPU as fast as it can render.
+  const capturedBudget = capture?.budgetMs ?? 1000 / capture?.frameTarget;
+  const targetBudget =
+    current &&
+    Number.isFinite(capturedBudget) &&
+    capturedBudget >= 1000 / 360 &&
+    capturedBudget <= 1000 / 30
+      ? capturedBudget
+      : budgetMs;
+  const previous = graphicsSnapshot(gameConfig);
   const started = performance.now();
   const { gl, canvas } = await offscreen(width, height);
   const palette = vi.spyOn(
@@ -99,7 +119,8 @@ test("Summit gameplay frame budget", async () => {
     size: { width, height, top: 0, left: 0 },
   });
   try {
-    if (performancePreset)
+    if (current) Object.assign(gameConfig, current.settings);
+    else if (performancePreset)
       Object.assign(gameConfig, QUALITY_PRESETS.Performance);
     let ready = false;
     function Ready() {
@@ -146,7 +167,7 @@ test("Summit gameplay frame budget", async () => {
         <Suspense fallback={null} key={pass}>
           <BenchmarkScene
             run={run}
-            sceneHeight={height}
+            sceneHeight={sceneHeight}
             outputHeight={height}
           />
           <Ready />
@@ -250,7 +271,7 @@ test("Summit gameplay frame budget", async () => {
     expect(samples.every((s) => s.draws > 10 && s.triangles > 10000)).toBe(
       true,
     );
-    const result = report(samples, views);
+    const result = report(samples, views, targetBudget);
     console.log("Startup", startup);
     if (batches.length) console.table(firstHits);
     expect([...pending.keys()]).toEqual([]);
@@ -287,6 +308,7 @@ test("Summit gameplay frame budget", async () => {
       ...(await runUncapped(second.state, second.run.prepare, {
         frames: count,
         views,
+        budgetMs: targetBudget,
       })),
       gameplay: verify(second.run),
     };
@@ -332,6 +354,7 @@ test("Summit gameplay frame budget", async () => {
     if (!process.env.BENCH_OUT) mkdirSync("bench/results", { recursive: true });
     const data = {
       mode: "offscreen" as const,
+      sceneHeight,
       width,
       height,
       device,
@@ -358,7 +381,7 @@ test("Summit gameplay frame budget", async () => {
     if (process.env.BENCH_CHECK === "1") {
       for (const s of result.segments)
         expect(s.frameMs.p99, s.shot + " p99 in ms").toBeLessThanOrEqual(
-          budgetMs,
+          targetBudget,
         );
     }
     if (review) {
@@ -390,6 +413,7 @@ test("Summit gameplay frame budget", async () => {
       ).toBeLessThanOrEqual(budgetMs);
     }
   } finally {
+    Object.assign(gameConfig, previous);
     await new Promise<void>((done) =>
       unmountComponentAtNode(canvas, () => done()),
     );

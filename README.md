@@ -91,7 +91,7 @@ The last eight scenes cover broken clouds, overcast skies, lake mist, rain throu
 Use `BENCH_ENVIRONMENT=1` to isolate those eight scenes (2,760 measured frames per pass). They use fixed times and weather conditions in both the full and isolated routes. See [weather verification](docs/weather.md#cli-verification) for custom forecasts, times and visual checks.
 
 - Each run saves a standalone HTML chart report alongside the raw JSON in `bench/results/`. Set `BENCH_OUT` to write only the JSON to a specific filename. `BENCH_FRAMES` sets a **minimum** frame count per scene. Short samples still run each action to completion.
-- `BENCH_CHECK=1` makes the test fail if **any** view exceeds 8.33 ms at p99. The performance check is opt-in because hardware and background activity vary. Alternate several baseline and changed runs on the same machine with matching settings.
+- `BENCH_CHECK=1` makes the test fail if **any** view exceeds its frame budget at p99 (8.33 ms for the standard run). The performance check is opt-in because hardware and background activity vary. Alternate several baseline and changed runs on the same machine with matching settings.
 - `BENCH_CHECK=wood` runs both passes and checks the wood scene. The first break must take at most 12.5 ms of CPU submission time in the first pass. The uncapped pass must reach at least 100 moving fragments and keep CPU submit p99 within 8.33 ms. The JSON records `firstBreakSubmitMs` and counts individual CPU budget misses under `uncapped.segments[].submitOverBudget`.
 - For diagnosis, try `BENCH_DISABLE=ao npm run benchmark`. The supported switches are `ao` (ambient occlusion), `panels` (area lights), `shadows`, `shadowCache` (redraw shadows every frame), `clouds` and `post` (all post-processing including AO, CRT and dithering). Separate multiple switches with commas.
 - The first CLI pass measures serialized latency. Each `frameMs` runs from simulation through GPU completion, including a forced synchronization. `submitMs` measures CPU time including driver calls. GPU timer queries provide `gpuMs` where supported. The measurements can overlap.
@@ -116,14 +116,23 @@ Use `IMPACT_STRESS=1 IMPACT_POST=adaptive npm run benchmark -- bench/impact-cost
 
 ### In-game benchmark
 
-Choose **Game menu → Graphics → Run benchmark** for a two-pass test. A new tab plays the same route at 1440p with your saved graphics settings and the window's aspect ratio. Keep that tab visible and its size fixed. The first pass takes about 113 seconds at 120 Hz or 226 seconds at 60 Hz if rendering keeps up. The report shows results by view and offers **Save JSON**. Close the tab to see the latest completed summary in **Graphics**. You can also append `?benchmark` to the game URL to run it without joining a lobby.
+Open **Game menu → Graphics → Performance & diagnostics** and choose a run. Keep the new tab visible and at a fixed size. The first pass takes about 113 seconds at 120 Hz or 226 seconds at 60 Hz if rendering keeps up.
 
-The timeline shows mean and peak times for consecutive groups of frames, with a dashed line at the 8.33 ms budget. Select a scene to zoom in or switch to **Uncapped CPU** to inspect submission costs. The comparison bars show how long 95% of frames took to arrive (lower is better) and how fast the GPU and CPU rendered together when uncapped (higher is better). **CPU submit p95** is the time by which the CPU finished simulating and submitting 95% of frames, including driver calls. The GPU may still be rendering when the timer stops.
+- **Run with current settings** captures your graphics options, field of view, scene resolution and output dimensions when you open the tab. Both passes hold that scene resolution, including the current level of Auto. The first pass respects your frame limit. The performance target uses your configured FPS target or the measured display refresh rate, capped by the frame limit. Open `?benchmark=current` directly to use saved settings at the current window size. Auto starts at its maximum in a fresh tab.
+- **Run standard 1440p benchmark** uses your saved graphics options at 1440p with the new tab's aspect ratio, a 120 FPS target and no frame limit. Append `?benchmark` to the game URL for the same test without joining a lobby.
 
-1. **Frame delivery** records animation frame intervals, including browser scheduling and refresh limits, without forcing GPU synchronization. Use a 120 Hz or faster display to check the 120 FPS target. Compare `longFrames` (over 12.5 ms) with `overBudget` to distinguish larger delays from small timestamp variations. Where supported, GPU timers sample every eighth frame and are read after the pass ends.
-2. **Uncapped rendering** replays the gameplay route independently of display refresh. FPS is the number of frames rendered divided by elapsed wall time. The clock runs continuously from the first measured frame through GPU completion of the last frame, including scheduling delays and the GPU wait at each view boundary. The simulation still advances in fixed 1/120 second steps. Mean headroom is the fraction of the 8.33 ms budget left after subtracting the average render time. Negative values mean average throughput fell below 120 FPS.
+Both runs use the same route and fixed 1/120 second simulation steps. The report shows results by view and offers **Save JSON**. Close the tab to see the latest completed summary in **Graphics**.
 
-Use uncapped FPS to compare rendering capacity and delivery p95 and p99 to check for stutters. The JSON keeps elapsed times, frame counts and submission samples under `uncapped`, separate from the first pass.
+1. **Frame delivery** records animation frame intervals, including browser scheduling and refresh limits, without forcing GPU synchronization. Compare `longFrames` (over 1.5 times the frame budget) with `overBudget` to distinguish larger delays from small timestamp variations. Where supported, GPU timers sample every eighth frame.
+2. **Uncapped rendering** measures throughput independently of display refresh and the game's frame limit. The clock includes scheduling delays and the wait for GPU completion at each view boundary. Headroom is the fraction of the frame budget left after subtracting average render time. Negative values mean average throughput fell below the target.
+
+The timeline shows mean and peak times for consecutive groups of frames. Select a scene to zoom in or switch to **Uncapped CPU** to inspect submission costs. Use uncapped FPS to compare rendering capacity and delivery p95 and p99 to check for stutters. The JSON keeps elapsed times, frame counts and submission samples under `uncapped`, separate from the first pass.
+
+To repeat the same graphics configuration in the native CLI, pass a saved benchmark report or **Save timing JSON** capture. The CLI uses the captured dimensions and timing budget. Both offscreen passes run without display pacing. Omit `BENCH_PRESET` when using a capture.
+
+```sh
+BENCH_SETTINGS=./summit-benchmark.json npm run benchmark -- bench/render.bench.tsx
+```
 
 ## Code map
 

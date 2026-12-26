@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { labels, longFrameMs } from "./route";
+import { labels } from "./route";
 import type { report } from "./report";
 import type { runUncapped } from "./uncapped";
 
@@ -232,7 +232,7 @@ export function PerformanceCharts({ result }: { result: Run }) {
             {total.longFrames.toLocaleString("en-US")}
             <small>
               {((100 * total.longFrames) / total.frames).toFixed(1)}% over{" "}
-              {longFrameMs} ms
+              {Number(result.longFrameMs.toFixed(2))} ms
             </small>
           </dd>
         </div>

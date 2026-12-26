@@ -202,6 +202,11 @@ export function updateGraphics(patch: Partial<GraphicsSettings>) {
       // A full storage quota should not block the current session.
     }
   }
+  applySessionGraphics(settings);
+}
+
+// An isolated benchmark tab can use a snapshot without persisting it.
+export function applySessionGraphics(settings: GraphicsSettings) {
   Object.assign(gameConfig, settings);
   listeners.forEach((l) => l());
 }

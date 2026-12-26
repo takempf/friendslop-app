@@ -57,10 +57,7 @@ export function GraphicsTab({
             hint="GPU timers depend on browser support."
           />
           <TimingControl capture={capture} />
-          <BenchmarkControl
-            sceneHeight={r.sceneHeight}
-            outputHeight={r.outputHeight}
-          />
+          <BenchmarkControl resolution={r} />
         </SettingsGroup>
       </Accordion.Root>
       <Button

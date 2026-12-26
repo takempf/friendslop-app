@@ -151,6 +151,29 @@ it("warms all views, associates each refresh with the previous draw and closes t
   expect(advance).toHaveBeenLastCalledWith(measured.at(-1)!.seconds, false);
 });
 
+it("uses the display refresh target without changing simulation ticks", () => {
+  const render = { calls: 1, frame: 0, lines: 0, points: 0, triangles: 1 };
+  let seconds = 0;
+  const step = playback(
+    {
+      camera: new PerspectiveCamera(),
+      gl: { info: { render, reset() {} } },
+      advance: (time) => {
+        seconds = time;
+      },
+    },
+    () => {},
+    { frames: 1, graphics: { frameLimit: 0, targetFps: 0 } },
+  );
+  const count = warmup + measured.length;
+  for (let i = 0; i < count; i++) step(i * 10);
+  const result = step(count * 10)!;
+  expect(result.budgetMs).toBe(10);
+  expect(result.longFrameMs).toBe(15);
+  expect(result.total.fps).toBe(100);
+  expect(seconds).toBeCloseTo(count / 120);
+});
+
 it("delivers each action once on the 60 Hz game clock and never during warmup", () => {
   const replay = new Replay();
   const camera = new PerspectiveCamera();
