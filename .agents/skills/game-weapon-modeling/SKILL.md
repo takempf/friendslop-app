@@ -1,21 +1,35 @@
 ---
 name: game-weapon-modeling
-description: Design, refine or review first- and third-person weapon props in this game. Use for Blender modeling, shape, manufacturer identity, material finish, markings, hand contact, animation clearances and the exported mesh.
+description: Model, refine or review this game's first- and third-person weapon props. Use for Blender and procedural meshes, assembly depth, material finish, markings, hand contact, animation, camera composition and export checks.
 ---
 
-Use the [project checklist](../../../docs/weapon-modeling.md) for the relevant modeling and integration steps. Start with the brief, the actual game definition and the editable asset. Distinguish facts in the game from assumptions made for the art.
+## Start from the brief
 
-## Give the prop a maker
+For a new weapon or redesign, use [game-weapon-concepting](../game-weapon-concepting/SKILL.md) first. Resolve the [backstory questions](../../../docs/weapons/brief-template.md) before the first blockout and compare alternatives before committing to a silhouette. Reuse the chosen concept and manufacturer record when they exist. For a focused repair or review, keep the agreed design and flag only relevant gaps.
 
-- Decide what the designer wants someone to recognise at a distance, at arm’s length and during inspection. Give the manufacturer a signature such as a rolled shoulder, a particular cut or a restrained material pairing. Repeat it selectively in a smaller feature and leave quiet surfaces around it.
-- Preserve the main silhouette. Examine the cross section as well as the outline. On a slab-like form, try a shallow vault, taper or changing edge radius. Sweep a long highlight across the surface to judge the curve. Model changes visible in profile or reflections.
-- For a manufactured item, place a discreet maker’s mark on a plausible face. Give model identification, controls, service marks and hazard labels distinct levels of emphasis. Check orientation from the reader’s position, contrast in motion and clearance from seams and moving parts. Label only applicable controls. A live indicator needs a driving state.
-- Show the process that made each surface. Mix slight broad waviness, local roughness changes and finer material-specific grain. Follow the brush direction on metal and the mold or contact pattern on rubber. A factory-new finish can have variation without grime or damage. Anchor the variation to each part and check for shimmer at a distance.
+Read the [project checklist](../../../docs/weapon-modeling.md), actual game definition and editable asset. Keep gameplay facts separate from artistic assumptions. Match the maker, user, era and operating story to specific visible choices.
 
-## Review both function and character
+## Review the blockout before detailing
 
-- Group meshes by purpose. Who uses the part, where does it attach, or what does it communicate about the maker? Consider touch, movement, protection, identification, visual balance and the fiction. Avoid inventing a mechanism to justify ornament.
-- Hide a questionable group and compare the same poses. If removing it weakens the silhouette, material contrast or identity, try refining the detail. If it duplicates a cue or promises an absent feature, merge or remove it. Inspect both sides, the top and surfaces revealed in motion.
-- Inspect joins and lettering in grazing light. Compare the editable asset with the actual export in first person, at the rack and at the distant level of detail. Verify that material variation survives export and that any small details lost at distance are expendable.
+- **Match the reference.** Frame the blockout at the supplied angles and scale. Compare the outline, visible openings and part proportions side by side. Give any feature the user singled out its own close-up from a second angle. Preserve deliberate omissions through both levels of detail.
+- **Primary forms.** Compare the outline and the openings within it from the side, above and behind. Check weight, cross sections, hand contacts and scale alongside the other weapons. Protect the selected silhouette through later passes.
+- **Player view.** Use the game's camera and held poses. Compare ready, action, reload and recovery at gameplay size. Identify the dominant rear and top surfaces and how the player knows what just happened. Revise the composition if a crucial cue disappears. Check the rack and remote player too.
+- **Secondary forms.** In plain grey, follow the joins around the object. Show what wraps, overlaps, seats inside a recess or exposes a supporting structure. Give openings depth and edges a return. Hide graphics and hardware. The assembly should still make sense.
+- **Fine detail.** Concentrate small features where they explain touch, attachment, motion or identity. Let other surfaces rest. Defer details that have no visible effect in any intended view.
 
-For the Vesper, use the worked example and export notes in the project checklist. Keep Blender mesh `purpose` properties current. Re-export from the edited source, refresh affected previews and run the relevant CLI tests. Report the design decisions and remaining assumptions.
+## Refine the mesh under light
+
+- Work from the silhouette inward. Compare the previous model and the revision at equal scale and camera settings. If the proportions or empty spaces read poorly, correct those before polishing edges.
+- Inspect a plain material in three-quarter and grazing views. Follow highlights across changes of section. Vary bevel width with the material and the size of the part. Spend segments where a highlight visibly steps. Fix pinching, shading waves on flats and abrupt changes of curvature at the mesh or split normals.
+- Trace the perimeter of a pad, insert or trim piece around the changing section beneath it. Check the ends and corners for gaps, buried edges and paper-thin overlaps. Model recesses that cast a shadow or show parallax. Use the finish for grain and shallow relief.
+- Scrub moving parts through intermediate poses. Inspect exposed interiors, clearance, pivots and contact shadows. Check the exported triangles for flipped faces, degenerates, unintended open edges and bad normals, including the simplified mesh.
+
+## Finish and verify
+
+Sweep a long light across the export and compare it with the source. Also check the game’s lighting and reflection map. Use the maker's material and graphic choices, from an unmarked tool to a bold commercial product. Relate roughness, grain and any wear to the substrate, process and use. Drive live indicators from actual game state.
+
+Measure [markings](../../../docs/weapon-modeling.md#marking-scale) at final export scale. Aim for 1–2 mm capitals on labels and other words, 2–3 mm for the maker, 3–5 mm across a logo and about 6 × 15 mm for a small decal. Check actual glyphs and ink bounds up close, then check for shimmer in motion. Let tiny marks disappear at gameplay distance. Keep rack identification on the sign.
+
+Hide questionable groups and compare the same poses. Refine details that contribute to character or function. Remove duplicate cues and misleading controls. Check both sides, undersides and surfaces revealed in motion. Compare the actual export with the source in first person, on the rack and at distance. Use offline renders and CLI tests. Compare matched crops at the detail switch and full frames at gameplay size. Fix visible jumps in contour, value or highlights and re-render the affected views. Record the triangle counts, any remaining compromises and the checks performed.
+
+For the [Vesper K32](../../../docs/weapons/vesper-k32.md), follow the worked example and export notes in the checklist. When editing it, keep Blender mesh `purpose` properties current, re-export from the edited source and refresh affected previews. Report design decisions, verification and remaining assumptions.

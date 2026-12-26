@@ -1,8 +1,19 @@
 # Modeling a first- and third-person weapon
 
+## From backstory to blockout
+
+Start a new design or redesign with [weapon concepting](../.agents/skills/game-weapon-concepting/SKILL.md). Complete the [weapon brief](weapons/brief-template.md) before sketching. Carry the maker's history, the user's problem, the era and the way the weapon works into the studies. For an existing design, use its brief and revisit decisions affected by the change.
+
+1. **Compare alternatives.** Put several black silhouettes at the same scale beside the game's other weapons. Vary mass, length and the shapes of openings around the grip, brace or housing. Compare from the side, top and rear with all markings hidden. Explain which option best serves the user and what it sacrifices.
+2. **Compose the player's view.** Before detailing, project the chosen blockout using the [held poses](../src/games/firingRange/weapons/gunPose.ts) and [field of view settings](../src/engine/rendering/settings.ts). Compare the full frame at ready, during the main action, at maximum reload travel and on return. Check the default and both FOV limits. Identify the dominant surfaces, what changed on screen and which cues remain visible at game resolution. If the important motion leaves the frame, revise the pose or demonstrate how another cue communicates it.
+3. **Check the assembly in grey.** Review primary masses and empty space first. Then inspect the secondary forms that join them. At an important junction, follow a shell around a corner, see what supports it and find the edge where it seats. Look for thickness, a change in depth and a believable shadow. If the assembly depends on outlined panels or tiny fasteners to look connected, revisit that junction before adding fine detail.
+4. **Plan the finish.** Place the major material samples under the same light. For each, identify the substrate, manufacturing process, finish, condition and likely contact areas. Mark where detail should cluster and where a broad uninterrupted surface helps the eye. Verify the composition with and without colour.
+
+For examples from the [reference collection](https://www.artstation.com/takempf/collections/3457063), compare the openings in [RAILTECH MASS-7](https://www.artstation.com/artwork/rAAGQ6) and [AGMP](https://www.artstation.com/artwork/kNaz9A). Study the nested edges in [R-4 Hyena](https://www.artstation.com/artwork/La2kzk), the contrast between smooth and stippled surfaces on the [M&P9](https://www.artstation.com/artwork/2836Ba), and the rear and action views on the [Burya sheet](https://www.artstation.com/artwork/q9YvqP).
+
 ## 1. Make the shape believable
 
-Use this first pass for the visible game prop. Review it in a plain grey material before investing in surface detail.
+Apply the checks that fit the chosen concept. For a different supply or recovery system, use its visible storage, handling and state changes in place of the magazine checks.
 
 1. **Set scale and axes.** Block out the dominant silhouette against the avatar, the other weapons and the pickup stand. Mark the viewing end, muzzle, centreline and hand positions. In the game +Y is up, −Z points forward and one world unit is a metre. Check scale and axes again after export.
 2. **Establish the major masses.** Draw the upper housing, supporting lower frame, muzzle surround, grip, guard and magazine as a side silhouette. Include a fore-end and stock when the design calls for them. Check the widths from above and the amount of screen occupied from behind. A side profile alone can hide a flat grip or a massive stock.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Game Weapon Concepting"
+  short_description: "Develop weapon backstories, silhouettes and art direction"
+  default_prompt: "Use $game-weapon-concepting to establish the backstory and compare design directions for a new game weapon."
