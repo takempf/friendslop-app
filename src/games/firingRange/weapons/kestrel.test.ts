@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   Box3,
   Color,
+  Euler,
   LinearSRGBColorSpace,
   Mesh,
   PerspectiveCamera,
@@ -425,7 +426,7 @@ it("ships lossless Kestrel maps with grip reflectivity in the packed alpha chann
   expect(bytes).toBeLessThanOrEqual(1_200_000);
 });
 
-it("keeps both primers exposed, the grip anchored and the reticle clear on wide and portrait screens", () => {
+it("keeps the five-degree grip anchored and the reticle clear, with both primers visible in landscape", () => {
   const m = rig(),
     range = new RangeSession(),
     pose = new GunPose();
@@ -435,7 +436,7 @@ it("keeps both primers exposed, the grip anchored and the reticle clear on wide 
   m.update(new Vector3(), true, true, 1, 1);
   const visible = m.pieces.filter((piece) => piece.visible);
   for (const fov of [50, 65, 100])
-    for (const aspect of [16 / 9, 9 / 16, 9 / 20]) {
+    for (const aspect of [16 / 9, 1945 / 1080, 1, 1080 / 1945, 9 / 20]) {
       const camera = new PerspectiveCamera(fov, aspect, 0.01, 200);
       pose.solve(WEAPONS.kestrel, null, camera, dir, range, () => 10);
       m.group.position.copy(pose.position);
@@ -460,6 +461,9 @@ it("keeps both primers exposed, the grip anchored and the reticle clear on wide 
       expect(top, label).toBeLessThan(-0.17);
       expect(bottom, label).toBeLessThan(-1.02);
       expect(right, label).toBeLessThan(1);
+      const cant = new Euler().setFromQuaternion(pose.rotation, "YXZ").z;
+      expect((cant * 180) / Math.PI, label).toBeCloseTo(-5, 4);
+      if (aspect < 1.5) continue;
       for (const round of [m.rounds[4], m.rounds[5]]) {
         const center = round.getWorldPosition(point);
         ray.set(camera.position, center.clone().normalize());

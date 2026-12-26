@@ -1,6 +1,7 @@
 import { useThree, useFrame, type RootState } from "@react-three/fiber";
 import { useState, useEffect } from "react";
 import { gameConfig as config } from "@/config";
+import { displayCamera } from "../displayCamera";
 import { createDustPass } from "@/engine/rendering/impactDust";
 import {
   WebGLRenderTarget,
@@ -118,10 +119,11 @@ function makePipeline(gl: WebGLRenderer) {
   }
   return {
     render(
-      { scene, camera, clock }: RootState,
+      { scene, camera: source, clock }: RootState,
       sceneHeight: number,
       sun?: Vector3,
     ) {
+      const camera = displayCamera(source);
       const { width, height } = gl.domElement;
       const w = Math.max(
         1,
@@ -198,6 +200,15 @@ function makePipeline(gl: WebGLRenderer) {
       view.dispose();
     },
   };
+}
+
+// Own the final draw even with postprocessing off. Fiber's default draw
+// would use the simulation camera, skipping any local view impulse.
+export function DirectRenderer() {
+  useFrame(({ gl, scene, camera }) => {
+    gl.render(scene, displayCamera(camera));
+  }, 1);
+  return null;
 }
 
 export function CRTRenderer({

@@ -12,12 +12,8 @@ import {
   type Cast,
 } from "@/games/firingRange/ballistics/ballistics";
 import { drahovMotion, drahovRecoil } from "./drahovMotion";
-import {
-  type HandgunCarry,
-  handPose,
-  kickWrist,
-  handgunTravel,
-} from "./handgunMotion";
+import { type HandgunCarry, handPose, handgunTravel } from "./handgunMotion";
+import { kickWrist } from "./kestrelRecovery";
 import { boreY } from "./gunModels";
 import type { RangeSession } from "@/games/firingRange/RangeSession";
 import {
@@ -383,32 +379,23 @@ export class GunPose {
       angles.x += Math.asin(MathUtils.clamp(local.y, -1, 1)) * ready;
       angles.y += Math.atan2(-local.x, -local.z) * ready;
     }
-    const wrist = state?.revolver;
-    const recovering = wrist && age < wrist.recovery;
+    const stroke = state?.revolver?.stroke;
+    const recovering = stroke && age < stroke.duration;
     if (recovering) {
-      // Carry the full angle and velocity across ignition, then let the
-      // new lift take over before the old wrist's settling dip rebounds.
-      kickWrist(
-        pivot,
-        angles,
-        view.quaternion,
-        now - wrist.previousShot,
-        state.shots - 1,
-        wrist.previousRecovery,
-        width,
-        this.aim,
-        1 - MathUtils.smoothstep(age, 0, 0.12),
-      );
-      kickWrist(
-        pivot,
-        angles,
-        view.quaternion,
-        age,
-        state.shots,
-        wrist.recovery,
-        width,
-        this.aim,
-      );
+      // Preserve the last arc through ignition, including its correction
+      // and velocity, then let the new hand movement take over.
+      const previous = state?.revolver?.previousStroke;
+      if (previous)
+        kickWrist(
+          pivot,
+          angles,
+          view.quaternion,
+          now,
+          previous,
+          this.aim,
+          1 - MathUtils.smoothstep(age, 0, 0.12),
+        );
+      kickWrist(pivot, angles, view.quaternion, now, stroke, this.aim);
     }
     if (down) {
       angles.x = MathUtils.lerp(angles.x, -0.64, down);

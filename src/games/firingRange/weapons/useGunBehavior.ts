@@ -1,13 +1,16 @@
 import { chamberIndex, roundCount } from "@/gameplay/equipment/revolver";
 import { inRange } from "@/constants/range";
-import { useRef, useState } from "react";
+import { gameConfig } from "@/config";
+import { ViewImpulse } from "@/engine/rendering/displayCamera";
+import { useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { MathUtils, Vector3 } from "three";
+import { Euler, MathUtils, Vector3 } from "three";
 import type { EquipmentBehavior } from "@/gameplay/equipment/EquipmentBehavior";
 import { useEquipment } from "@/gameplay/equipment/EquipmentContext";
 import {
   HELD_PRESENTATION_PRIORITY,
   PHYSICS_STEP,
+  VIEW_IMPULSE_PRIORITY,
 } from "@/engine/physics/frameOrder";
 import { EQUIPMENT } from "@/gameplay/equipment/equipment";
 import { useRangeCast } from "@/games/firingRange/useRangeRules";
@@ -19,7 +22,7 @@ import {
   type EquippedGun,
 } from "./gunPose";
 import { useRangeSession } from "@/games/firingRange/FiringRangeProvider";
-import { HandgunCarry } from "./handgunMotion";
+import { HandgunCarry, kestrelViewKick } from "./handgunMotion";
 import { Recoil } from "./recoil";
 import {
   advanceWeapon,
@@ -40,6 +43,23 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
   // them from the shared ammunition, even after a drop and pickup in one frame.
   const equipped = useRef<EquippedGun | null>(null);
   const lowered = useRef(0);
+  const [impulse] = useState(() => new ViewImpulse());
+  const [kickRotation] = useState(() => new Euler());
+  const [reduced] = useState(() =>
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)"),
+  );
+  const shotAge = useRef(Infinity);
+  useEffect(() => () => impulse.clear(), [impulse]);
+  useFrame(({ camera }) => {
+    // Consume only this frame's local preview. Dropping, swapping or
+    // suspending the weapon cannot leave a camera offset behind.
+    const age = shotAge.current;
+    shotAge.current = Infinity;
+    const kick = kestrelViewKick(age, kickRotation);
+    if (kick && !gameConfig.reduceCameraMotion && !reduced?.matches)
+      impulse.present(camera, kick);
+    else impulse.clear();
+  }, VIEW_IMPULSE_PRIORITY);
   useFrame(() => {
     const hud = document.getElementById("weapon-readout");
     if (!hud) return;
@@ -61,6 +81,9 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           ? equipped.current
           : null;
       const def = WEAPONS[EQUIPMENT[heldEntityRef.current].variant!];
+      if (!ctx.delta && gun?.state.revolver)
+        shotAge.current =
+          gun.time + (ctx.secondsAhead ?? 0) - gun.state.lastShot;
       // Every gun clears the pointer, even when the screen isn't focused.
       // Only fixed steps advance the transition. Preview the remainder.
       const rate = screens.hovered ? 1 / 0.16 : -1 / 0.18;
@@ -307,6 +330,7 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
             firing,
             ctx.firePressed,
             revolver && ctx.firePressed ? recoil.stamina(now) : 1,
+            armStrength,
           ) === 1;
         if (fired) {
           // The very first round must leave the same aimed barrel we draw.

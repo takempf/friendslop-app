@@ -184,6 +184,7 @@ export function advanceWeapon(
   firing: boolean,
   pressed: boolean,
   stamina = 1,
+  armStrength = 1,
 ): 0 | 1 {
   const weapon = WEAPONS[id];
   if (state.revolver)
@@ -193,6 +194,7 @@ export function advanceWeapon(
       now,
       firing && pressed,
       stamina,
+      armStrength,
     );
   if (state.bolt)
     return state.bolt.advance(state, weapon, now, firing && pressed);

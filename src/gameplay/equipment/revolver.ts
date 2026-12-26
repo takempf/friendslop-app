@@ -29,15 +29,23 @@ export function roundCount(value: unknown, limit: number = CHAMBERS) {
     : 0;
 }
 
+// Snapshot the arm at ignition. Neither a later trigger press nor stamina
+// refilling between ticks should change the shape of an arc in flight.
+export interface WristStroke {
+  start: number;
+  shot: number;
+  duration: number;
+  tremorScale: number;
+}
+
 // Live chambers run clockwise from the next shot. Spent cases run backwards
 // from it. Any gap between those two runs is empty, even after a transfer.
 export class Revolver {
   head = 0;
   // A recovery spans at most two intervals. Keep the previous arc alive
   // through ignition so a fast follow-up leaves the still-raised bore.
-  previousShot = -Infinity;
-  previousRecovery = 0;
-  recovery = 0;
+  previousStroke?: WristStroke;
+  stroke?: WristStroke;
   spent = 0;
   previous: Phase = "ready";
   phase: Phase = "ready";
@@ -73,6 +81,7 @@ export class Revolver {
     now: number,
     press: boolean,
     stamina: number,
+    armStrength: number,
   ): 0 | 1 {
     this.cue = undefined;
     this.ejected = 0;
@@ -98,12 +107,20 @@ export class Revolver {
           this.spent++;
           this.head = (this.head + 1) % CHAMBERS;
           state.shots++;
-          this.previousShot = state.lastShot;
-          this.previousRecovery = this.recovery;
-          this.recovery = Math.min(
-            2 * def.interval,
-            (def.recoverySeconds ?? def.interval) * (1 + 0.24 * (1 - stamina)),
-          );
+          const fatigue = 1 - stamina;
+          this.previousStroke = this.stroke;
+          this.stroke = {
+            start: now,
+            shot: state.shots,
+            duration: Math.min(
+              2 * def.interval,
+              (def.recoverySeconds ?? def.interval) * (1 + 0.24 * fatigue),
+            ),
+            tremorScale: Math.min(
+              3,
+              (1 + 1.65 * fatigue) / Math.sqrt(Math.max(0.25, armStrength)),
+            ),
+          };
           state.lastShot = now;
           state.nextShot = now + def.interval;
           return 1;

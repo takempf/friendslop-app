@@ -13,7 +13,10 @@ import { createArchitecture } from "@/world/summit/architecture/architecture";
 import { FirstPersonPlayer } from "@/games/FirstPersonPlayer";
 import { RemotePlayers } from "@/gameplay/player/remote/RemotePlayers";
 import { EquipmentSync } from "@/gameplay/equipment/EquipmentSync";
-import { CRTRenderer } from "@/engine/rendering/postprocessing/CRTRenderer";
+import {
+  CRTRenderer,
+  DirectRenderer,
+} from "@/engine/rendering/postprocessing/CRTRenderer";
 import { PartlyCloudySky } from "@/world/environment/sky/PartlyCloudySky";
 import { TargetingManager } from "@/engine/targeting/TargetingManager";
 import { GRAVITY } from "@/constants/physics";
@@ -119,12 +122,14 @@ function LoadedScene({
           <EquipmentSync />
         </FiringRangeProvider>
       </EquipmentProvider>
-      {post && (
+      {post ? (
         <CRTRenderer
           key={`post-${generation}-${gameConfig.ambientOcclusion}-${gameConfig.antiAliasing}`}
           sceneHeight={sceneHeight}
           sun={sky.sun}
         />
+      ) : (
+        <DirectRenderer />
       )}
     </>
   );

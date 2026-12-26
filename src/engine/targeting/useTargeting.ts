@@ -1,3 +1,4 @@
+import { displayCamera } from "@/engine/rendering/displayCamera";
 import { EQUIPMENT } from "@/gameplay/equipment/equipment";
 import { useEffect, useRef, useMemo, useCallback } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -215,7 +216,7 @@ export function useTargeting(): void {
           : null;
       if (visual) visual.getWorldPosition(_rayDir);
       else _rayDir.copy(aimState.targetPoint);
-      _rayDir.project(camera).sub(targetAtCapture.current);
+      _rayDir.project(displayCamera(camera)).sub(targetAtCapture.current);
       px += _rayDir.x * size.width * 0.5;
       py -= _rayDir.y * height * 0.5;
     }
@@ -227,7 +228,10 @@ export function useTargeting(): void {
     }
     if (circleEl) {
       if (pose) {
-        _rayDir.copy(camera.position).add(pose.direction).project(camera);
+        _rayDir
+          .copy(camera.position)
+          .add(pose.direction)
+          .project(displayCamera(camera));
         px = _rayDir.x * size.width * 0.5;
         py = -_rayDir.y * height * 0.5;
       }

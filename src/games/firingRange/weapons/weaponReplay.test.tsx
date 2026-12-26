@@ -37,6 +37,8 @@ import {
 } from "@/gameplay/equipment/EquipmentContext";
 import { EquipmentSync } from "@/gameplay/equipment/EquipmentSync";
 import type { HeldPose } from "@/gameplay/equipment/HeldPose";
+import { gameConfig } from "@/config";
+import { displayCamera } from "@/engine/rendering/displayCamera";
 import { INPUT_PRIORITY } from "@/engine/physics/frameOrder";
 import { GUNS } from "@/gameplay/equipment/equipment";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
@@ -164,6 +166,7 @@ async function replay(
   const detonations: number[] = [];
   let finishedAt: number | undefined;
   const melee: number[] = [];
+  let maxViewKick = 0;
   const shots: number[] = [],
     reloads: number[] = [];
   function Scene() {
@@ -330,10 +333,17 @@ async function replay(
     }
     camera.updateMatrixWorld();
     advance(ms / 1000 + 1e-6);
+    const view = displayCamera(camera);
+    if (view !== camera)
+      maxViewKick = Math.max(
+        maxViewKick,
+        view.quaternion.angleTo(camera.quaternion),
+      );
   }
   expect(tick).toBe(60 * seconds);
   expect(new Set(effects).size).toBe(effects.length);
   return {
+    maxViewKick,
     shots,
     reloads,
     reloadActions,
@@ -952,6 +962,37 @@ it.each([1750, 2000])(
     });
   },
 );
+
+it("kicks only the local Kestrel view and respects both reduced-motion preferences without changing launches", async () => {
+  const previous = gameConfig.reduceCameraMotion;
+  const preference = { matches: false };
+  vi.stubGlobal("matchMedia", (query: string) =>
+    query === "(prefers-reduced-motion: reduce)"
+      ? preference
+      : { matches: false },
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    gameConfig.reduceCameraMotion = previous;
+  });
+  const keys = [...tap(305, "KeyQ"), ...tap(655, "KeyQ")];
+  const run = (weapon: WeaponId) =>
+    replay(weapon, keys, 60, false, { startMs: 0, device: "touch" });
+  gameConfig.reduceCameraMotion = false;
+  const normal = await run("kestrel");
+  expect((normal.maxViewKick * 180) / Math.PI).toBeGreaterThan(1.3);
+  expect((normal.maxViewKick * 180) / Math.PI).toBeLessThan(1.5);
+  expect((await run("falcon9")).maxViewKick).toBe(0);
+  for (const inGame of [true, false]) {
+    gameConfig.reduceCameraMotion = inGame;
+    preference.matches = !inGame;
+    const reduced = await run("kestrel");
+    expect(reduced.maxViewKick).toBe(0);
+    expect(reduced.shots).toEqual([19, 40]);
+    expect(reduced.directions).toEqual(normal.directions);
+    expect(reduced.origins).toEqual(normal.origins);
+  }
+});
 
 it("replicates the rising Kestrel bore through six fastest presses, including catch-up frames", async () => {
   const def = WEAPONS.kestrel;

@@ -4,6 +4,7 @@ import { GRAVITY } from "@/constants/physics";
 import { HeldAim } from "@/gameplay/equipment/HeldAim";
 import { Recoil } from "./recoil";
 import { SWING } from "@/gameplay/equipment/revolver";
+import { flightPosition } from "../ballistics/ballistics";
 import { RangeSession } from "../RangeSession";
 import {
   WEAPONS,
@@ -12,12 +13,17 @@ import {
   reloadWeapon,
 } from "@/gameplay/equipment/weapons";
 import { GunPose, ShotSpread, recoilTravel, type EquippedGun } from "./gunPose";
-import { HandgunCarry } from "./handgunMotion";
+import { displayCamera, ViewImpulse } from "@/engine/rendering/displayCamera";
+import { HandgunCarry, kestrelViewKick } from "./handgunMotion";
 import { slideTravel } from "./gunModels";
 
 const forward = new Vector3(0, 0, -1);
 const camera = new PerspectiveCamera(65, 16 / 9, 0.01, 150);
-function fixture(key: "kestrel" | "falcon9" = "kestrel") {
+function fixture(
+  key: "kestrel" | "falcon9" = "kestrel",
+  view = camera,
+  distance = 10,
+) {
   const pose = new GunPose(),
     range = new RangeSession(),
     state = freshWeapon(key);
@@ -38,7 +44,7 @@ function fixture(key: "kestrel" | "falcon9" = "kestrel") {
   };
   function sample(time: number, ahead = 0, ray = forward) {
     gun.time = time;
-    pose.solve(def, gun, camera, ray, range, () => 10, ahead);
+    pose.solve(def, gun, view, ray, range, () => distance, ahead);
     return [...pose.position.toArray(), ...pose.rotation.toArray()];
   }
   return { sample, pose, state, gun, def };
@@ -51,8 +57,8 @@ it("keeps the previous arc through ignition and still lets the player pull down"
   const neutral = pitch();
   advanceWeapon(state, "kestrel", 0, true, true);
   sample(0.011);
-  expect(pitch() - neutral).toBeLessThan(0.02);
-  expect(recoilTravel(def, 0.011)).toBeCloseTo(0.018, 6);
+  expect(pitch() - neutral).toBeGreaterThan(0.08);
+  expect(recoilTravel(def, 0.011)).toBeCloseTo(0.031, 6);
   const before = sample(def.interval);
   const angle = pitch() - neutral;
   expect(angle).toBeGreaterThan(0.02);
@@ -76,47 +82,198 @@ it("keeps the previous arc through ignition and still lets the player pull down"
   expect(slideTravel(0.12)).toBe(0);
 });
 
-it("lifts the front sight clear of its rest line, stays high through the firing interval and dips once", () => {
-  const { sample, pose, state, def } = fixture();
+it("replays the same recovery through different render previews", () => {
+  function path(fps: number) {
+    const { sample, state } = fixture();
+    const shared = [];
+    for (let frame = 0; frame <= fps; frame++) {
+      const t = frame / fps;
+      if (!state.shots) advanceWeapon(state, "kestrel", 0, true, true);
+      if (state.shots === 1 && t >= 0.35)
+        advanceWeapon(state, "kestrel", 0.35, true, true, 0.76);
+      const tick = Math.floor(t * 60) / 60;
+      const transform = sample(tick, t - tick);
+      if (frame % (fps / 6) === 0) shared.push(transform);
+    }
+    return shared;
+  }
+  expect(path(30)).toEqual(path(144));
+  expect(path(60)).toEqual(path(30));
+});
+
+// Fixed aim at 25 m, including the tracking spring, seeded cone and
+// interpolation between the same 60 Hz flight samples as the range.
+function misses(ticks: number, firstShot = 0) {
+  const { sample, state, def, pose, gun } = fixture("kestrel", camera, 25);
+  state.shots = firstShot;
   const aim = new HeldAim();
   const recoil = new Recoil();
-  const sight = new Vector3();
-  const ray = new Vector3();
   aim.reset(def, camera.quaternion);
-  advanceWeapon(state, "kestrel", 0, true, true);
-  recoil.kick(aim, camera.quaternion, def, 0);
-  // Centre of the exported front blade at 1920 × 1080. Include the actual
-  // tracking spring and the perspective change from the moving wrist.
-  let tick = 0;
-  const height = Array.from({ length: 501 }, (_, ms) => {
-    const t = ms / 1000;
-    while ((tick + 1) / 60 <= t) {
-      tick++;
-      recoil.advance(aim, camera.quaternion, forward, tick / 60, 1 / 60);
+  const distances = [];
+  for (let tick = 0; tick <= 5 * ticks; tick++) {
+    const now = tick / 60;
+    const press = tick % ticks === 0;
+    const spread = gun.spread.advance(forward, 0, 1 / 60);
+    recoil.advance(aim, camera.quaternion, forward, now, 1 / 60);
+    if (
+      !advanceWeapon(state, "kestrel", now, press, press, recoil.stamina(now))
+    )
+      continue;
+    sample(now, 0, aim.direction);
+    const velocity = pose
+      .shotDirection(spread)
+      .clone()
+      .multiplyScalar(def.speed);
+    const steps = ((-25 - pose.muzzle.z) / velocity.z) * 60;
+    const i = Math.floor(steps);
+    const at = (n: number) =>
+      flightPosition(pose.muzzle, velocity, n / 60, new Vector3());
+    const hit = at(i).lerp(at(i + 1), steps - i);
+    distances.push(Math.hypot(hit.x, hit.y));
+    gun.spread.kick(recoil.kick(aim, camera.quaternion, def, now));
+  }
+  return distances;
+}
+
+it("retains paced accuracy and only varies follow-ups within the fast string", () => {
+  // Reference distances from the smooth recovery, rounded to 0.1 mm.
+  for (const ticks of [30, 42, 60]) {
+    const paced = misses(ticks);
+    expect(paced).toEqual(misses(ticks, 23));
+    expect(paced.map((d) => Math.round(d * 10000))).toEqual([
+      414,
+      575,
+      468,
+      454,
+      545,
+      ticks === 30 ? 479 : 480,
+    ]);
+  }
+  const fast = Array.from({ length: 32 }, (_, i) => misses(21, i * 6));
+  const mean = (i: number) =>
+    fast.reduce((total, hits) => total + hits[i], 0) / fast.length;
+  expect(new Set(fast.map((hits) => hits[1].toFixed(2))).size).toBeGreaterThan(
+    6,
+  );
+  expect(Math.abs(mean(1) - 0.8)).toBeLessThan(0.08);
+  expect(Math.abs(mean(5) - 2.2)).toBeLessThan(0.12);
+});
+
+it("kicks from the current look without accumulating or changing the input camera", () => {
+  const view = new PerspectiveCamera(65, 9 / 16, 0.01, 150);
+  view.rotation.set(-0.13, 0.57, -0.03, "YXZ");
+  view.position.set(0.4, 1.74, -4);
+  view.updateMatrixWorld();
+  const eye = view.matrixWorld.clone();
+  const impulse = new ViewImpulse();
+  const rotation = new Euler();
+  expect(kestrelViewKick(0, rotation)).toBeNull();
+  const peak = kestrelViewKick(0.018, rotation)!;
+  expect((peak.x * 180) / Math.PI).toBeCloseTo(1.375, 2);
+  expect((peak.z * 180) / Math.PI).toBeCloseTo(-0.286, 2);
+  const expected = view.clone().rotateX(peak.x).rotateZ(peak.z);
+  for (let i = 0; i < 4; i++) impulse.present(view, peak);
+  expect(
+    displayCamera(view).quaternion.angleTo(expected.quaternion),
+  ).toBeLessThan(1e-6);
+  expect(view.matrixWorld).toEqual(eye);
+  view.rotateY(0.2);
+  view.fov = 83;
+  view.updateProjectionMatrix();
+  impulse.present(view, peak);
+  expect(displayCamera(view).projectionMatrix).toEqual(view.projectionMatrix);
+  expect(displayCamera(view).quaternion.angleTo(view.quaternion)).toBeCloseTo(
+    0.0245,
+    4,
+  );
+  expect(kestrelViewKick(0.19, rotation)).toBeNull();
+  impulse.clear();
+  expect(displayCamera(view)).toBe(view);
+});
+
+it.each([
+  [1920, 1080, 158],
+  [1080, 1945, 278],
+])(
+  "shows the stronger crest for two 30 Hz frames at %i × %i and retains the recovery tail",
+  (width, height, baseline) => {
+    const camera = new PerspectiveCamera(65, width / height, 0.01, 150);
+    const impulse = new ViewImpulse();
+    const rotation = new Euler();
+    const { sample, pose, state, def } = fixture("kestrel", camera);
+    const aim = new HeldAim();
+    const recoil = new Recoil();
+    const sight = new Vector3();
+    const ray = new Vector3();
+    aim.reset(def, camera.quaternion);
+    advanceWeapon(state, "kestrel", 0, true, true);
+    recoil.kick(aim, camera.quaternion, def, 0);
+    // Project the exported front blade through the local display view,
+    // including the tracking spring, wrist arc and camera counter-motion.
+    let tick = 0;
+    const positions = Array.from({ length: 501 }, (_, ms) => {
+      const t = ms / 1000;
+      while ((tick + 1) / 60 <= t) {
+        tick++;
+        recoil.advance(aim, camera.quaternion, forward, tick / 60, 1 / 60);
+      }
+      const ahead = t - tick / 60;
+      sample(tick / 60, ahead, aim.sample(ahead, ray));
+      const kick = kestrelViewKick(t, rotation);
+      if (kick) impulse.present(camera, kick);
+      else impulse.clear();
+      sight
+        .set(0, 0.04235, -0.18431)
+        .applyQuaternion(pose.rotation)
+        .add(pose.position)
+        .project(displayCamera(camera));
+      expect((sight.x * width) / 2).toBeGreaterThan(0.05 * height);
+      return (sight.y * height) / 2;
+    });
+    const rise = positions.map((y) => y - positions[0]);
+    const peak = Math.max(...rise);
+    expect(peak / baseline).toBeGreaterThan(1.35);
+    expect(peak / baseline).toBeLessThan(1.5);
+    expect(rise[16]).toBeGreaterThan(0.06 * height);
+    expect(rise[50]).toBeGreaterThan(0.95 * peak);
+    for (let phase = 0; phase < 34; phase++) {
+      const frames = Array.from(
+        { length: 6 },
+        (_, i) => rise[Math.round(phase + (i * 1000) / 30)],
+      );
+      expect(
+        frames.filter((y) => y > 0.95 * peak).length,
+      ).toBeGreaterThanOrEqual(2);
     }
-    const ahead = t - tick / 60;
-    sample(tick / 60, ahead, aim.sample(ahead, ray));
-    sight
-      .set(0, 0.04235, -0.18431)
-      .applyQuaternion(pose.rotation)
-      .add(pose.position)
-      .project(camera);
-    expect(sight.x * 960).toBeGreaterThan(140);
-    return sight.y * 540;
-  });
-  const rise = height.map((y) => y - height[0]);
-  const peak = Math.max(...rise);
-  expect(peak).toBeGreaterThan(155);
-  expect(peak).toBeLessThan(161);
-  expect(rise.indexOf(peak)).toBeGreaterThanOrEqual(45);
-  expect(rise.indexOf(peak)).toBeLessThanOrEqual(60);
-  expect(rise[66]).toBeGreaterThan(peak - 8);
-  expect(rise[100]).toBeGreaterThan(90);
-  expect(rise[350]).toBeGreaterThan(12);
-  expect(rise[430]).toBeLessThan(-6);
-  expect(Math.min(...rise)).toBeGreaterThan(-13);
-  expect(rise.slice(480).every((px) => Math.abs(px) < 1)).toBe(true);
-  expect(rise.filter((v, i) => v < 0 && rise[i - 1] >= 0)).toHaveLength(1);
+    expect(rise[350] / height).toBeGreaterThan(0.009);
+    expect(rise[350] / height).toBeLessThan(0.018);
+    expect(rise[430]).toBeLessThan(-0.005 * height);
+    expect(Math.min(...rise)).toBeGreaterThan(-0.012 * height);
+    expect(rise.slice(480).every((px) => Math.abs(px) < 1)).toBe(true);
+    expect(rise.filter((v, i) => v < 0 && rise[i - 1] >= 0)).toHaveLength(1);
+  },
+);
+
+it("frames the Raven upright and below the reticle on phones", () => {
+  for (const aspect of [1080 / 1945, 1945 / 1080, 9 / 20]) {
+    for (const fov of [50, 65, 100]) {
+      const view = new PerspectiveCamera(fov, aspect, 0.01, 150);
+      const { sample, pose } = fixture("falcon9", view);
+      sample(0);
+      expect(new Euler().setFromQuaternion(pose.rotation, "YXZ").z).toBeCloseTo(
+        0,
+        6,
+      );
+      const sight = new Vector3(0, 0.03, -0.1363)
+        .applyQuaternion(pose.rotation)
+        .add(pose.position)
+        .project(view);
+      expect(sight.x).toBeGreaterThan(0);
+      expect(sight.x).toBeLessThan(0.9);
+      expect(sight.y).toBeLessThan(-0.17);
+      expect(sight.y).toBeGreaterThan(-0.7);
+    }
+  }
 });
 
 it("lengthens recovery as the arm tires without a second bounce on the way down", () => {
@@ -131,10 +288,11 @@ it("lengthens recovery as the arm tires without a second bounce on the way down"
     const time = shot * def.interval;
     advanceWeapon(state, "kestrel", time, true, true, recoil.stamina(time));
     recoil.kick(aim, camera.quaternion, def, time);
-    expect(state.revolver!.recovery).toBeGreaterThan(duration);
-    duration = state.revolver!.recovery;
+    expect(state.revolver!.stroke!.duration).toBeGreaterThan(duration);
+    duration = state.revolver!.stroke!.duration;
     let lowest = Infinity;
-    for (let ms = 90; ms < 350; ms += 5) {
+    // A longer hang can keep lifting the wrist until 115 ms.
+    for (let ms = 115; ms < 350; ms += 5) {
       sample(time, ms / 1000);
       const height =
         sight

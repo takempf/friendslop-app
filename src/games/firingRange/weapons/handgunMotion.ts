@@ -1,5 +1,5 @@
 import { settle, tap } from "@/gameplay/equipment/poseMotion";
-import { MathUtils, type Euler, type Quaternion, type Vector3 } from "three";
+import { MathUtils, type Euler, type Vector3 } from "three";
 import { SWING } from "@/gameplay/equipment/revolver";
 import { WEAPONS, type WeaponDefinition } from "@/gameplay/equipment/weapons";
 import type { EquippedGun } from "./gunPose";
@@ -58,61 +58,16 @@ export function handgunTravel(def: WeaponDefinition, age: number) {
   if (age <= 0 || age >= 0.32) return 0;
   if (def === WEAPONS.falcon9) return 0.0135 * tap(age, 0, 0.016, 0.119);
   return (
-    0.018 * tap(age, 0, 0.011, 0.149) - 0.002 * tap(age, 0.149, 0.23, 0.32)
+    0.031 * tap(age, 0, 0.011, 0.149) - 0.002 * tap(age, 0.149, 0.23, 0.32)
   );
 }
 
-// Rotate the bore and move the hand around the same wrist pivot. Both
-// fixed-step launches and fractional presentation sample this arc.
-export function kickWrist(
-  pivot: Vector3,
-  angles: Euler,
-  view: Quaternion,
-  age: number,
-  shots: number,
-  recovery: number,
-  width: number,
-  temp: Vector3,
-  weight = 1,
-) {
-  if (weight === 0 || age <= 0 || age >= recovery) return;
-  // Only stretch the descent. Catch the weight just below the aim line,
-  // then relax to zero with no residual angle or angular velocity.
-  const u = (age - 0.068) / (recovery - 0.068);
-  const rise =
-    weight *
-    (settle(age, 0.008, 0.056) -
-      1.05 * MathUtils.smoothstep(u, 0, 0.91) +
-      0.05 * MathUtils.smoothstep(u, 0.91, 1));
-  const lift =
-    weight *
-    (settle(age, 0.012, 0.052) -
-      1.06 * MathUtils.smoothstep(u, 0, 0.925) +
-      0.06 * MathUtils.smoothstep(u, 0.925, 1));
-  // On a narrow phone the ready hold already has a deep cant. Steer
-  // the arc outside the reticle and keep the tail inside the right edge.
-  // Release the framing correction before a follow-up can fire.
-  const narrow =
-    (1 - MathUtils.smoothstep(width, 0.25, 0.47)) *
-    (1 - MathUtils.smoothstep(age, 0.18, 0.32));
-  const side = Math.sin(shots * 2.4) * (1 - 0.55 * narrow);
-  const twist =
-    weight * settle(age, 0.013, 0.078) * (1 - MathUtils.smoothstep(u, 0.04, 1));
-  temp.set(0, -0.052, 0.045).applyEuler(angles);
-  const { x, y, z } = temp;
-  angles.x += rise * 0.308;
-  angles.z -= (0.091 - 0.053 * narrow + 0.043 * side) * twist;
-  angles.y += (0.038 * side - 0.078 * narrow) * twist;
-  temp.set(0, -0.052, 0.045).applyEuler(angles);
-  pivot.add(
-    temp
-      .set(
-        x - temp.x - (0.006 * side + 0.009 * narrow) * twist,
-        y - temp.y + 0.03 * lift,
-        z - temp.z + 0.004 * lift * lift,
-      )
-      .applyQuaternion(view),
-  );
+// Render-only angular impulse, sampled on the same clock as the wrist.
+export function kestrelViewKick(age: number, rotation: Euler) {
+  if (age <= 0.004 || age >= 0.19) return null;
+  const hit =
+    settle(age, 0.004, 0.018) * (1 - MathUtils.smoothstep(age, 0.018, 0.19));
+  return rotation.set(0.024 * hit, 0, -0.005 * hit, "YXZ");
 }
 
 // The hand still has weight behind the round when the next action starts.
@@ -150,19 +105,27 @@ export function handPose(
   // feet hit the floor the grip dips briefly, then returns to its mark.
   const lag = 0.0022 * lift - 0.004 * catchUp;
   // Keep the bottom of the grip below the crop even at wide vertical FOV.
-  const y = (hold[1] + boreY) * height - 0.036 * Math.max(0, height - 1);
-  pivot.x = (hold[0] + 0.00085 * step * Math.cos(phase - 0.42)) * width * ready;
-  pivot.y = (y + bounce + lag) * ready;
-  // As portrait framing brings the action inward, roll the left window
-  // towards the eye so the frame still clears both primers.
+  const y =
+    (hold[1] + boreY) * height -
+    (def === WEAPONS.kestrel ? 0.049 : 0.036) * Math.max(0, height - 1);
+  // Make room for the touch controls by moving the hand, keeping
+  // the wrist at its authored angle regardless of the viewport.
+  const portrait = 1 - MathUtils.smoothstep(width, 0.38, 0.8);
+  // Leave enough parallax to see into the Kestrel's left window.
+  // The Raven can bring its slide farther inside the button column.
+  const inward = (def === WEAPONS.kestrel ? 0.16 : 0.44) * portrait;
+  pivot.x =
+    (hold[0] * (1 - inward) + 0.00085 * step * Math.cos(phase - 0.42)) *
+    width *
+    ready;
+  pivot.y = (y + 0.011 * height * portrait + bounce + lag) * ready;
   angles.z =
-    (MathUtils.degToRad(
-      (def.cant ?? 0) - (def === WEAPONS.kestrel ? 55 * (1 - width) ** 2 : 0),
-    ) +
+    (MathUtils.degToRad(def.cant ?? 0) +
       0.0028 * step * Math.sin(phase - 0.74)) *
     ready;
   if (sprint) {
-    pivot.x += (0.106 + 0.017 * Math.sin(phase)) * width * sprint;
+    pivot.x +=
+      (0.106 - 0.045 * portrait + 0.017 * Math.sin(phase)) * width * sprint;
     pivot.y += (y - 0.024 * height + bounce * 1.65 + lag) * sprint;
     pivot.z += 0.027 * sprint;
     angles.x = (-0.115 + 0.024 * Math.sin(2 * phase - 0.4)) * height * sprint;
@@ -262,8 +225,9 @@ export function handPose(
     const tug = -tap(t, 0.17, 0.274, 0.43) + 0.32 * tap(t, 0.33, 0.39, 0.5);
     const seat = tap(t, 0.49, 0.58, 0.74) - 0.36 * tap(t, 0.64, 0.69, 0.81);
     const lift = tug + 1.35 * seat;
-    pivot.x += (0.092 + 0.008 * tug) * width * reload;
-    pivot.y += (y - 0.022 * height + 0.016 * lift) * reload;
+    pivot.x += (0.092 - 0.064 * portrait + 0.008 * tug) * width * reload;
+    pivot.y +=
+      (y + (0.048 * portrait - 0.022) * height + 0.016 * lift) * reload;
     pivot.z += (-0.336 - hold[2] - 0.009 * seat) * reload;
     angles.x += (-0.12 + 0.046 * lift) * wrist;
     angles.y += (0.72 + 0.044 * seat) * width * wrist;

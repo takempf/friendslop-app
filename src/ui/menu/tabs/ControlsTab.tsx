@@ -54,7 +54,7 @@ export function ControlsTab() {
           <span className={styles.toggleLabelGroup}>
             <span className={styles.toggleLabel}>Reduce camera motion</span>
             <span className={styles.hint}>
-              Disable sideways lean and field of view changes while sprinting
+              Disable sideways lean, sprint zoom and camera kick
             </span>
           </span>
         </SettingSwitch>

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import type { WebGLRenderTarget } from "three";
-import { expect, it } from "vitest";
+import { Euler, type WebGLRenderTarget } from "three";
+import { expect, it, vi } from "vitest";
 import { gameConfig } from "@/config";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { resolveResolution } from "@/engine/rendering/useRenderResolution";
-import { CRTRenderer } from "./CRTRenderer";
+import { displayCamera, ViewImpulse } from "../displayCamera";
+import { CRTRenderer, DirectRenderer } from "./CRTRenderer";
 
 it("keeps the scene and post targets pixel-for-pixel with a high-density canvas", async () => {
   const mount = await createPhysicsScene();
@@ -73,3 +74,25 @@ it("keeps the scene and post targets pixel-for-pixel with a high-density canvas"
     });
   }
 });
+
+it.each([true, false])(
+  "draws the local view once with postprocessing set to %s",
+  async (post) => {
+    const mount = await createPhysicsScene();
+    const { gl, camera, scene, advance } = await mount(
+      post ? <CRTRenderer sceneHeight={600} /> : <DirectRenderer />,
+    );
+    gl.setRenderTarget = vi.fn();
+    const impulse = new ViewImpulse();
+    impulse.present(camera, new Euler(0.02, 0, -0.005));
+    const view = displayCamera(camera);
+    expect(view).not.toBe(camera);
+    advance(0.02);
+    impulse.clear();
+    advance(0.04);
+    const draws = vi.mocked(gl.render).mock.calls.filter(([s]) => s === scene);
+    expect(draws).toHaveLength(2);
+    expect(draws[0][1]).toBe(view);
+    expect(draws[1][1]).toBe(camera);
+  },
+);

@@ -24,7 +24,7 @@ The [Blender source](../../art/weapons/Raven.blend) includes a packed copy of th
 
 The Raven starts with eight rounds loaded and unlimited spares. Each press fires once, at least 120 ms apart. Alternate fire performs a pistol whip. The HUD shows the loaded count and the reticle provides the aim point.
 
-The [ready hold](../../src/gameplay/equipment/weapons.ts) starts at (147, −164, −398) mm in view space with zero cant. The [handgun motion](../../src/games/firingRange/weapons/handgunMotion.ts) lets the grip lead the muzzle through a stride and a magazine change. The slide reaches full travel at the 16 ms case release, returns to battery at 94 ms and settles after a short rebound by 117 ms.
+The [ready hold](../../src/gameplay/equipment/weapons.ts) starts at (147, −164, −398) mm in view space with zero cant. Narrow views bring the hand inward and lift the magazine change clear of the bottom row of touch buttons. The [handgun motion](../../src/games/firingRange/weapons/handgunMotion.ts) lets the grip lead the muzzle through a stride and a magazine change. The slide reaches full travel at the 16 ms case release, returns to battery at 94 ms and settles after a short rebound by 117 ms.
 
 The [held pose](../../src/games/firingRange/weapons/gunPose.ts) dips and returns during a reload. The [seating sound](../../src/games/firingRange/weapons/useGunBehavior.ts) comes 58% through the motion. Empty and partial reloads transfer only the missing rounds at the end of 1.15 seconds. Dropping the pistol interrupts the reload.
 

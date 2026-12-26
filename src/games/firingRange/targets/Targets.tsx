@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { InstancedMesh, Matrix4, Object3D, Vector3, type Texture } from "three";
+import { displayCamera } from "@/engine/rendering/displayCamera";
 import { audioManager } from "@/engine/audio/AudioManager";
 import { inRange, RANGE, TARGET_RADIUS, TARGETS } from "@/constants/range";
 import { useCeramic } from "@/gameplay/impacts/debris";
@@ -31,7 +32,8 @@ function useTargetHealth(targets: RefObject<RangeTarget[]>) {
     const hidden = !inRange(camera.position);
     if (hud.hidden !== hidden) hud.hidden = hidden;
     if (hidden) return;
-    camera.updateMatrixWorld();
+    const view = displayCamera(camera);
+    view.updateMatrixWorld();
     const point = (projection.current ??= new Vector3());
     for (let slot = 0; slot < hud.children.length; slot++) {
       const bar = hud.children[slot] as HTMLElement;
@@ -51,7 +53,7 @@ function useTargetHealth(targets: RefObject<RangeTarget[]>) {
       }
       point.copy(target.point);
       point.y += 0.93; // Just above the suspension clamp.
-      point.project(camera);
+      point.project(view);
       const x = (point.x + 1) * size.width * 0.5;
       const y = (1 - point.y) * size.height * 0.5;
       let hideBar =
