@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   parseDualSenseReport,
   isDualSenseDevice,
+  isDualSenseGamepadId,
   DUALSENSE_VENDOR_ID,
   DUALSENSE_PRODUCT_ID,
   DUALSENSE_EDGE_PRODUCT_ID,
@@ -133,6 +134,71 @@ describe("dualsenseReport", () => {
     expect(parseDualSenseReport(0x31, short).valid).toBe(false);
     expect(
       parseDualSenseReport(0x99, new DataView(new ArrayBuffer(64))).valid,
+    ).toBe(false);
+  });
+
+  it("reads a Bluetooth 0x31 report captured from a resting controller", () => {
+    // First bytes of a real report off a DualSense on macOS over Bluetooth,
+    // report ID already stripped: header, sticks, triggers, counter, buttons.
+    const bytes = [0x31, 129, 126, 128, 128, 0, 0, 1, 0x08, 0, 0];
+    const view = new DataView(new ArrayBuffer(77));
+    bytes.forEach((byte, i) => view.setUint8(i, byte));
+
+    const report = parseDualSenseReport(0x31, view);
+
+    expect(report.valid).toBe(true);
+    expect(report.reportType).toBe("bluetooth");
+    report.axes.forEach((axis) => expect(Math.abs(axis)).toBeLessThan(0.03));
+    expect(report.buttons.slice(0, 18).every((b) => b === 0)).toBe(true);
+  });
+
+  it.each([
+    [0, [12]],
+    [1, [12, 15]],
+    [2, [15]],
+    [3, [13, 15]],
+    [4, [13]],
+    [5, [13, 14]],
+    [6, [14]],
+    [7, [12, 14]],
+    [8, []],
+  ])("maps d-pad hat %i to standard buttons %j", (hat, pressed) => {
+    const view = new DataView(new ArrayBuffer(64));
+    view.setUint8(7, hat);
+
+    const { buttons } = parseDualSenseReport(0x01, view);
+
+    for (const index of [12, 13, 14, 15])
+      expect(buttons[index]).toBe(pressed.includes(index) ? 1 : 0);
+  });
+
+  it("reads PS and touchpad clicks as standard buttons 16 and 17", () => {
+    const view = new DataView(new ArrayBuffer(78));
+    view.setUint8(8, 0x08);
+    view.setUint8(10, 0b11);
+
+    const { buttons } = parseDualSenseReport(0x31, view);
+
+    expect(buttons[16]).toBe(1);
+    expect(buttons[17]).toBe(1);
+  });
+
+  it("recognises a DualSense by Gamepad API id, and no other Sony pad", () => {
+    expect(
+      isDualSenseGamepadId(
+        "DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)",
+      ),
+    ).toBe(true);
+    expect(isDualSenseGamepadId("054c-0df2-Wireless Controller")).toBe(true);
+    expect(
+      isDualSenseGamepadId(
+        "Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)",
+      ),
+    ).toBe(false);
+    expect(
+      isDualSenseGamepadId(
+        "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)",
+      ),
     ).toBe(false);
   });
 });

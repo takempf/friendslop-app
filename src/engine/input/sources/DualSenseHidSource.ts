@@ -52,8 +52,6 @@ export interface DualSenseHidSourceOptions {
   getConfig?: () => DualSenseConfig;
   getAimModulation?: () => AimModulation;
   bindings?: GamepadBindings;
-  /** True when the Gamepad API is actively sampling a connected controller. */
-  getGamepadApiActive?: () => boolean;
 }
 
 const CALIBRATION_SAMPLES_TARGET = 64;
@@ -61,6 +59,13 @@ const CALIBRATION_SAMPLES_TARGET = 64;
 /** 50ms cap; a longer gap means a hitch, not real elapsed rotation. */
 const MAX_REPORT_DT = 0.05;
 const NOMINAL_REPORT_DT = 1 / 250;
+
+/**
+ * How long a parsed report keeps the HID path in charge of sticks and buttons.
+ * A Bluetooth pad streams the full report at ~60 Hz or faster, so this only
+ * lapses when reports stop or degrade to the 9-byte simple report.
+ */
+const LIVE_REPORT_WINDOW_MS = 250;
 
 /**
  * Ceiling on unconsumed rotation (~20°). Reports keep streaming while the render
@@ -85,12 +90,12 @@ export class DualSenseHidSource implements InputSource {
   private readonly getHid: () => HID | undefined;
   private readonly getConfig: () => DualSenseConfig;
   private getAimModulation: () => AimModulation;
-  private getGamepadApiActive: () => boolean;
   private readonly bindings: GamepadBindings;
 
   private readonly sampler = new PadSampler();
   /** Latest sticks and buttons; the pad half of the device, unlike the gyro. */
   private padSnapshot: PadSnapshot | null = null;
+  private lastValidReportAt = 0;
 
   private activeDevice: HIDDevice | null = null;
   private connectionType: DualSenseReportType | null = null;
@@ -142,17 +147,7 @@ export class DualSenseHidSource implements InputSource {
 
     this.getAimModulation =
       options.getAimModulation ?? ((): AimModulation => NO_AIM_MODULATION);
-    this.getGamepadApiActive =
-      options.getGamepadApiActive ?? ((): boolean => false);
     this.bindings = options.bindings ?? DEFAULT_GAMEPAD_BINDINGS;
-  }
-
-  /**
-   * Injects an accessor that checks if the Gamepad API is actively handling
-   * a connected controller, allowing this source to skip duplicate stick/button sampling.
-   */
-  public setGamepadApiActiveAccessor(accessor: () => boolean): void {
-    this.getGamepadApiActive = accessor;
   }
 
   /**
@@ -163,10 +158,26 @@ export class DualSenseHidSource implements InputSource {
     this.getAimModulation = accessor;
   }
 
-  /** True while this source holds the device, and so owes the frame its sticks. */
-  public buttons() {
-    return this.padSnapshot?.buttons;
+  /**
+   * The controller as the report stream last saw it, while that stream is
+   * current. Opening the pad here flips a Bluetooth DualSense to report 0x31,
+   * which the HID descriptor marks vendor-defined, so the browser's Gamepad API
+   * copy goes silent and this is the only live view of sticks and buttons.
+   * When reports stop or never parse, this is null and the Gamepad API leads.
+   */
+  public livePad(now = performance.now()): PadSnapshot | null {
+    if (!this.activeDevice || !this.padSnapshot) return null;
+    return now - this.lastValidReportAt <= LIVE_REPORT_WINDOW_MS
+      ? this.padSnapshot
+      : null;
   }
+
+  /** True while the HID path is driving the DualSense; see `livePad`. */
+  public isLive(): boolean {
+    return this.livePad() !== null;
+  }
+
+  /** True while this source holds the device open over WebHID. */
   public ownsDevice(): boolean {
     return this.activeDevice !== null;
   }
@@ -317,6 +328,7 @@ export class DualSenseHidSource implements InputSource {
     this.isCharging = false;
     this.isL2Held = false;
     this.padSnapshot = null;
+    this.lastValidReportAt = 0;
     this.reset();
     this.notifyState();
   }
@@ -355,6 +367,7 @@ export class DualSenseHidSource implements InputSource {
     this.padSnapshot = { axes: report.axes, buttons: report.buttons };
 
     const now = performance.now();
+    this.lastValidReportAt = now;
     const elapsed =
       this.lastReportTimestamp > 0
         ? (now - this.lastReportTimestamp) / 1000
@@ -398,16 +411,15 @@ export class DualSenseHidSource implements InputSource {
     }
 
     const config = this.getConfig();
-    const isHandledByGamepadApi = this.getGamepadApiActive();
 
-    // If the Gamepad API already sampled this controller, leave sticks and
-    // buttons to GamepadSource so the pad behaves natively and without duplicate
-    // sampling. If the Gamepad API is empty or disconnected, drive them from WebHID.
-    if (!isHandledByGamepadApi && this.padSnapshot && config.gamepadEnabled) {
+    // While reports are current, this source owns the whole pad and
+    // GamepadSource skips its (possibly frozen) Gamepad API twin.
+    const pad = this.livePad();
+    if (pad && config.gamepadEnabled) {
       this.sampler.sample(
         frame,
         dt,
-        this.padSnapshot,
+        pad,
         config,
         this.bindings,
         this.getAimModulation(),
@@ -420,8 +432,7 @@ export class DualSenseHidSource implements InputSource {
       dualsenseGyroInvertY,
     } = config;
 
-    // L2 alone arms the gyro. Holding L2 either on the Gamepad API (frame.buttons.aim)
-    // or through WebHID directly gates the gyro contribution.
+    // L2 alone arms the gyro; `frame.buttons.aim` carries aim toggle.
     const isAiming = this.isL2Held || frame.buttons.aim;
     const shouldApplyGyro =
       dualsenseGyroMode === "always" ||

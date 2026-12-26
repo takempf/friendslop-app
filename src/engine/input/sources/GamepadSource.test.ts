@@ -32,36 +32,38 @@ describe("GamepadSource", () => {
     gamepadInvertY: false,
   };
 
-  it("skips a DualSense that WebHID has claimed, so it is not counted twice", () => {
-    const mockPads: (Gamepad | null)[] = [
-      createMockGamepad({
-        id: "DualSense Wireless Controller (054c:0ce6)",
-        axes: [0.8, 0, 0, 0],
-      }),
-    ];
+  const dualSenseId =
+    "DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)";
+
+  it.each([false, true])(
+    "reads a DualSense unless HID is live on it (live %s)",
+    (hidLive) => {
+      const source = new GamepadSource({
+        getGamepads: () => [
+          createMockGamepad({ id: dualSenseId, axes: [0.8, 0, 0, 0] }),
+        ],
+        getConfig: () => defaultConfig,
+        getIsHidLive: () => hidLive,
+      });
+
+      const frame = createEmptyFrame();
+      source.sample(frame, 0.016);
+
+      expect(frame.moveX > 0).toBe(!hidLive);
+    },
+  );
+
+  it("still reads other pads, a DualShock 4 included, while HID is live", () => {
     const source = new GamepadSource({
-      getGamepads: () => mockPads,
+      getGamepads: () => [
+        createMockGamepad({ id: dualSenseId }),
+        createMockGamepad({
+          id: "Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)",
+          axes: [0.8, 0, 0, 0],
+        }),
+      ],
       getConfig: () => defaultConfig,
-      getIsHidClaimActive: () => true,
-    });
-
-    const frame = createEmptyFrame();
-    source.sample(frame, 0.016);
-
-    expect(frame.moveX).toBe(0);
-  });
-
-  it("still reads a non-DualSense pad while WebHID holds a DualSense", () => {
-    const mockPads: (Gamepad | null)[] = [
-      createMockGamepad({
-        id: "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b12)",
-        axes: [0.8, 0, 0, 0],
-      }),
-    ];
-    const source = new GamepadSource({
-      getGamepads: () => mockPads,
-      getConfig: () => defaultConfig,
-      getIsHidClaimActive: () => true,
+      getIsHidLive: () => true,
     });
 
     const frame = createEmptyFrame();
@@ -246,23 +248,5 @@ describe("GamepadSource", () => {
     expect(Math.abs(frameAfterReset.lookYaw)).toBeLessThan(
       Math.abs(frameFullRamp.lookYaw),
     );
-  });
-
-  it("tracks activePadSampled status via hasActivePad()", () => {
-    let mockPads: (Gamepad | null)[] = [createMockGamepad()];
-    const source = new GamepadSource({
-      getGamepads: () => mockPads,
-      getConfig: () => defaultConfig,
-    });
-
-    expect(source.hasActivePad()).toBe(false);
-
-    const frame = createEmptyFrame();
-    source.sample(frame, 0.016);
-    expect(source.hasActivePad()).toBe(true);
-
-    mockPads = [];
-    source.sample(frame, 0.016);
-    expect(source.hasActivePad()).toBe(false);
   });
 });

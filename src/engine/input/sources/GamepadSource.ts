@@ -10,6 +10,7 @@ import {
   type AimModulation,
 } from "@/engine/input/aimModulation";
 import { isTextInputActive } from "@/engine/input/textInputMode";
+import { isDualSenseGamepadId } from "@/engine/input/dualsense/dualsenseReport";
 import { gameConfig } from "@/config";
 
 export type GamepadConfig = Pick<
@@ -26,20 +27,15 @@ export interface GamepadSourceOptions {
   getGamepads?: () => (Gamepad | null)[];
   getConfig?: () => GamepadConfig;
   getAimModulation?: () => AimModulation;
-  /** True while another source owns this pad over raw HID; see `isHidOwned`. */
-  getIsHidClaimActive?: () => boolean;
-}
-
-/**
- * A DualSense claimed over WebHID is sampled by DualSenseHidSource instead.
- * Platforms differ on whether a claimed device stays visible to the Gamepad
- * API, so skipping it here is what stops it being counted twice where it does.
- */
-function isHidOwned(pad: Gamepad): boolean {
-  // Chrome spells the id out, e.g. "DualSense Wireless Controller (STANDARD
-  // GAMEPAD Vendor: 054c Product: 0ce6)". Matching "wireless controller" alone
-  // would also catch an Xbox pad, so key off Sony's vendor id and model names.
-  return /054c|dualsense|dualshock/i.test(pad.id);
+  /**
+   * True while DualSenseHidSource is reading live reports from a DualSense.
+   * Its Gamepad API entry is then skipped: on Bluetooth that entry freezes at
+   * rest once WebHID switches the pad to its full report, and where it does
+   * not freeze, reading it too would count the controller twice. Keyed on live
+   * reports, not on holding the device, so a claim that yields no usable
+   * reports leaves the pad to this source.
+   */
+  getIsHidLive?: () => boolean;
 }
 
 export class GamepadSource implements InputSource {
@@ -49,15 +45,10 @@ export class GamepadSource implements InputSource {
   private readonly getGamepads: () => (Gamepad | null)[];
   private readonly getConfig: () => GamepadConfig;
   private readonly getAimModulation: () => AimModulation;
-  private readonly getIsHidClaimActive: () => boolean;
+  private readonly getIsHidLive: () => boolean;
 
   private readonly sampler = new PadSampler();
   private hasWarnedNonStandard = false;
-  private activePadSampled = false;
-
-  public hasActivePad(): boolean {
-    return this.activePadSampled;
-  }
 
   constructor(options: GamepadSourceOptions = {}) {
     this.bindings = options.bindings ?? DEFAULT_GAMEPAD_BINDINGS;
@@ -80,8 +71,7 @@ export class GamepadSource implements InputSource {
       }));
     this.getAimModulation =
       options.getAimModulation ?? ((): AimModulation => NO_AIM_MODULATION);
-    this.getIsHidClaimActive =
-      options.getIsHidClaimActive ?? ((): boolean => false);
+    this.getIsHidLive = options.getIsHidLive ?? ((): boolean => false);
   }
 
   public connect(events?: InputEvents): () => void {
@@ -102,17 +92,15 @@ export class GamepadSource implements InputSource {
   }
 
   public sample(frame: InputFrame, dt: number): void {
-    this.activePadSampled = false;
     if (isTextInputActive()) return;
 
     const config = this.getConfig();
     if (!config.gamepadEnabled) return;
 
-    const hidClaimActive = this.getIsHidClaimActive();
-    const gamepads = this.getGamepads();
-    const pad = gamepads.find(
+    const hidLive = this.getIsHidLive();
+    const pad = this.getGamepads().find(
       (p): p is Gamepad =>
-        Boolean(p?.connected) && !(hidClaimActive && isHidOwned(p as Gamepad)),
+        p !== null && p.connected && !(hidLive && isDualSenseGamepadId(p.id)),
     );
     if (!pad) return;
 
@@ -125,8 +113,6 @@ export class GamepadSource implements InputSource {
       }
       return;
     }
-
-    this.activePadSampled = true;
 
     const snapshot: PadSnapshot = {
       axes: pad.axes,
@@ -144,7 +130,6 @@ export class GamepadSource implements InputSource {
   }
 
   public reset(): void {
-    this.activePadSampled = false;
     this.sampler.reset();
   }
 }

@@ -45,6 +45,8 @@ interface ReportOptions {
   face?: number;
   /** Raw shoulder byte (bit 5 is options, bit 6 L3). */
   shoulder?: number;
+  /** D-pad hat, the face byte's low nibble: 0 up, clockwise; 8 released. */
+  hat?: number;
 }
 
 function createUsbReportEvent(
@@ -59,7 +61,7 @@ function createUsbReportEvent(
   // Sticks rest at 128; leaving them at 0 would read as full deflection.
   const sticks = options.sticks ?? [128, 128, 128, 128];
   sticks.forEach((v, i) => view.setUint8(i, v));
-  view.setUint8(7, options.face ?? 0);
+  view.setUint8(7, (options.face ?? 0) | (options.hat ?? 8));
   view.setUint8(8, options.shoulder ?? 0);
   view.setUint8(4, l2);
   view.setUint8(5, r2);
@@ -490,35 +492,50 @@ describe("DualSenseHidSource", () => {
     expect(frame.lookPitch).toBe(0);
   });
 
-  it("suppresses sticks and buttons when Gamepad API is active, but still applies gyro", async () => {
-    const { source, device } = await createCalibratedSource({
-      dualsenseGyroMode: "always",
-    });
-    source.setGamepadApiActiveAccessor(() => true);
-
+  it("hands sticks and buttons back once reports go quiet", async () => {
+    const { source, device } = await createCalibratedSource();
+    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
     source.handleInputReport(
-      createUsbReportEvent(device, 2000, 2000, 0, 0, {
-        sticks: [255, 128, 128, 128], // full right on move stick
+      createUsbReportEvent(device, 0, 0, 0, 0, {
+        sticks: [255, 128, 128, 128],
         face: 1 << 5, // cross -> jump
       }),
     );
 
-    const frame = createEmptyFrame();
-    source.sample(frame, 1 / 60);
+    const live = createEmptyFrame();
+    source.sample(live, 1 / 60);
+    expect(source.isLive()).toBe(true);
+    expect(live.moveX).toBeGreaterThan(0);
+    expect(live.buttons.jump).toBe(true);
 
-    // Sticks and buttons are left to GamepadSource to avoid double-sampling
-    expect(frame.moveX).toBe(0);
-    expect(frame.buttons.jump).toBe(false);
-
-    // Gyroscope is still active and applied
-    expect(Math.abs(frame.lookYaw)).toBeGreaterThan(0);
+    now.mockReturnValue(10_300);
+    const stale = createEmptyFrame();
+    source.sample(stale, 1 / 60);
+    expect(source.isLive()).toBe(false);
+    expect(source.livePad()).toBeNull();
+    expect(stale.moveX).toBe(0);
+    expect(stale.buttons.jump).toBe(false);
   });
 
-  it("arms gyro when aim button is active on incoming frame", async () => {
+  it("is not live on the 9-byte Bluetooth simple report it cannot parse", async () => {
+    const source = new DualSenseHidSource({ getConfig: () => defaultConfig });
+    const device = createMockHIDDevice();
+    await source.attachDevice(device);
+
+    source.handleInputReport({
+      device,
+      reportId: 0x01,
+      data: new DataView(new ArrayBuffer(9)),
+    } as unknown as HIDInputReportEvent);
+
+    expect(source.getState().connected).toBe(true);
+    expect(source.isLive()).toBe(false);
+  });
+
+  it("arms gyro whenever the frame is aiming, as aim toggle leaves it", async () => {
     const { source, device } = await createCalibratedSource({
       dualsenseGyroMode: "aiming",
     });
-    source.setGamepadApiActiveAccessor(() => true);
 
     // Trigger report with no raw L2 pressed
     source.handleInputReport(createUsbReportEvent(device, 2000, 2000, 0, 0));

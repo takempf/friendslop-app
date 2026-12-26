@@ -26,13 +26,11 @@ const getAimModulation = (): typeof aimModulation => {
 const gamepadSource = new GamepadSource({
   getAimModulation,
   bindings: pad,
-  getIsHidClaimActive: () => dualSenseHidSource.ownsDevice(),
+  // Whichever path has live data drives the DualSense; see `livePad`.
+  getIsHidLive: () => dualSenseHidSource.isLive(),
 });
 
 dualSenseHidSource.setAimModulationAccessor(getAimModulation);
-dualSenseHidSource.setGamepadApiActiveAccessor(() =>
-  gamepadSource.hasActivePad(),
-);
 
 export const inputManager: InputManager = new InputManager([
   new KeyboardMouseSource({

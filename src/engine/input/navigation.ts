@@ -1,4 +1,7 @@
 import { dualSenseHidSource } from "./dualsenseSource";
+import { isDualSenseGamepadId } from "./dualsense/dualsenseReport";
+
+const STICK_THRESHOLD = 0.65;
 
 export class NavigationPad {
   private previous = 0;
@@ -8,26 +11,35 @@ export class NavigationPad {
   }
 
   poll() {
-    const pads = navigator.getGamepads?.();
+    // Same split as gameplay: a live HID stream stands in for the DualSense's
+    // Gamepad API entry, which may be frozen; other pads still navigate.
+    const hid = dualSenseHidSource.livePad();
     let pad: Gamepad | undefined;
-    if (pads)
-      for (const candidate of pads)
-        if (candidate?.connected && candidate.mapping === "standard") {
-          pad = candidate;
-          break;
-        }
-    const hid = dualSenseHidSource.buttons();
+    for (const candidate of navigator.getGamepads?.() ?? [])
+      if (
+        candidate?.connected &&
+        candidate.mapping === "standard" &&
+        !(hid && isDualSenseGamepadId(candidate.id))
+      ) {
+        pad = candidate;
+        break;
+      }
     let next = 0;
     for (let i = 0; i < 16; i++) {
       const button = pad?.buttons[i];
-      if (button?.pressed || (button?.value ?? hid?.[i] ?? 0) > 0.5)
+      if (
+        button?.pressed ||
+        (button?.value ?? 0) > 0.5 ||
+        (hid?.buttons[i] ?? 0) > 0.5
+      )
         next |= 1 << i;
     }
-    if (pad) {
-      if (pad.axes[0] < -0.65) next |= 1 << 14;
-      if (pad.axes[0] > 0.65) next |= 1 << 15;
-      if (pad.axes[1] < -0.65) next |= 1 << 12;
-      if (pad.axes[1] > 0.65) next |= 1 << 13;
+    for (const axes of [pad?.axes, hid?.axes]) {
+      if (!axes) continue;
+      if (axes[0] < -STICK_THRESHOLD) next |= 1 << 14;
+      if (axes[0] > STICK_THRESHOLD) next |= 1 << 15;
+      if (axes[1] < -STICK_THRESHOLD) next |= 1 << 12;
+      if (axes[1] > STICK_THRESHOLD) next |= 1 << 13;
     }
     const pressed = next & ~this.previous;
     this.previous = next;

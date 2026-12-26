@@ -58,7 +58,12 @@ const PAD_BUTTON = {
   options: 9,
   l3: 10,
   r3: 11,
+  up: 12,
+  down: 13,
+  left: 14,
+  right: 15,
   ps: 16,
+  touchpad: 17,
 } as const;
 
 /** Bit positions within the two DualSense button bytes. */
@@ -76,6 +81,22 @@ const SHOULDER_BITS: ReadonlyArray<readonly [number, number]> = [
   [5, PAD_BUTTON.options],
   [6, PAD_BUTTON.l3],
   [7, PAD_BUTTON.r3],
+];
+
+const SYSTEM_BITS: ReadonlyArray<readonly [number, number]> = [
+  [0, PAD_BUTTON.ps],
+  [1, PAD_BUTTON.touchpad],
+];
+
+/**
+ * The d-pad is a hat in the face byte's low nibble: 0 is up, counting
+ * clockwise in eighths to 7 (up-left); 8 and above means released.
+ */
+const HAT_DIRECTIONS: ReadonlyArray<readonly [number, readonly number[]]> = [
+  [PAD_BUTTON.up, [7, 0, 1]],
+  [PAD_BUTTON.right, [1, 2, 3]],
+  [PAD_BUTTON.down, [3, 4, 5]],
+  [PAD_BUTTON.left, [5, 6, 7]],
 ];
 
 /** 0-255 with 128 at rest becomes -1..1, matching the Gamepad API's axes. */
@@ -130,6 +151,17 @@ export function isDualSenseDevice(
   );
 }
 
+/**
+ * Matches a DualSense in the Gamepad API's id string, which browsers spell
+ * differently: Chrome "DualSense Wireless Controller (STANDARD GAMEPAD Vendor:
+ * 054c Product: 0ce6)", Firefox "054c-0ce6-DualSense Wireless Controller".
+ * Other Sony pads (a DualShock 4) are left alone, since WebHID never claims them.
+ */
+export function isDualSenseGamepadId(id: string): boolean {
+  if (/dualsense/i.test(id)) return true;
+  return /054c/i.test(id) && /0ce6|0df2/i.test(id);
+}
+
 function selectReportType(
   reportId: number,
   byteLength: number,
@@ -178,11 +210,19 @@ export function parseDualSenseReport(
   const buttons: number[] = [];
   const face = data.getUint8(layout.buttons);
   const shoulder = data.getUint8(layout.buttons + 1);
+  const system = data.getUint8(layout.buttons + 2);
   for (const [bit, index] of FACE_BITS) {
     buttons[index] = (face >> bit) & 1;
   }
   for (const [bit, index] of SHOULDER_BITS) {
     buttons[index] = (shoulder >> bit) & 1;
+  }
+  for (const [bit, index] of SYSTEM_BITS) {
+    buttons[index] = (system >> bit) & 1;
+  }
+  const hat = face & 0x0f;
+  for (const [index, directions] of HAT_DIRECTIONS) {
+    buttons[index] = directions.includes(hat) ? 1 : 0;
   }
   buttons[PAD_BUTTON.l2] = triggerL2 / 255;
   buttons[PAD_BUTTON.r2] = triggerR2 / 255;
