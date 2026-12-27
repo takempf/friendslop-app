@@ -48,9 +48,9 @@ type GameConfig = GraphicsSettings & {
   dualsenseGyroInvertY: boolean;
   /** Draw the active assist circle(s) on the HUD */
   showAimAssistCircle: boolean;
-  /** Default circle diameter as a fraction of viewport height (0.02–0.40) */
+  /** Auto aim circle diameter as a fraction of the viewport's shorter side */
   aimAssistDiameter: number;
-  /** Override circle diameter for grabbable targets */
+  /** Circle diameter for grabbable targets, as a fraction of viewport height */
   aimAssistGrabDiameter: number;
   /** Damping lambda for the reticle circle */
   aimAssistSmoothing: number;
@@ -144,7 +144,7 @@ export const gameConfig: GameConfig = {
   dualsenseGyroSensitivity: lsNum(LS.dualsenseGyroSensitivity, 0.9),
   dualsenseGyroInvertY: lsBool(LS.dualsenseGyroInvertY, false),
   showAimAssistCircle: lsBool(LS.showAimAssistCircle, false),
-  aimAssistDiameter: lsNum(LS.aimAssistDiameter, 0.25),
+  aimAssistDiameter: lsNum(LS.aimAssistDiameter, 0.2),
   aimAssistGrabDiameter: lsNum(LS.aimAssistGrabDiameter, 1.0),
   aimAssistSmoothing: lsNum(LS.aimAssistSmoothing, 6),
   aimAssistSlowdown: lsNum(LS.aimAssistSlowdown, 0.45),

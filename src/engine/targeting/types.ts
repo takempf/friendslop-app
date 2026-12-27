@@ -54,7 +54,8 @@ export interface TargetingContext {
 export interface TargetProvider {
   readonly kind: string;
   /** Assist circle diameter for this provider's candidates, as a fraction of
-   *  viewport height. Falls back to `gameConfig.aimAssistDiameter` when omitted. */
+   *  viewport height. When omitted, uses the auto aim circle, sized by
+   *  `gameConfig.aimAssistDiameter` from the viewport's shorter side. */
   readonly assistDiameter?: number;
   /** Whether this provider contributes candidates at all this frame. */
   isActive(ctx: TargetingContext): boolean;

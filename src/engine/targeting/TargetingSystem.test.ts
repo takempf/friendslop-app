@@ -1,3 +1,4 @@
+import { gameConfig } from "@/config";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import * as THREE from "three";
 import { TargetingSystem } from "./TargetingSystem";
@@ -168,6 +169,43 @@ describe("TargetingSystem", () => {
       expect(aim(INTERACTION_RANGE - 0.01)).toBe(id);
       ctx.isHoldingEquipment = true;
       expect(aim(1)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["portrait", 390, 844],
+    ["landscape", 844, 390],
+    ["desktop", 1920, 1080],
+  ])(
+    "locks inside a circle 20%% of the shorter side in %s",
+    (_, width, height) => {
+      ctx.aspect = camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      config.aimAssistDiameter = gameConfig.aimAssistDiameter;
+      const radius = 0.1 * Math.min(width, height);
+      const lock = (x: number, y: number) => {
+        const fresh = new TargetingSystem();
+        const point = new THREE.Vector3(
+          (2 * x) / width,
+          (2 * y) / height,
+          0.9,
+        ).unproject(camera);
+        fresh.registerProvider({
+          kind: "shooting-target",
+          isActive: () => true,
+          collect: (_ctx, out) =>
+            out.push({ id: "face", kind: "shooting-target", point }),
+        });
+        return fresh.update(ctx, config, 0).targetId;
+      };
+      for (const [x, y] of [
+        [1, 0],
+        [0, 1],
+        [-Math.SQRT1_2, Math.SQRT1_2],
+      ]) {
+        expect(lock(x * radius * 0.98, y * radius * 0.98)).toBe("face");
+        expect(lock(x * radius * 1.02, y * radius * 1.02)).toBeNull();
+      }
     },
   );
 

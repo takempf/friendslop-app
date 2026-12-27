@@ -29,6 +29,7 @@ export function WorldAction({
     const face = width && height ? { width, height, axis } : null;
     return {
       kind: TARGET_KINDS.worldAction,
+      assistDiameter: 0.25,
       isActive: (ctx) => allowWhileHolding || !ctx.isHoldingEquipment,
       collect(ctx, out, ray) {
         if (ctx.cameraPosition.distanceTo(point) <= 2.5)

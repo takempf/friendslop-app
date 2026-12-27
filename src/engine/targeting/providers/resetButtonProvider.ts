@@ -14,6 +14,7 @@ import { panelHitDistance } from "@/engine/targeting/screenRay";
 
 export class ResetButtonProvider implements TargetProvider {
   public readonly kind = TARGET_KINDS.resetButton;
+  public readonly assistDiameter = 0.25;
 
   public isActive(ctx: TargetingContext): boolean {
     return !ctx.isHoldingEquipment;

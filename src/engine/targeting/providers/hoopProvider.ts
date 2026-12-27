@@ -12,7 +12,6 @@ import {
   BACKBOARD_SQUARE_WIDTH,
   BACKBOARD_SQUARE_HEIGHT,
 } from "@/constants/basketball";
-import { gameConfig } from "@/config";
 
 const HALF_SQUARE_WIDTH = BACKBOARD_SQUARE_WIDTH / 2;
 const HALF_PI = Math.PI / 2;
@@ -41,10 +40,6 @@ export class HoopProvider implements TargetProvider {
       point: new THREE.Vector3(),
     },
   }));
-
-  public get assistDiameter(): number {
-    return gameConfig.aimAssistDiameter;
-  }
 
   public isActive(ctx: TargetingContext): boolean {
     return (

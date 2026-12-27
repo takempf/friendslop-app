@@ -83,7 +83,9 @@ export function Reticle(): JSX.Element {
   }, [showTargetDebug]);
 
   const baseHeight = typeof window !== "undefined" ? window.innerHeight : 1080;
-  const shotDiameter = gameConfig.aimAssistDiameter * baseHeight;
+  const baseWidth = typeof window !== "undefined" ? window.innerWidth : 1920;
+  const shotDiameter =
+    gameConfig.aimAssistDiameter * Math.min(baseWidth, baseHeight);
   const grabDiameter = gameConfig.aimAssistGrabDiameter * baseHeight;
 
   return (

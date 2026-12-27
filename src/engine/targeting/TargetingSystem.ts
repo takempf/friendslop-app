@@ -127,6 +127,9 @@ export class TargetingSystem {
     this.centerRay.origin.copy(ctx.cameraPosition);
     ctx.camera.getWorldDirection(this.centerRay.direction);
     let itemCount = 0;
+    // Screen units are viewport heights. Keep the circle round and the same
+    // share of a portrait screen by measuring it from the shorter side.
+    const aimDiameter = config.aimAssistDiameter * Math.min(1, ctx.aspect);
     for (const provider of this.providers) {
       if (
         ctx.autoAim === false &&
@@ -138,7 +141,7 @@ export class TargetingSystem {
 
       const startIndex = this.candidatesScratch.length;
       provider.collect(ctx, this.candidatesScratch, this.centerRay);
-      const diameter = provider.assistDiameter ?? config.aimAssistDiameter;
+      const diameter = provider.assistDiameter ?? aimDiameter;
 
       for (let i = startIndex; i < this.candidatesScratch.length; i++) {
         const item = (this.itemsScratch[itemCount] ??= {
