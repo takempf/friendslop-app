@@ -1,5 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
+  Box3,
   Mesh,
   InstancedMesh,
   Matrix4,
@@ -7,6 +8,7 @@ import {
   PerspectiveCamera,
   Texture,
   Vector3,
+  type BufferAttribute,
   type BufferGeometry,
 } from "three";
 import { it, expect, onTestFinished } from "vitest";
@@ -51,7 +53,16 @@ it("clears the frame, crane, chamber mouths and extractor through both reloads a
       world.createCollider(new RAPIER.ColliderDesc(shape)),
     ]),
   );
-  const relative = new Matrix4(),
+  const bounds = new Map(
+    [...meshes.keys()].map((g) => [
+      g,
+      new Box3().setFromBufferAttribute(
+        g.attributes.position as BufferAttribute,
+      ),
+    ]),
+  );
+  const box = new Box3(),
+    relative = new Matrix4(),
     rotation = new Quaternion(),
     offset = new Vector3();
   const camera = new PerspectiveCamera(65, 16 / 9, 0.1, 2600);
@@ -74,6 +85,10 @@ it("clears the frame, crane, chamber mouths and extractor through both reloads a
   let time = 0;
   function check(fixed: Mesh, moving: Mesh) {
     relative.copy(fixed.matrix).invert().multiply(moving.matrix);
+    // Rapier rebuilds the moving mesh on every query. Most pairs are
+    // nowhere near each other, and parts in separate boxes can't touch.
+    box.copy(bounds.get(moving.geometry)!).applyMatrix4(relative);
+    if (!box.intersectsBox(bounds.get(fixed.geometry)!)) return;
     offset.setFromMatrixPosition(relative).multiplyScalar(1000);
     rotation.setFromRotationMatrix(relative);
     if (
