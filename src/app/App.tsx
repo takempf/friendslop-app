@@ -28,6 +28,12 @@ import {
   startup,
   type Startup,
 } from "@/engine/startup";
+import {
+  enterLobby,
+  savedOffline,
+  saveOffline,
+  startPlaying,
+} from "@/engine/updates";
 import { gameFont } from "@/utils/gameFont";
 import css from "./App.module.css";
 
@@ -194,6 +200,7 @@ type JoinState =
 function App() {
   useEffect(() => {
     performance.mark("friendslop-lobby");
+    enterLobby();
   }, []);
   const [state, setState] = useState<JoinState>("idle");
   const [sizes] = useState<Record<string, number>>(() => {
@@ -206,6 +213,8 @@ function App() {
     performance.mark("friendslop-scene");
     endStartup();
     setState("ready");
+    // Everything just downloaded is still in the browser's own cache.
+    saveOffline();
   }, []);
 
   if (new URLSearchParams(window.location.search).has("benchmark")) {
@@ -222,6 +231,7 @@ function App() {
   const handleStart = async () => {
     if (loading) return;
     performance.mark("friendslop-join");
+    startPlaying();
     const progress = beginStartup(sizes);
     setState({ progress, audioReady: false });
     try {
@@ -274,7 +284,9 @@ function App() {
               ) : (
                 download > 0 && (
                   <span id="join-hint" className={css.estimate}>
-                    Summit · ~{size(download)} on first join
+                    {savedOffline()
+                      ? "Summit · Downloaded"
+                      : `Summit · ~${size(download)} on first join`}
                   </span>
                 )
               )}

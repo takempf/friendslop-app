@@ -72,6 +72,22 @@ it("counts completed modules once, skips cached bytes and advances with parallel
   });
 });
 
+it("counts files from the service worker as saved, even without a size", () => {
+  const join = new Startup({
+    "vendor-three-a.js": 200,
+    "GameCanvas-b.js": 400,
+  });
+  join.advance("engine");
+  const saved = { ...response("vendor-three-a.js", 0), workerStart: 5 };
+  join.resource(saved);
+  expect(join.snapshot()).toMatchObject({ cached: 1, loaded: 0, total: 400 });
+  join.resource({ ...saved, name: response("GameCanvas-b.js", 0).name });
+  expect(join.snapshot()).toMatchObject({
+    cached: 2,
+    activity: "Starting game engine",
+  });
+});
+
 it("handles unknown lengths without a build manifest or resource timings", () => {
   const join = new Startup({});
   join.advance("engine");

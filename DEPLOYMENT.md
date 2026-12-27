@@ -65,6 +65,13 @@ Because the frontend is a static Vite application, you can deploy it to any stat
 3. The build command will automatically be `npm run build` and the output directory `dist`.
 4. Click "Save and Deploy".
 
+### Updates and offline play
+
+The build writes `sw.js`, a [service worker](serviceWorker/sw.ts) that lists every published file and its hash. After a player's first game, or as soon as the installed app opens, it saves the whole release for offline use. The browser compares `sw.js` on each visit. A new release downloads only the changed files, switches over from the lobby once no tab is playing, and deletes the old files.
+
+- Publish the whole `dist/` folder together. The worker refuses a release if any file doesn't match its hash and tries again on the next visit.
+- Don't give `sw.js` a long cache lifetime or rename it. Players find updates through that address.
+
 ## Step 4: Verify
 
 1. Open your frontend production URL in a browser.

@@ -5,6 +5,7 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import mkcert from "vite-plugin-mkcert";
+import { serviceWorker } from "./serviceWorker/build.ts";
 
 // Estimate a cold join without fetching anything before the user clicks.
 // Follow the session's static imports, excluding the lobby, benchmark and
@@ -75,6 +76,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     startupSizes(),
+    serviceWorker(),
     ...(process.env.VITEST ? [] : [mkcert()]),
   ],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },

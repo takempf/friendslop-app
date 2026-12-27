@@ -1,9 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/**/*.test.{ts,tsx}"],
+  "entry": ["{src,serviceWorker}/**/*.test.{ts,tsx}", "serviceWorker/sw.ts"],
   "project": [
     "src/**/*.{ts,tsx,css}",
     "signaling/**/*.ts",
+    "serviceWorker/**/*.ts",
     "bench/**/*.{ts,tsx}"
   ],
   "ignoreDependencies": [

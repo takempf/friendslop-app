@@ -151,9 +151,12 @@ export class Startup {
     entry: Pick<
       PerformanceResourceTiming,
       "name" | "startTime" | "transferSize" | "encodedBodySize"
-    >,
+    > & { workerStart?: number },
   ) {
-    if (entry.startTime < this.started || !entry.encodedBodySize) return;
+    // Browsers may report no size for files the service worker supplies.
+    const saved = !!entry.workerStart;
+    if (entry.startTime < this.started || !(entry.encodedBodySize || saved))
+      return;
     const url = new URL(entry.name);
     if (url.origin !== location.origin) return;
     // Vite also serves tiny JS modules that export an asset URL at this
@@ -175,8 +178,8 @@ export class Startup {
     }
     if (!item || item.done) return;
     item.done = true;
-    item.loaded = entry.encodedBodySize;
-    item.cached = entry.transferSize === 0;
+    item.loaded = entry.encodedBodySize || item.size;
+    item.cached = saved || entry.transferSize === 0;
     this.changed();
   }
 
