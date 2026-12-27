@@ -9,6 +9,9 @@ export interface Handling {
 const MAX_TRAIL = 0.35;
 const minAlignment = Math.cos(MAX_TRAIL);
 const identity = new Quaternion();
+// Auto aim takes twice as long as the player to swing the same item. This
+// many spring delays covers the whole correction, including the soft finish.
+const ASSIST_DELAYS = 5.5;
 
 /** The sight line lives in world space so turning the camera leaves the item
  * behind. Both a change of aim and a shot act on the same damped spring. */
@@ -25,6 +28,10 @@ export class HeldAim {
   private readonly step = new Vector3();
   private readonly turn = new Quaternion();
   private rate = 0;
+  private readonly correction = new Vector3();
+  private readonly remaining = new Vector3();
+  private assistTarget = -1;
+  private assistTime = Infinity;
 
   get trackingDelay() {
     return 2 / this.rate;
@@ -39,6 +46,36 @@ export class HeldAim {
     this.lastTurn.set(0, 0, 0);
     this.previewInterval = 0;
     this.velocity.set(0, 0, 0);
+    this.correction.set(0, 0, 0);
+    this.assistTarget = -1;
+    this.assistTime = Infinity;
+  }
+
+  /** Ease from the player's own sight line onto an auto aim target: quick to
+   * move, slow to settle. The player's turns pass straight through, and once
+   * settled a moving target is followed without lag. A target of -1 eases
+   * back out. */
+  steer(
+    look: Vector3,
+    assisted: Vector3,
+    target: number,
+    delta: number,
+    out: Vector3,
+  ) {
+    if (target !== this.assistTarget) {
+      this.assistTarget = target;
+      this.assistTime = 0;
+      this.remaining.copy(this.correction).add(look).sub(assisted);
+    }
+    this.assistTime += delta;
+    const left = Math.max(
+      0,
+      1 - this.assistTime / (ASSIST_DELAYS * this.trackingDelay),
+    );
+    this.correction
+      .subVectors(assisted, look)
+      .addScaledVector(this.remaining, left ** 3);
+    return out.addVectors(look, this.correction).normalize();
   }
 
   /** An angular impulse changes velocity only. The shot that caused it has

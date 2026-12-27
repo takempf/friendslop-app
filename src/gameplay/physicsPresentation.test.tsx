@@ -539,12 +539,12 @@ it("moves the pickup outline and cursor across a crowded rack when the dot stays
   expect(api.visualRefs.current[0]!.children[0].visible).toBe(false);
   expect(api.visualRefs.current[2]!.children[0].visible).toBe(true);
   expect(aimState.targetId).toBe("equipment:2");
-  advance(0.94);
+  advance(1.14);
   const center = new Vector3(x, y, z).project(camera);
   expect(aimState.screenX).toBeCloseTo((center.x * 800) / 1200, 3);
 
   strafe = 0.08;
-  advance(0.94 + 1 / 30);
+  advance(1.14 + 1 / 30);
   const visible = api.visualRefs.current[2]!.getWorldPosition(
     new Vector3(),
   ).project(camera);

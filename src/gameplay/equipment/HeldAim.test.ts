@@ -153,4 +153,83 @@ describe("held item motion", () => {
     expect(rifle.first).toBeGreaterThan(2.5 * smg.first);
     expect(rifle.peak).toBeGreaterThan(2.5 * smg.peak);
   });
+
+  describe("auto aim", () => {
+    const target = new Vector3(0.12, 0.05, -1).normalize();
+    /** Seconds until this share of the swing is done, and the path taken. */
+    function swing(profile: Handling, share: number, assisted: boolean) {
+      const aim = aiming(profile);
+      const goal = new Vector3();
+      const total = forward.angleTo(target);
+      const path = [total];
+      const dt = 1 / 960;
+      while (path.at(-1)! > (1 - share) * total) {
+        if (assisted) aim.steer(forward, target, 3, dt, goal);
+        else goal.copy(target);
+        path.push(aim.advance(goal, dt).angleTo(target));
+      }
+      return { time: path.length * dt, path };
+    }
+
+    it.each([
+      ["ball", EQUIPMENT[0].handling],
+      ["Raven", WEAPONS.falcon9],
+      ["Kestrel", WEAPONS.kestrel],
+      ["CMP", WEAPONS.cmp150],
+      ["Dragon", WEAPONS.dragon],
+      ["Drahov", WEAPONS.b36],
+    ] as const)(
+      "swings the %s half as fast, quickly at first and gently at the end",
+      (_, profile) => {
+        const auto = swing(profile, 0.9, true);
+        const ratio = auto.time / swing(profile, 0.9, false).time;
+        expect(ratio).toBeGreaterThan(1.9);
+        expect(ratio).toBeLessThan(2.3);
+        const { path, time } = swing(profile, 0.99, true);
+        const half = path.findIndex((left) => left < path[0] / 2) / path.length;
+        expect(half).toBeLessThan(0.4);
+        expect(time).toBeLessThan(1.2);
+        // It never overshoots the target or doubles back.
+        for (let i = 1; i < path.length; i++)
+          expect(path[i]).toBeLessThanOrEqual(path[i - 1] + 1e-9);
+      },
+    );
+
+    it("follows a settled target and the player's own turns without extra lag", () => {
+      const aim = aiming(WEAPONS.dragon);
+      const goal = new Vector3();
+      for (let i = 0; i < 60; i++)
+        aim.steer(forward, target, 3, PHYSICS_STEP, goal);
+      expect(goal.distanceTo(target)).toBeLessThan(1e-9);
+      const moved = new Vector3(0.2, 0.05, -1).normalize();
+      aim.steer(right, moved, 3, PHYSICS_STEP, goal);
+      expect(goal.distanceTo(moved)).toBeLessThan(1e-9);
+      // A turn while the ease is under way moves the item just as far.
+      aim.reset(WEAPONS.dragon, level);
+      aim.steer(forward, forward, 3, PHYSICS_STEP, goal);
+      aim.steer(right, right, 3, PHYSICS_STEP, goal);
+      expect(goal.distanceTo(right)).toBeLessThan(1e-9);
+      aim.steer(right, right, -1, PHYSICS_STEP, goal);
+      expect(goal.distanceTo(right)).toBeLessThan(1e-9);
+    });
+
+    it("changes and drops targets without a jump, and forgets them on pickup", () => {
+      const aim = aiming(WEAPONS.dragon);
+      const goal = new Vector3(),
+        last = new Vector3();
+      for (let i = 0; i < 6; i++)
+        aim.steer(forward, target, 3, PHYSICS_STEP, last);
+      aim.steer(forward, right, 4, 0, goal);
+      expect(goal.distanceTo(last)).toBeLessThan(0.002);
+      aim.steer(forward, forward, -1, 0, goal);
+      expect(goal.distanceTo(last)).toBeLessThan(0.002);
+      for (let i = 0; i < 60; i++)
+        aim.steer(forward, forward, -1, PHYSICS_STEP, goal);
+      expect(goal.distanceTo(forward)).toBeLessThan(1e-9);
+      aim.steer(forward, target, 3, 0, goal);
+      aim.reset(WEAPONS.dragon, level);
+      aim.steer(forward, forward, -1, 0, goal);
+      expect(goal).toEqual(forward);
+    });
+  });
 });

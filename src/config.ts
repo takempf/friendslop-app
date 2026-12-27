@@ -146,7 +146,7 @@ export const gameConfig: GameConfig = {
   showAimAssistCircle: lsBool(LS.showAimAssistCircle, false),
   aimAssistDiameter: lsNum(LS.aimAssistDiameter, 0.25),
   aimAssistGrabDiameter: lsNum(LS.aimAssistGrabDiameter, 1.0),
-  aimAssistSmoothing: lsNum(LS.aimAssistSmoothing, 12),
+  aimAssistSmoothing: lsNum(LS.aimAssistSmoothing, 6),
   aimAssistSlowdown: lsNum(LS.aimAssistSlowdown, 0.45),
   aimAssistMouseScale: lsNum(LS.aimAssistMouseScale, 1),
   aimAssistStrength: lsNum(LS.aimAssistStrength, 0.5),

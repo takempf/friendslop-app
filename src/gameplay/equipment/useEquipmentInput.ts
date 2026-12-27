@@ -49,6 +49,8 @@ export type EquipmentIntent =
       prop?: HeldProp;
       orientation: Quaternion;
       direction: Vector3;
+      /** Auto aim bends the direction away from the player's view. */
+      assisted?: boolean;
     };
 
 export type ToolAction = "fire" | "reload" | "secondary";
@@ -145,6 +147,10 @@ export function useEquipmentInput(
             kind: "throw" as const,
             orientation: camera.quaternion.clone(),
             direction: aim(behavior, new Vector3()),
+            assisted:
+              autoAim &&
+              !aimState.isManualAiming &&
+              aimState.targetKind === behavior.aimTargetKind,
           }
         : undefined;
     timeline.setViewContext(toolAim ?? throwAim);

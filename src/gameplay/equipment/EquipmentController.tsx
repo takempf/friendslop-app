@@ -43,6 +43,7 @@ import {
   type EquipmentIntent,
 } from "./useEquipmentInput";
 const launchVelocity = new Vector3(),
+  steered = new Vector3(),
   forward = new Vector3(),
   right = new Vector3(),
   up = new Vector3(0, 1, 0);
@@ -341,6 +342,20 @@ export function useEquipmentController({
     });
   }
 
+  function swing({
+    orientation,
+    direction,
+    assisted,
+  }: Extract<EquipmentIntent, { kind: "throw" }>) {
+    const look = assisted
+      ? forward.set(0, 0, -1).applyQuaternion(orientation)
+      : direction;
+    handling.advance(
+      handling.steer(look, direction, assisted ? 0 : -1, PHYSICS_STEP, steered),
+      PHYSICS_STEP,
+    );
+  }
+
   function launch(
     id: number,
     body: RapierRigidBody,
@@ -350,7 +365,7 @@ export function useEquipmentController({
     charge: number | null,
   ) {
     stepView.quaternion.copy(context.orientation);
-    handling.advance(context.direction, PHYSICS_STEP);
+    swing(context);
     pose(id, frame, PHYSICS_STEP, stepView);
     forward.copy(handling.direction);
     const ratio = charge ?? 0.5;
@@ -485,12 +500,8 @@ export function useEquipmentController({
     if (!body) return;
     const behavior = behaviors[EQUIPMENT[id].kind];
     if (!behavior.use) {
-      handling.advance(
-        command.view?.kind === "throw"
-          ? command.view.direction
-          : aim(behavior, forward),
-        PHYSICS_STEP,
-      );
+      if (command.view?.kind === "throw") swing(command.view);
+      else handling.advance(aim(behavior, forward), PHYSICS_STEP);
     } else if (advancedTool !== id) {
       updateTool(id, body, command, sprinting, PHYSICS_STEP);
       if (heldEntityRef.current !== id) return;

@@ -236,6 +236,9 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     def,
     new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1), direction),
   );
+  // Auto aim has already settled on the bull.
+  const look = camera.getWorldDirection(new Vector3());
+  handling.steer(look, direction, 0, 1, new Vector3());
   let now = 4;
   const origin = vi.spyOn(performance, "timeOrigin", "get").mockReturnValue(0);
   const clock = vi

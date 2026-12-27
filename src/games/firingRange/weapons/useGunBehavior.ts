@@ -40,6 +40,7 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
   const [pose] = useState(() => new GunPose());
   const [recoil] = useState(() => new Recoil());
   const [ray] = useState(() => new Vector3());
+  const [look] = useState(() => new Vector3());
   // Only the held weapon needs local timers. A new ownership epoch rebuilds
   // them from the shared ammunition, even after a drop and pickup in one frame.
   const equipped = useRef<EquippedGun | null>(null);
@@ -241,8 +242,9 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       // Both ordinary assist and the CMP's follow mode steer the spring.
       // Neither can bypass the inertia or eliminate accumulated recoil.
       const tracked = gun.lock >= 0 ? gun.lock : ctx.targetIndex;
+      const assisted = ctx.autoAim && tracked >= 0;
       ray.copy(ctx.direction);
-      if (ctx.autoAim && tracked >= 0)
+      if (assisted)
         leadTarget(
           def,
           range,
@@ -251,6 +253,15 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           ctx.handling.trackingDelay,
           ray,
         );
+      ctx.handling.steer(
+        assisted && !ctx.manualAim
+          ? ctx.camera.getWorldDirection(look)
+          : ctx.direction,
+        ray,
+        assisted ? tracked : -1,
+        ctx.delta,
+        ray,
+      );
       pose.applyMovement(gun, ctx, range.playerVelocity, ray, armStrength);
       const direction = recoil.advance(
         ctx.handling,
