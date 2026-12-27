@@ -115,7 +115,12 @@ it("falls back to swipe look when permission is denied", async () => {
 });
 
 it("uses motion directly where supported and detects silent devices", async () => {
-  const { node, button } = await setup({});
+  const { node, tap, button, read } = await setup({});
+  // Drag look is the default even where no permission is needed.
+  read(0);
+  vi.advanceTimersByTime(80);
+  expect(read(-3)).toBe(0);
+  await tap("Tilt");
   expect(button("Tilt on")).toBeTruthy();
   await act(async () => vi.advanceTimersByTime(2501));
   expect(node.textContent).toContain("Drag to look");

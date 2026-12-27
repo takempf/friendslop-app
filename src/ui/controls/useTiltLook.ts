@@ -11,9 +11,7 @@ type Status = "on" | "off" | "asking" | "denied" | "unavailable";
 export function useTiltLook(active: boolean) {
   const motion = window.DeviceMotionEvent as MotionAccess | undefined;
   const supported = !!motion && window.isSecureContext !== false;
-  const [status, setStatus] = useState<Status>(() =>
-    supported && !motion.requestPermission ? "on" : "off",
-  );
+  const [status, setStatus] = useState<Status>("off");
   useEffect(() => {
     if (!active || status !== "on") return;
     const tilt = touchSource.tilt;
