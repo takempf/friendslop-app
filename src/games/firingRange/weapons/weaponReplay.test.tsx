@@ -278,9 +278,10 @@ async function replay(
     .spyOn(performance, "timeOrigin", "get")
     .mockReturnValue(epochMs);
   const clock = vi.spyOn(performance, "now").mockImplementation(() => ms);
+  // The wall clock can drift after sleep. No shot or reload may depend on it.
   const wall = vi
     .spyOn(Date, "now")
-    .mockImplementation(() => epochMs + Math.round(ms));
+    .mockImplementation(() => epochMs + 20_000 + Math.round(ms));
   onTestFinished(() => {
     origin.mockRestore();
     clock.mockRestore();

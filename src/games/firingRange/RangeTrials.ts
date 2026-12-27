@@ -1,4 +1,5 @@
 import type { ISharedWorld } from "@/engine/networking/ISharedWorld";
+import { networkTime } from "@/engine/networking/motion";
 import { RANGE_MODES, TARGETS } from "@/constants/range";
 import {
   fractureAge,
@@ -35,7 +36,7 @@ export type PracticeHit = Fracture & { damage: number; holes?: PlateContact[] };
 
 export class RangeTrials {
   readonly now: () => number;
-  constructor(now = () => Date.now() / 1000) {
+  constructor(now = () => networkTime() / 1000) {
     this.now = now;
   }
   world: ISharedWorld | null = null;

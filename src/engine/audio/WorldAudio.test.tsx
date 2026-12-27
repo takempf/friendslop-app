@@ -3,6 +3,7 @@ import { CuboidCollider, RigidBody } from "@react-three/rapier";
 import { expect, it, onTestFinished, vi } from "vitest";
 import * as Y from "yjs";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
+import { networkTime } from "@/engine/networking/motion";
 import { SharedWorld } from "@/engine/networking/SharedWorld";
 import { audioManager } from "./AudioManager";
 import { WorldAudio } from "./WorldAudio";
@@ -55,7 +56,7 @@ it("sounds a local gun landing once, sends only that impact and accepts fresh ne
   expect(send).toHaveBeenCalledOnce();
   const [scope, record] = send.mock.calls[0];
   expect(record).toMatchObject({ clip: "clatter", owner: 42 });
-  const other = { ...record, owner: 12, time: Date.now() / 1000 };
+  const other = { ...record, owner: 12, time: networkTime() / 1000 };
   for (const invalid of [
     { clip: "rifle" },
     { time: other.time - 2 },
@@ -115,7 +116,7 @@ it("plays handling locally and accepts nearby releases from peers without echoin
   const mount = await createPhysicsScene();
   await mount(<WorldAudio />);
   const cue = {
-    time: Date.now() / 1000,
+    time: networkTime() / 1000,
     at: [0, 1, 0],
     action: "throw",
     strength: 0.7,

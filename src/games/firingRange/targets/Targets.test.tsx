@@ -156,7 +156,9 @@ it("renders debris once per break, keeps the carrier, and restores the face afte
   expect(size.y).toBeCloseTo(size.x, 5);
   expect(size.z).toBeCloseTo(0.05, 5);
   let now = 100;
-  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  const clock = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => now * 1000 - performance.timeOrigin);
   onTestFinished(() => {
     clock.mockRestore();
   });
@@ -283,7 +285,9 @@ it("tracks a stationary face with the camera and hides bars behind cover or outs
 it("sprays ceramic dust at a non-breaking bullet strike without losing the target", async () => {
   const { range, scene, advance, eye, downrange } = await setup();
   let now = 104;
-  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  const clock = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => now * 1000 - performance.timeOrigin);
   onTestFinished(() => clock.mockRestore());
   range.start("falcon9", 0, 100, eye);
   range.update(now, eye, "falcon9");
@@ -356,7 +360,9 @@ it.each(["falcon9", "dragon"] as const)(
 it("keeps holes fixed to a moving target until it shatters", async () => {
   const { range, scene, advance, eye, downrange } = await setup();
   let now = 103;
-  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  const clock = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => now * 1000 - performance.timeOrigin);
   onTestFinished(() => clock.mockRestore());
   eye.x = TARGETS[1].x;
   range.start("falcon9", 1, 100, eye);
@@ -400,7 +406,9 @@ it("keeps holes fixed to a moving target until it shatters", async () => {
 it("keeps six rapid breaks full-size for five seconds each, with little rebound on the range deck", async () => {
   const { range, scene, advance, eye, downrange, physics } = await setup();
   let now = 200;
-  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  const clock = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => now * 1000 - performance.timeOrigin);
   onTestFinished(() => clock.mockRestore());
   const group = scene.getObjectByName("range:chips")!;
   const bursts = () => group.children.filter((o) => o instanceof BatchedMesh);

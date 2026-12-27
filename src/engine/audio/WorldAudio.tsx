@@ -1,3 +1,4 @@
+import { networkTime } from "@/engine/networking/motion";
 import { useAfterPhysicsStep, useRapier } from "@react-three/rapier";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
@@ -34,7 +35,7 @@ export function WorldAudio() {
           sync.world.emit(gunContacts, {
             id: `${Date.now()}:${++sequence.current}`,
             owner: myId,
-            time: Date.now() / 1000,
+            time: networkTime() / 1000,
             at,
             clip,
             gain,
@@ -50,7 +51,7 @@ export function WorldAudio() {
       if (
         typeof time !== "number" ||
         !Number.isFinite(time) ||
-        Math.abs(Date.now() / 1000 - time) > 0.45 ||
+        Math.abs(networkTime() / 1000 - time) > 0.45 ||
         !Array.isArray(at) ||
         at.length !== 3 ||
         !at.every(Number.isFinite)

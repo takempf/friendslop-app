@@ -237,9 +237,13 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
     new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1), direction),
   );
   let now = 4;
-  const clock = vi.spyOn(Date, "now").mockImplementation(() => now * 1000);
+  const origin = vi.spyOn(performance, "timeOrigin", "get").mockReturnValue(0);
+  const clock = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => now * 1000);
   onTestFinished(() => {
     clock.mockRestore();
+    origin.mockRestore();
     vi.clearAllMocks();
   });
   const shots = vi.fn();

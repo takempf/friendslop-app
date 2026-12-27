@@ -199,7 +199,9 @@ it("seats each model on the rack and cycles only the firing pistol's slide and h
     </EquipmentProvider>,
   );
   let time = 100;
-  const clock = vi.spyOn(Date, "now").mockImplementation(() => time * 1000);
+  const clock = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => time * 1000 - performance.timeOrigin);
   onTestFinished(() => clock.mockRestore());
   advance(0);
   advance(0.02);

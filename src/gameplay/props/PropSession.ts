@@ -1,3 +1,4 @@
+import { networkTime } from "@/engine/networking/motion";
 import { Quaternion, Vector3 } from "three";
 import { LAB_SCOPE, POOL } from "@/constants/lab";
 import type {
@@ -66,7 +67,7 @@ function recordHit(
     prop,
     face,
     weapon,
-    time: Date.now() / 1000,
+    time: networkTime() / 1000,
     hit: hit.toArray(),
     direction: direction.normalize().toArray(),
   });
@@ -88,7 +89,7 @@ function ignite(
       origin: origin.toArray(),
       vent: vent.toArray(),
       owner,
-      time: Date.now() / 1000,
+      time: networkTime() / 1000,
     });
     for (const hit of contacts)
       recordHit(props, shared, owner, "blast:" + id, "blast", hit);
@@ -355,7 +356,7 @@ export class PropSession {
         )
           continue;
         if (this.resetPending) this.rebuild();
-        const age = Date.now() / 1000 - time - shared.offsetMs(owner) / 1000;
+        const age = networkTime() / 1000 - time - shared.offsetMs(owner) / 1000;
         // Same burst on every peer, different even for simultaneous drums
         // or a fresh shot in the same spot after a reset.
         const blast = {
@@ -416,7 +417,7 @@ export class PropSession {
           Math.abs(uv.z - sheet.offset) > sheet.depth / 2 + 0.002
         )
           continue;
-        const age = Date.now() / 1000 - time - shared.offsetMs(owner) / 1000;
+        const age = networkTime() / 1000 - time - shared.offsetMs(owner) / 1000;
         const original = root.body;
         const struck = root.sheets?.find((s) => s.singleFace === face);
         this.props.damagePanel(
@@ -524,7 +525,7 @@ export class PropSession {
       action,
       target: target?.toArray(),
       charge,
-      time: Date.now() / 1000,
+      time: networkTime() / 1000,
     });
   }
   grab(id: number) {

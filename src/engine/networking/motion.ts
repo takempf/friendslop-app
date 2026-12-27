@@ -2,6 +2,9 @@ import { Euler, Quaternion, Vector3 } from "three";
 type XYZ = [number, number, number];
 export const frameBlend = (dt: number, factor = 0.2) =>
   1 - (1 - factor) ** (60 * Math.max(0, dt));
+/** Epoch milliseconds on the monotonic timer that also drives simulation.
+ * Use it for every time that is shared or compared with a step. Date.now can
+ * drift from it by seconds or hours after sleep or a clock correction. */
 export const networkTime = () => performance.timeOrigin + performance.now();
 
 /** Local minus remote time. Prefer the least delayed round trip. */

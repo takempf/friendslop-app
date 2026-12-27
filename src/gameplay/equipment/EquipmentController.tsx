@@ -1,3 +1,4 @@
+import { networkTime } from "@/engine/networking/motion";
 import {
   HELD_POSE_PRIORITY,
   HELD_PRESENTATION_PRIORITY,
@@ -195,7 +196,7 @@ export function useEquipmentController({
     const { x, y, z } = body.translation();
     sync.world.emit(HANDLING_CUE, {
       id: `${Date.now()}:${++soundSequence.current}`,
-      time: Date.now() / 1000,
+      time: networkTime() / 1000,
       at: [x, y, z],
       action,
       strength,
