@@ -34,6 +34,7 @@ export function PartlyCloudySky({
   lighting,
   moonSurface,
   sunMask = false,
+  // eslint-disable-next-line no-restricted-syntax -- Sky cycles follow the device clock.
   time = Date.now,
 }: {
   sky: Daylight;

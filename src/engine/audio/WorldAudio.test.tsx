@@ -121,7 +121,7 @@ it("plays handling locally and accepts nearby releases from peers without echoin
     action: "throw",
     strength: 0.7,
   };
-  world.emit(HANDLING_CUE, { ...cue, action: "pickup" });
+  world.emit(HANDLING_CUE, { ...cue, time: cue.time - 3600, action: "pickup" });
   for (const invalid of [
     { action: "explosion" },
     { time: cue.time - 1 },

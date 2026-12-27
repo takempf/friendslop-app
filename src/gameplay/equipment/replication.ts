@@ -39,6 +39,31 @@ export function validSnapshot(value: unknown): value is EntitySnapshot {
         !Array.isArray(s.gameData)))
   );
 }
+/** Loose ammunition never transfers. Keep the chamber, seated count and
+ * bolt state for resume. A recent discharge can span a live pickup, but
+ * has long expired by the time we recover a disconnected owner. */
+export function transferGunData(
+  data: NonNullable<EntitySnapshot["gameData"]>,
+  offsetMs?: number,
+) {
+  const next = { ...data };
+  delete next.swingPhase;
+  delete next.swingAt;
+  delete next.seated;
+  delete next.reloadAt;
+  for (const key of ["lastFire", "boltAt"]) {
+    const stamp = data[key];
+    if (
+      offsetMs !== undefined &&
+      typeof stamp === "number" &&
+      Number.isFinite(stamp)
+    )
+      next[key] = stamp + offsetMs / 1000;
+    else delete next[key];
+  }
+  return next;
+}
+
 /** Preserve free flight and attribution. Release a disconnected grip at rest. */
 export function recoverSnapshot(
   s: OwnedSnapshot,
@@ -46,6 +71,9 @@ export function recoverSnapshot(
 ): OwnedSnapshot {
   return {
     ...s,
+    ...(s.gameData?.ammo !== undefined && !s.gameData.mine
+      ? { gameData: transferGunData(s.gameData) }
+      : {}),
     ownerId,
     ownerVersion: (s.ownerVersion ?? 0) + 1,
     held: false,

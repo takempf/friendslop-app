@@ -1,4 +1,4 @@
-import { networkTime } from "@/engine/networking/motion";
+import { networkTime, ownerAge } from "@/engine/networking/motion";
 import { Quaternion, Vector3 } from "three";
 import { LAB_SCOPE, POOL } from "@/constants/lab";
 import type {
@@ -108,18 +108,18 @@ function impact(
     explosion,
     prop,
     face,
-    owner,
     kind,
     incoming,
   }: SessionRecord,
   shared: ISharedWorld,
   me: number,
+  local: boolean,
 ) {
   if (!point(to) || !point(from)) return;
   const end = new Vector3(...to);
   if (explosion) {
     props.blast(end);
-    if (owner === me) ignite(props, shared, me, end);
+    if (local) ignite(props, shared, me, end);
     return;
   }
   if (!isWeapon(weapon)) return;
@@ -129,12 +129,12 @@ function impact(
   if (typeof prop === "number" && Number.isInteger(prop)) {
     const p = props.part(prop);
     if (p?.model === "explosive" && kind !== "melee") {
-      if (!p.broken && owner === me && end.distanceToSquared(p.position) < 1)
+      if (!p.broken && local && end.distanceToSquared(p.position) < 1)
         ignite(props, shared, me, end, prop);
     } else if (p?.data.panels && kind !== "melee") {
       // Record only confirmed ballistic contacts. The collider identifies
       // the sheet even when the shot entered through an existing hole.
-      if (owner === me && typeof face === "number" && typeof id === "string") {
+      if (local && typeof face === "number" && typeof id === "string") {
         // Fractures stay keyed to the original crate and face, even after
         // that sheet acquires an independent pose and interaction ID.
         const inverse = p.rotation.clone().invert();
@@ -290,12 +290,12 @@ export class PropSession {
         );
       }
     };
-    const onImpact = (cue: SessionRecord) => {
+    const onImpact = (cue: SessionRecord, local: boolean) => {
       // Props and lab surfaces are reset together. Fixed surfaces elsewhere
       // do not carry a lab epoch and have no physical impulse to apply.
       if (cue.labEpoch !== undefined) {
         if (cue.labEpoch !== this.epoch || this.resetPending) return;
-        impact(this.props, cue, shared, this.me);
+        impact(this.props, cue, shared, this.me, local);
       } else if (cue.prop !== undefined) return;
       const { id, weapon, normal, prop, localPoint, to } = cue;
       if (
@@ -342,7 +342,12 @@ export class PropSession {
       }
       this.redraw = true;
     };
-    const receiveBlasts = (live: boolean) => {
+    // Durable records can arrive as a batch. Loading a checkpoint is silent,
+    // while our own transaction must sound even during simulation catch-up.
+    const recent = (owner: number, time: number, ownWrite: boolean) =>
+      (ownWrite && owner === this.me) ||
+      ownerAge(networkTime() / 1000, time, shared.offsetMs(owner)) < 1;
+    const receiveBlasts = (live: boolean, ownWrite = false) => {
       checkReset();
       for (const [id, { origin, vent, owner, time }] of shared.records(
         LAB_SCOPE,
@@ -356,7 +361,6 @@ export class PropSession {
         )
           continue;
         if (this.resetPending) this.rebuild();
-        const age = networkTime() / 1000 - time - shared.offsetMs(owner) / 1000;
         // Same burst on every peer, different even for simultaneous drums
         // or a fresh shot in the same spot after a reset.
         const blast = {
@@ -365,13 +369,13 @@ export class PropSession {
           vent: new Vector3(...vent).normalize(),
           seed: (Math.round(time * 1000) ^ Math.imul(id, 0x9e3779b1)) & 0xffff,
         };
-        if (props.detonate(blast, live && Math.abs(age) < 1)) {
+        if (props.detonate(blast, live && recent(owner, time, ownWrite))) {
           this.moveGrip(id);
           this.dirty = this.redraw = true;
         }
       }
     };
-    const receiveFractures = (live: boolean) => {
+    const receiveFractures = (live: boolean, ownWrite = false) => {
       checkReset();
       if (this.resetPending) this.rebuild();
       for (const record of shared.records(fractures).values()) {
@@ -417,7 +421,6 @@ export class PropSession {
           Math.abs(uv.z - sheet.offset) > sheet.depth / 2 + 0.002
         )
           continue;
-        const age = networkTime() / 1000 - time - shared.offsetMs(owner) / 1000;
         const original = root.body;
         const struck = root.sheets?.find((s) => s.singleFace === face);
         this.props.damagePanel(
@@ -428,7 +431,7 @@ export class PropSession {
           new Vector3(...direction),
           panelDamage[weapon],
           weapon === "blast" ? 15 : shotImpulse(weapon),
-          live && Math.abs(age) < 1,
+          live && recent(owner, time, ownWrite),
           weapon === "blast" ? "blast" : "shot",
         );
         const promoted = original !== root.body;
@@ -447,12 +450,12 @@ export class PropSession {
     receiveFractures(false);
     receive();
     this.stop.push(
-      shared.subscribe(() => receiveBlasts(true), LAB_SCOPE),
-      shared.subscribe(() => receiveFractures(true), fractures),
+      shared.subscribe((local) => receiveBlasts(true, local), LAB_SCOPE),
+      shared.subscribe((local) => receiveFractures(true, local), fractures),
       shared.subscribe(receive, checkpoints),
       shared.listen(IMPACT_SCOPE, onImpact),
-      shared.listen(SHOT_SCOPE, (cue) => {
-        if (cue.explosion) onImpact(cue);
+      shared.listen(SHOT_SCOPE, (cue, local) => {
+        if (cue.explosion) onImpact(cue, local);
       }),
       shared.listen(field, ({ owner, epoch, prop, target, action, charge }) => {
         if (

@@ -1,3 +1,4 @@
+import type { EquippedGun } from "./weapons/gunPose";
 import type { BoltCue } from "@/gameplay/equipment/boltAction";
 import { LAB_SCOPE, inLab } from "@/constants/lab";
 import { GRAVITY } from "@/constants/physics";
@@ -25,6 +26,34 @@ import { RangeTrials } from "./RangeTrials";
 
 /** Owns projectile simulation and sends effects for the local shooter. */
 export class RangeSession extends RangeTrials {
+  // The held-pose pass runs before the meshes. Share its exact preview,
+  // including frames where no physics tick ran.
+  previewGun: EquippedGun | null = null;
+  previewTime = 0;
+  preview(gun: EquippedGun | null, secondsAhead = 0) {
+    this.previewGun = gun;
+    this.previewTime = (gun?.time ?? 0) + secondsAhead;
+  }
+
+  // Live cues use local monotonic seconds. Benchmark playback supplies its
+  // own deterministic clock for both rendering and simulation deadlines.
+  private deadline?: number;
+  private readonly playbackTime?: () => number;
+  constructor(playbackTime?: () => number) {
+    super(playbackTime);
+    this.playbackTime = playbackTime;
+  }
+  effectTime() {
+    return this.playbackTime?.() ?? performance.now() / 1000;
+  }
+  beginStep(deadlineMs: number) {
+    const epoch = (performance.timeOrigin + deadlineMs) / 1000;
+    this.deadline = this.playbackTime ? epoch : deadlineMs / 1000;
+    return epoch;
+  }
+  get emissionTime() {
+    return this.deadline ?? this.effectTime();
+  }
   private readonly segmentStart = new Vector3();
   private readonly segmentDirection = new Vector3();
   shoot(

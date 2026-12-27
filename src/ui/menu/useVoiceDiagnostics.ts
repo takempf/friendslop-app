@@ -5,6 +5,7 @@ import { VoiceStats } from "@/engine/networking/voiceStats";
 import { downloadJson } from "@/utils/downloadJson";
 
 async function sample(sync: IGameSync, stats: VoiceStats) {
+  // eslint-disable-next-line no-restricted-syntax -- Compare against wall timestamps in voice diagnostics.
   const time = Date.now();
   const state = audioManager.getVoiceState();
   const peers = await Promise.all(

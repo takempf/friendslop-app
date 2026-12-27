@@ -1856,6 +1856,8 @@ it("uses a moved barrel's current position to break planks and release their fas
     from: position.clone().addScaledVector(west, -1).toArray(),
     to: position.clone().addScaledVector(west, -0.305).toArray(),
   };
+  shared.receive(IMPACT_SCOPE, { ...hit, id: "forged" });
+  expect(barrel.broken).toBe(false);
   shared.emit(IMPACT_SCOPE, { ...hit, kind: "melee" });
   expect(barrel.broken).toBe(false);
   shared.emit(IMPACT_SCOPE, hit);

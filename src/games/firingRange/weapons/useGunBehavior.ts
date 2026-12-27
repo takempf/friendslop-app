@@ -1,3 +1,4 @@
+import { ownerAge } from "@/engine/networking/motion";
 import { chamberIndex, roundCount } from "@/gameplay/equipment/revolver";
 import { inRange } from "@/constants/range";
 import { gameConfig } from "@/config";
@@ -77,13 +78,16 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
     aimMagnification: (id) => (EQUIPMENT[id].variant === "dragon" ? 2 : 1),
     hold(ctx, position, rotation) {
       const gun =
-        equipped.current?.id === heldEntityRef.current
+        equipped.current?.id === heldEntityRef.current &&
+        equipped.current.ownerVersion ===
+          (ownerVersions.current.get(heldEntityRef.current) ?? 0) &&
+        equipped.current.reset === range.resetWeapon
           ? equipped.current
           : null;
       const def = WEAPONS[EQUIPMENT[heldEntityRef.current].variant!];
+      range.preview(gun, ctx.secondsAhead);
       if (!ctx.delta && gun?.state.revolver)
-        shotAge.current =
-          gun.time + (ctx.secondsAhead ?? 0) - gun.state.lastShot;
+        shotAge.current = range.previewTime - gun.state.lastShot;
       // Every gun clears the pointer, even when the screen isn't focused.
       // Only fixed steps advance the transition. Preview the remainder.
       const rate = screens.hovered ? 1 / 0.16 : -1 / 0.18;
@@ -142,21 +146,20 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
               data.spent,
               def.magazine - fresh.ammo,
             );
-            if (
-              typeof data.lastFire === "number" &&
-              Number.isFinite(data.lastFire)
-            )
-              fresh.nextShot =
-                now +
-                Math.max(
-                  0,
-                  Math.min(
-                    def.interval,
-                    def.interval - (rangeTime - data.lastFire),
-                  ),
-                );
           }
-          fresh.bolt?.resume(fresh, data.boltPhase, now);
+          // A claim rebases the last discharge to this owner's clock once.
+          // Carry the cycling parts through pickup without replaying a shot.
+          const age = ownerAge(rangeTime, data.lastFire);
+          if (age < def.interval) {
+            fresh.lastShot = now - age;
+            if (fresh.revolver) fresh.nextShot = fresh.lastShot + def.interval;
+          }
+          fresh.bolt?.resume(
+            fresh,
+            data.boltPhase,
+            now,
+            ownerAge(rangeTime, data.boltAt),
+          );
         }
         equipped.current = {
           id: ctx.id,
@@ -414,6 +417,8 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           ammo: state.ammo,
           secondary: state.secondary,
         };
+        if (!fired && previous && previous.reset !== range.resetWeapon)
+          delete next.lastFire;
         if (bolt) {
           next.boltPhase = bolt.phase;
           next.boltAt = rangeTime - (now - bolt.since);

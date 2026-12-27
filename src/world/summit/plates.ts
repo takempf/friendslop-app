@@ -1,3 +1,4 @@
+import { ownerAge } from "@/engine/networking/motion";
 import type { ISharedWorld } from "@/engine/networking/ISharedWorld";
 
 export const PLATE_SCOPE = "summit-ceramic:v1";
@@ -18,9 +19,12 @@ export function fractureAge(
   world: ISharedWorld,
   hit: Fracture | undefined,
   now: number,
+  myId: number,
 ) {
-  if (!hit || !Number.isSafeInteger(hit.owner) || !Number.isFinite(hit.time))
-    return Infinity;
-  const age = now - hit.time - world.offsetMs(hit.owner) / 1000;
-  return age < -0.25 ? Infinity : Math.max(0, age);
+  if (!hit || !Number.isSafeInteger(hit.owner)) return Infinity;
+  return ownerAge(
+    now,
+    hit.time,
+    hit.owner === myId ? 0 : world.offsetMs(hit.owner),
+  );
 }

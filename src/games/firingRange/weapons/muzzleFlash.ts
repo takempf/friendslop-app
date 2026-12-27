@@ -151,11 +151,19 @@ export function muzzleFlash(weapon: WeaponId) {
   mesh.name = "Muzzle flash";
   mesh.position.set(0, WEAPONS[weapon].boreY ?? boreY, WEAPONS[weapon].muzzleZ);
   mesh.visible = false;
-  let lastShot = -Infinity;
+  let lastShot = -Infinity,
+    lastAge = Infinity,
+    simulated = false;
   return {
     mesh,
     shadow: muzzleOcclusion(weapon),
-    update(shot: number, age: number) {
+    update(shot: number, age: number, local = false) {
+      // Pickup/drop changes the time base of this same discharge. Only
+      // a new ignition can restart the flash in that transition.
+      if (local !== simulated && lastAge < 0.12 && age >= lastAge - 0.005)
+        lastShot = shot;
+      simulated = local;
+      lastAge = age;
       // A late frame or remote packet can miss the peak. Present it once,
       // but never replay a stale shot on pickup or reconnect.
       const first = shot !== lastShot && age >= 0 && age < 0.12;

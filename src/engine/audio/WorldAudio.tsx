@@ -1,4 +1,4 @@
-import { networkTime } from "@/engine/networking/motion";
+import { networkTime, ownerAge } from "@/engine/networking/motion";
 import { useAfterPhysicsStep, useRapier } from "@react-three/rapier";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState } from "react";
@@ -21,7 +21,6 @@ export function WorldAudio() {
   const { world, rapier } = useRapier();
   const camera = useThree((state) => state.camera);
   const { sync, myId } = useGameSync();
-  const sequence = useRef(0);
   const [contacts] = useState(() => new CollisionSounds());
   useAfterPhysicsStep(() => {
     contacts.step(
@@ -33,7 +32,7 @@ export function WorldAudio() {
         // owner, so forward just their impacts via the expiring cue channel.
         if (gun && sync)
           sync.world.emit(gunContacts, {
-            id: `${Date.now()}:${++sequence.current}`,
+            id: crypto.randomUUID(),
             owner: myId,
             time: networkTime() / 1000,
             at,
@@ -47,11 +46,13 @@ export function WorldAudio() {
   });
   useEffect(() => {
     if (!sync) return;
-    function audible(at: unknown, time: unknown): at is Position {
+    function audible(
+      at: unknown,
+      time: unknown,
+      local: boolean,
+    ): at is Position {
       if (
-        typeof time !== "number" ||
-        !Number.isFinite(time) ||
-        Math.abs(networkTime() / 1000 - time) > 0.45 ||
+        (!local && ownerAge(networkTime() / 1000, time) > 0.45) ||
         !Array.isArray(at) ||
         at.length !== 3 ||
         !at.every(Number.isFinite)
@@ -63,9 +64,9 @@ export function WorldAudio() {
     }
     const stopContacts = sync.world.listen(
       gunContacts,
-      ({ time, at, clip, gain, pitch }) => {
+      ({ time, at, clip, gain, pitch }, local) => {
         if (
-          audible(at, time) &&
+          audible(at, time, local) &&
           isBump(clip) &&
           typeof gain === "number" &&
           gain > 0 &&
@@ -79,9 +80,9 @@ export function WorldAudio() {
     );
     const stopHandling = sync.world.listen(
       HANDLING_CUE,
-      ({ time, at, action, strength }) => {
+      ({ time, at, action, strength }, local) => {
         if (
-          audible(at, time) &&
+          audible(at, time, local) &&
           isHandlingSound(action) &&
           typeof strength === "number" &&
           strength >= 0 &&

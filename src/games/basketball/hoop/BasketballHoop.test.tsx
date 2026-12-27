@@ -449,6 +449,7 @@ it.each([30, 144])(
       );
       expect(received).toHaveBeenCalledWith(
         expect.objectContaining({ end, colorIndex: i === 0 ? 2 : 10 }),
+        true,
       );
       expect(screen.fillRadius.value).toBe(0);
     }

@@ -115,7 +115,8 @@ it("coalesces cues, skips join history, ignores unchanged peers and rejects expi
       (transport.local.playerState as { cues: unknown[] }).cues,
     ).toHaveLength(16);
     effect.mockClear();
-    const now = networkTime();
+    const receiverTime = networkTime();
+    const now = receiverTime + 3600000;
     const packet = {
       name: "guest",
       sent: now,
@@ -144,7 +145,13 @@ it("coalesces cues, skips join history, ignores unchanged peers and rejects expi
     expect(move).toHaveBeenCalledOnce();
     transport.change({ updated: [id] });
     expect(sound).toHaveBeenCalledOnce();
-    expect(effect).toHaveBeenCalledOnce();
+    expect(effect).toHaveBeenCalledExactlyOnceWith(
+      {
+        id: 5,
+        time: expect.closeTo((now + sync.world.offsetMs(id)) / 1000, 5),
+      },
+      false,
+    );
     packet.sent++;
     transport.change({ updated: [id] });
     expect(sound).toHaveBeenCalledOnce();

@@ -84,6 +84,8 @@ export function isTrial(t: Trial) {
     t.start < t.end &&
     Number.isInteger(t.mode) &&
     !!mode &&
+    t.end - t.start <=
+      mode.seconds + (t.status === "passed" ? 1.5 : 0) + 0.001 &&
     Array.isArray(t.bests) &&
     t.bests.length === RANGE_MODES.length &&
     t.bests.every(
@@ -177,6 +179,7 @@ export function activeTrial(
   for (const t of records)
     if (
       (t.status === "active" || t.status === "passed") &&
+      t.start <= now + COUNTDOWN + 0.25 &&
       now < t.end &&
       connected.has(t.owner) &&
       (!winner ||

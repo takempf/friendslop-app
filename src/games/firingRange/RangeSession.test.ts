@@ -409,3 +409,45 @@ it.each(["practice", "trial"])(
     doc.destroy();
   },
 );
+
+it("does not reserve practice for a far-future trial before clock sync", () => {
+  const owner = setup(1),
+    guest = setup(2);
+  owner.session.start("falcon9", 0, 3600, bay);
+  Y.applyUpdate(guest.doc, Y.encodeStateAsUpdate(owner.doc));
+  guest.session.update(4, bay, "falcon9");
+  expect(guest.session.lane).toBeUndefined();
+  guest.world.clock.observe(1, 3604000, 4000);
+  guest.session.update(4.1, bay, "falcon9");
+  expect(guest.session.lane?.owner).toBe(1);
+  guest.session.setConnected([2]);
+  guest.session.update(4.2, bay, "falcon9");
+  expect(guest.session.shoot(bay, downrange, 100, 4.2, "falcon9")).toBeTruthy();
+});
+
+it("does not resurrect a reset lane when a bullet arrives before the next update", () => {
+  const { session, world } = setup();
+  session.start("falcon9", 0, 0, bay);
+  session.update(4, bay, "falcon9");
+  world.reset(RANGE_SCOPE);
+  session.shoot(bay, downrange, 100, 4, "falcon9");
+  expect(world.records(RANGE_SCOPE).size).toBe(0);
+});
+
+it("rejects a stale active record whose end would lock the lane for hours", () => {
+  const { session, world } = setup();
+  session.start("kestrel", 0, 0, bay);
+  const broken = { ...session.mine!, owner: 2, end: 36000 };
+  world.reset(RANGE_SCOPE);
+  world.setRecord(RANGE_SCOPE, 2, broken);
+  session.update(3600, bay, "kestrel");
+  expect(session.lane).toBeUndefined();
+});
+
+it("never translates the shooter's own practice damage using a peer estimate", () => {
+  const { session, world } = setup();
+  session.shoot(bay, downrange, 100, 4, "falcon9");
+  world.clock.observe(1, 4000, 3604000);
+  expect(session.target(0, 4.1).visible).toBe(false);
+  expect(session.target(0, 4 + REPAIR_SECONDS).visible).toBe(true);
+});

@@ -51,6 +51,7 @@ interface EspnScoreboardResponse {
 }
 
 function todayDateParam(): string {
+  // eslint-disable-next-line no-restricted-syntax -- The schedule uses the local calendar date.
   const d = new Date();
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");

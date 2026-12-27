@@ -412,7 +412,7 @@ it("aligns launch and moving tracers with the held barrel, including recoil on t
         ? { normal: [0, 0, 1] }
         : { worldNormal: [0, 0, 1], normal: [1, 0, 0], localPoint: [0, 0, 0] }),
     };
-    sync.world.receive(IMPACT_SCOPE, contact);
+    sync.world.emit(IMPACT_SCOPE, contact);
     sync.world.receive(IMPACT_SCOPE, contact);
     expect(audioManager.playImpact).toHaveBeenLastCalledWith(to, surface, true);
   }
@@ -592,5 +592,165 @@ it("keeps rimmed cases through firing and ejects exactly the spent chambers once
   expect(audioManager.playReload).toHaveBeenCalledExactlyOnceWith(
     eye.toArray(),
     "eject",
+  );
+});
+
+it("hears and shows a local hit regardless of timestamp, and doesn't trust a peer's owner field", async () => {
+  vi.clearAllMocks();
+  onTestFinished(() => {
+    vi.clearAllMocks();
+  });
+  const mount = await createPhysicsScene();
+  const { scene, advance } = await mount(
+    <FiringRangeProvider now={() => 100}>
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  advance(0);
+  const cue = {
+    id: "clock-test",
+    owner: -1,
+    time: 100,
+    to: [0, 1, -2],
+    kind: "bullseye",
+  };
+  sync.world.emit(IMPACT_SCOPE, { ...cue, time: -3500 });
+  advance(0.01);
+  expect(audioManager.playTargetHit).toHaveBeenCalledExactlyOnceWith(
+    cue.to,
+    true,
+    true,
+  );
+  expect((scene.getObjectByName("range:impacts") as InstancedMesh).count).toBe(
+    1,
+  );
+  for (const time of [NaN, Infinity, undefined, "100", 101, 99])
+    sync.world.receive(IMPACT_SCOPE, { ...cue, time, id: String(time) });
+  const remote = { ...cue, id: "remote-test" };
+  sync.world.receive(IMPACT_SCOPE, remote);
+  sync.world.receive(IMPACT_SCOPE, remote);
+  expect(audioManager.playTargetHit).toHaveBeenCalledTimes(2);
+  expect(audioManager.playTargetHit).toHaveBeenLastCalledWith(
+    cue.to,
+    true,
+    false,
+  );
+});
+
+it.each([-3600, 3600])(
+  "translates a peer %i seconds away exactly once for hits, shots and reloads",
+  async (skew) => {
+    vi.clearAllMocks();
+    const peer = new Y.Doc();
+    const sender = new SharedWorld(peer, (scope, cue) =>
+      sync.world.receive(scope, cue, 7),
+    );
+    sync.world.clock.observe(7, (100 + skew) * 1000, 100000);
+    onTestFinished(() => {
+      peer.destroy();
+      sync.world.clock.remove(7);
+      vi.clearAllMocks();
+    });
+    const mount = await createPhysicsScene();
+    const { advance, scene } = await mount(
+      <FiringRangeProvider now={() => 100.04}>
+        <RangeEffects />
+      </FiringRangeProvider>,
+    );
+    advance(0);
+    const shot = {
+      id: "ordered",
+      owner: 1,
+      from: [0, 1, 0],
+      time: 100 + skew,
+      weapon: "kestrel",
+      velocity: [0, 0, -380],
+    };
+    const hit = {
+      ...shot,
+      to: [0, 1, -10],
+      kind: "target",
+      time: shot.time + 0.03,
+    };
+    const action = { ...shot, id: "reload", action: "shut" };
+    for (let i = 0; i < 2; i++) {
+      sender.emit(IMPACT_SCOPE, hit);
+      sender.emit(SHOT_SCOPE, shot);
+      sender.emit(RELOAD_SCOPE, action);
+    }
+    advance(0.01);
+    expect(audioManager.playTargetHit).toHaveBeenCalledExactlyOnceWith(
+      hit.to,
+      false,
+      false,
+    );
+    expect(audioManager.playWeaponSound).toHaveBeenCalledExactlyOnceWith(
+      shot.from,
+      "revolver",
+    );
+    expect(audioManager.playReload).toHaveBeenCalledExactlyOnceWith(
+      shot.from,
+      "shut",
+    );
+    expect(
+      (scene.getObjectByName("range:impacts") as InstancedMesh).count,
+    ).toBe(1);
+    expect((scene.getObjectByName("range:trails") as InstancedMesh).count).toBe(
+      1,
+    );
+  },
+);
+
+it("keeps a local volley, reload, casing, melee and hit through clock jumps and a stalled draw", async () => {
+  vi.clearAllMocks();
+  onTestFinished(() => {
+    vi.clearAllMocks();
+  });
+  const mount = await createPhysicsScene();
+  let local = 1;
+  const { advance, scene } = await mount(
+    <FiringRangeProvider now={() => local}>
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  advance(0);
+  const from = [0, 1.6, 0],
+    to = [0, 1, -3];
+  for (const jump of [-3600, -20, 0.6, 20, 3600]) {
+    const shot = {
+      id: "shot" + jump,
+      time: local + jump,
+      weapon: "falcon9",
+      from,
+      velocity: [0, 0, -350],
+    };
+    sync.world.emit(SHOT_SCOPE, shot);
+    sync.world.emit(RELOAD_SCOPE, { ...shot, id: "reload" + jump });
+    sync.world.emit(IMPACT_SCOPE, { ...shot, to, kind: "target" });
+    sync.world.emit(IMPACT_SCOPE, {
+      ...shot,
+      id: "melee" + jump,
+      to,
+      kind: "melee",
+      surface: "steel",
+    });
+  }
+  local += 0.4;
+  advance(0.4);
+  expect(audioManager.playWeaponSound).toHaveBeenCalledTimes(5);
+  expect(audioManager.playTargetHit).toHaveBeenCalledTimes(5);
+  expect(audioManager.playBump).toHaveBeenCalledTimes(5);
+  expect(audioManager.playReload).toHaveBeenCalledTimes(5);
+  expect((scene.getObjectByName("range:impacts") as InstancedMesh).count).toBe(
+    10,
+  );
+  expect((scene.getObjectByName("range:trails") as InstancedMesh).count).toBe(
+    0,
+  );
+  expect((scene.getObjectByName("range:brass") as InstancedMesh).count).toBe(5);
+  local += 0.2;
+  advance(0.6);
+  expect((scene.getObjectByName("range:impacts") as InstancedMesh).count).toBe(
+    0,
   );
 });

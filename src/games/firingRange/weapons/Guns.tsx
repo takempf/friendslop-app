@@ -1,3 +1,5 @@
+import { ownerAge } from "@/engine/networking/motion";
+import { CLIP_RELOAD, OPEN_SECONDS } from "@/gameplay/equipment/boltAction";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
@@ -67,6 +69,7 @@ function Gun({
     outline,
     heldEntityRef,
     ownerIds,
+    ownerVersions,
   } = useEquipment();
   const range = useRangeSession();
   const model = parts[weapon];
@@ -105,31 +108,35 @@ function Gun({
       return prewarmImpact(parts.muzzleLights.lights[0], flash.mesh);
   }, [id, parts, flash]);
   useFrame(({ camera }) => {
-    const now = range.now();
-    const data = entityGameData.current.get(id);
-    const owner = ownerIds.current.get(id);
-    const correction =
+    const local = heldEntityRef.current === id;
+    const preview = range.previewGun;
+    const state =
+      local &&
+      preview?.id === id &&
+      preview.ownerVersion === (ownerVersions.current.get(id) ?? 0) &&
+      preview.reset === range.resetWeapon
+        ? preview.state
+        : undefined;
+    const data = state ? undefined : entityGameData.current.get(id);
+    const owner = data && ownerIds.current.get(id);
+    const offset =
       owner !== undefined && owner !== range.myId
-        ? (range.world?.offsetMs(owner) ?? 0) / 1000
+        ? (range.world?.offsetMs(owner) ?? 0)
         : 0;
-    const shot = typeof data?.lastFire === "number" ? data.lastFire : -Infinity;
-    const age = now - shot - correction;
-    const intensity = flash.update(shot, age);
+    const now = state ? range.previewTime : range.now();
+    const shot =
+      state?.lastShot ??
+      (typeof data?.lastFire === "number" ? data.lastFire : -Infinity);
+    const age = state ? now - shot : ownerAge(now, shot, offset);
+    const intensity = flash.update(shot, age, !!state);
     if (intensity > 0)
-      parts.muzzleLights.emit(
-        flash,
-        intensity,
-        camera.position,
-        heldEntityRef.current === id,
-      );
+      parts.muzzleLights.emit(flash, intensity, camera.position, local);
     if (body.current) {
       const mesh = body.current;
       const distance = mesh
         .getWorldPosition(position)
         .distanceToSquared(camera.position);
-      const near =
-        heldEntityRef.current === id ||
-        distance < (mesh.geometry === model.body ? 49 : 36);
+      const near = local || distance < (mesh.geometry === model.body ? 49 : 36);
       mesh.geometry = near ? model.body : model.distant;
       if (slide.current) slide.current.visible = near;
       if (hammer.current) hammer.current.visible = near;
@@ -139,48 +146,55 @@ function Gun({
       slide.current.position.z = travel;
       hammer.current.rotation.x = hammerAngle(travel);
     }
+    const held =
+      local ||
+      bodyRefs.current[id]?.collider(0).collisionGroups() ===
+        HELD_BALL_COLLISION_GROUPS;
     if (revolver) {
-      const local = heldEntityRef.current === id;
       revolver.update(
         camera.position,
         local,
-        local ||
-          bodyRefs.current[id]?.collider(0).collisionGroups() ===
-            HELD_BALL_COLLISION_GROUPS,
+        held,
         age,
-        now - correction,
+        now,
         data,
+        state,
+        offset,
       );
     } else if (boltRig) {
-      const local = heldEntityRef.current === id;
-      const boltAge =
-        typeof data?.boltAt === "number" ? now - data.boltAt - correction : 0;
+      const phase = state?.bolt?.phase ?? data?.boltPhase;
+      const boltAge = state?.bolt
+        ? now - state.bolt.since
+        : ownerAge(now, data?.boltAt, offset);
+      const ammo =
+        state?.ammo ??
+        (typeof data?.ammo === "number" ? data.ammo : WEAPONS[weapon].magazine);
+      const stale =
+        phase !== "open" &&
+        boltAge > (phase === "clip" ? CLIP_RELOAD.ready : OPEN_SECONDS) + 0.25;
       boltRig.update(
         camera.position,
         local,
         age,
-        data?.boltPhase,
-        boltAge,
-        local ||
-          bodyRefs.current[id]?.collider(0).collisionGroups() ===
-            HELD_BALL_COLLISION_GROUPS,
-        typeof data?.ammo === "number" ? data.ammo : 0,
+        stale ? (ammo ? "ready" : "open") : phase,
+        stale ? 0 : boltAge,
+        held,
+        ammo,
       );
     } else if (automatic) {
-      const local = heldEntityRef.current === id;
       // A drop keeps the ammunition record, but cancels the reload pose.
-      const started = data?.reloadAt;
-      const reloading =
-        typeof started === "number" &&
-        Number.isFinite(started) &&
-        (local ||
-          bodyRefs.current[id]?.collider(0).collisionGroups() ===
-            HELD_BALL_COLLISION_GROUPS);
+      const duration = WEAPONS[weapon].reloadSeconds;
+      const elapsed = state
+        ? state.reloadUntil
+          ? duration - (state.reloadUntil - now)
+          : -1
+        : ownerAge(now, data?.reloadAt, offset);
+      const reloading = held && elapsed >= 0 && elapsed < duration;
       automatic.update(
         camera.position,
         local,
         age,
-        reloading ? now - started - correction : -1,
+        reloading ? elapsed : -1,
         data?.mine === true ? now : undefined,
       );
     }

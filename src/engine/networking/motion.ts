@@ -7,6 +7,15 @@ export const frameBlend = (dt: number, factor = 0.2) =>
  * drift from it by seconds or hours after sleep or a clock correction. */
 export const networkTime = () => performance.timeOrigin + performance.now();
 
+/** Age in local seconds. Offset is local minus owner in milliseconds (zero
+ * until sync, or for cues already translated at receipt). Allow a little
+ * clock jitter. An impossible age is past every animation, never frame zero. */
+export function ownerAge(now: number, stamp: unknown, offsetMs = 0) {
+  if (typeof stamp !== "number") return Infinity;
+  const age = now - stamp - offsetMs / 1000;
+  return Number.isFinite(age) && age >= -0.25 ? Math.max(0, age) : Infinity;
+}
+
 /** Local minus remote time. Prefer the least delayed round trip. */
 export class PeerClock {
   private peers = new Map<
@@ -15,7 +24,12 @@ export class PeerClock {
   >();
   observe(id: number, sent: number, received: number, echo?: [number, number]) {
     const prev = this.peers.get(id);
-    if (!Number.isFinite(sent) || (prev && sent <= prev.sent)) return false;
+    if (
+      !Number.isFinite(received) ||
+      !Number.isFinite(sent) ||
+      (prev && sent <= prev.sent)
+    )
+      return false;
     let offset = prev?.offset ?? received - sent,
       rtt = prev?.rtt ?? Infinity;
     if (echo) {

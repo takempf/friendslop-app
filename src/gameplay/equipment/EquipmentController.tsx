@@ -190,12 +190,11 @@ export function useEquipmentController({
     cancelCharge();
   }
 
-  const soundSequence = useRef(0);
   function sound(body: RapierRigidBody, action: HandlingSound, strength = 1) {
     if (!sync) return;
     const { x, y, z } = body.translation();
     sync.world.emit(HANDLING_CUE, {
-      id: `${Date.now()}:${++soundSequence.current}`,
+      id: crypto.randomUUID(),
       time: networkTime() / 1000,
       at: [x, y, z],
       action,
@@ -298,10 +297,11 @@ export function useEquipmentController({
     toolView.projectionMatrix.copy(view?.projection ?? camera.projectionMatrix);
     const { buttons } = command.frame;
     const firing =
-      action === "fire" ||
-      (!action &&
-        !screenTrigger.current &&
-        (buttons.fire || buttons.chargeThrow));
+      active &&
+      (action === "fire" ||
+        (!action &&
+          !screenTrigger.current &&
+          (buttons.fire || buttons.chargeThrow)));
     // A quick shot still leaves the aimed barrel on its original input tick.
     if (firing) heldPose.current.finishPickup();
     behavior.use({
@@ -384,6 +384,7 @@ export function useEquipmentController({
     sprinting = false,
     supplied?: number | void,
   ) {
+    if (!active && EQUIPMENT[heldEntityRef.current]?.kind !== "gun") return;
     releasedVisual.current = -1;
     if (command.cancelled || heldItem() !== chargingId.current) cancelCharge();
     const { frame, transitions } = command;
@@ -406,6 +407,7 @@ export function useEquipmentController({
     // Each held tool receives exactly one elapsed step, including catch-up.
     let advancedTool = -1;
     for (const edge of transitions) {
+      if (!active) break;
       const { action, down, context } = edge;
       if (down && (action === "fire" || action === "chargeThrow"))
         screenTrigger.current = context?.kind === "screen";
@@ -503,7 +505,7 @@ export function useEquipmentController({
     const id = heldEntityRef.current;
     const body = bodyRefs.current[id];
     if (chargingId.current !== heldItem()) cancelCharge();
-    if (active && body) {
+    if (body && (active || EQUIPMENT[id].kind === "gun")) {
       // Even a frame with no physics step must follow the current eye. Zero
       // elapsed time keeps dribbling, sounds and wind-up on the physics clock.
       pose(

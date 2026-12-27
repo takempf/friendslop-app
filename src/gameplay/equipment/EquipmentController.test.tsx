@@ -70,10 +70,10 @@ let world: RAPIER.World;
 let props: PropSession | undefined;
 const pullTarget = new Vector3(14.1, 1.6, -32);
 let timeline: InputTimeline<EquipmentIntent>;
-function Fixture() {
+function Fixture({ active = true }: { active?: boolean }) {
   const state = useEquipment();
   const step = useEquipmentController({
-    active: true,
+    active,
     behaviors,
     lastGroundPos: { current: [0, 0] },
     phase: { current: 0 },
@@ -550,6 +550,35 @@ describe("equipment input routing", () => {
     expect(calls.map((c) => c.manualAim)).toEqual([true, true, true, false]);
     for (const c of calls.slice(0, 3)) expect(c.direction.z).toBeCloseTo(-1, 5);
     expect(calls[3].direction.x).toBeCloseTo(-1, 5);
+  });
+
+  it("keeps a held gun advancing without menu input during a 400 ms hitch", async () => {
+    targetGun();
+    tap("KeyE");
+    tick();
+    const use = vi.mocked(behaviors.gun.use!);
+    use.mockClear();
+    await act(async () =>
+      root.render(
+        <EquipmentProvider>
+          <Fixture active={false} />
+        </EquipmentProvider>,
+      ),
+    );
+    key("KeyQ", true);
+    tap("KeyR");
+    tap("KeyE");
+    tick(0.4);
+    expect(use).toHaveBeenCalledTimes(24);
+    for (const [i, [ctx]] of use.mock.calls.entries()) {
+      expect(ctx).toMatchObject({
+        tick: i + 2,
+        firing: false,
+        firePressed: false,
+        reloadPressed: false,
+        secondaryPressed: false,
+      });
+    }
   });
 
   it("cancels a queued shot at menu entry and waits for a held trigger to go neutral", () => {

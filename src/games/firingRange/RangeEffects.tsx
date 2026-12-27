@@ -1,3 +1,4 @@
+import { ownerAge } from "@/engine/networking/motion";
 import { kestrel } from "@/assets/models/sceneModels";
 import { roundCount } from "@/gameplay/equipment/revolver";
 import { useRapier } from "@react-three/rapier";
@@ -44,8 +45,16 @@ type Effect = {
   impact?: Vector3;
   spray?: ReturnType<typeof impactSpray>;
   pendingChunks?: boolean;
+  impactAt?: number;
   explosion: boolean;
 };
+// The first frame after a hitch can be later than the entire impact effect.
+// Start local feedback on that draw without extending the tracer past contact.
+function impactAge(fx: Effect, now: number) {
+  const start = fx.impact ? (fx.impactAt ??= now) : fx.stop;
+  return now - start;
+}
+
 function point(value: unknown): value is [number, number, number] {
   return (
     Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
@@ -111,29 +120,36 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
       active.set(id, item);
       return item;
     }
+    // Remote cues have already crossed into our epoch at the bus boundary.
+    // Local cues always sound. Backdate motion to the actual firing tick.
+    function cueAge(local: boolean, stamp: unknown) {
+      return local ? 0 : ownerAge(range.now(), stamp);
+    }
     const start = world.listen(
       SHOT_SCOPE,
-      ({
-        id,
-        time,
-        from,
-        velocity,
-        right,
-        shooterVelocity,
-        weapon,
-        explosion,
-      }) => {
+      (
+        {
+          id,
+          time: stamp,
+          from,
+          velocity,
+          right,
+          shooterVelocity,
+          weapon,
+          explosion,
+        },
+        local,
+      ) => {
+        const age = cueAge(local, stamp);
         if (
           typeof id !== "string" ||
-          typeof time !== "number" ||
-          !Number.isFinite(time) ||
+          age > 0.5 ||
           !point(from) ||
           !isWeapon(weapon) ||
           (!explosion && !point(velocity))
         )
           return;
-        const age = range.now() - time;
-        if (Math.abs(age) > 0.5) return;
+        const time = local ? range.emissionTime : range.effectTime() - age;
         const item = effect(id);
         if (item.start !== undefined) return;
         item.start = time;
@@ -141,6 +157,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         item.explosion = explosion === true;
         if (item.explosion) {
           item.impact = item.origin;
+          if (!local) item.impactAt = time;
           item.stop = time;
         } else if (point(velocity)) {
           item.velocity.fromArray(velocity);
@@ -178,31 +195,33 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
     );
     const reload = world.listen(
       RELOAD_SCOPE,
-      ({
-        id,
-        time,
-        from,
-        weapon,
-        action,
-        forward,
-        right,
-        shooterVelocity,
-        spent,
-      }) => {
+      (
+        {
+          id,
+          time: stamp,
+          from,
+          weapon,
+          action,
+          forward,
+          right,
+          shooterVelocity,
+          spent,
+        },
+        local,
+      ) => {
+        const age = cueAge(local, stamp);
         if (
-          typeof time !== "number" ||
-          !Number.isFinite(time) ||
-          Math.abs(range.now() - time) > actionWindow ||
+          age > actionWindow ||
           !point(from) ||
           !isWeapon(weapon) ||
           cameraPosition.current.distanceToSquared(head.fromArray(from)) >= 400
         )
           return;
+        if (typeof id !== "string" || active.has(id)) return;
+        const time = local ? range.emissionTime : range.effectTime() - age;
+        effect(id).stop = time + actionWindow;
         if (weapon !== "b36" && weapon !== "kestrel")
           return audioManager.playReload(from, weapon === "falcon9");
-        if (typeof id !== "string" || active.has(id)) return;
-        // Tag the short-lived action as seen even if its packet is repeated.
-        effect(id).stop = time + actionWindow;
         if (action === "eject" && point(forward) && point(right)) {
           const count = weapon === "kestrel" ? roundCount(spent) : 1;
           if (!count) return;
@@ -230,31 +249,27 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
     );
     const stop = world.listen(
       IMPACT_SCOPE,
-      ({
-        id,
-        owner,
-        time,
-        to,
-        kind,
-        surface,
-        weapon,
-        incoming,
-        worldNormal,
-        normal,
-        localPoint,
-      }) => {
-        if (
-          typeof id !== "string" ||
-          typeof time !== "number" ||
-          !Number.isFinite(time) ||
-          !point(to) ||
-          Math.abs(range.now() - time) > 0.5
-        )
-          return;
+      (
+        {
+          id,
+          time: stamp,
+          to,
+          kind,
+          surface,
+          weapon,
+          incoming,
+          worldNormal,
+          normal,
+          localPoint,
+        },
+        local,
+      ) => {
+        const age = cueAge(local, stamp);
+        if (typeof id !== "string" || age > 0.5 || !point(to)) return;
         const item = effect(id);
         // Play once per confirmed impact, even when a frame spans several shots.
         if (item.impact) return;
-        const local = owner === range.myId;
+        const time = local ? range.emissionTime : range.effectTime() - age;
         const validSurface = surface === undefined || isImpactSurface(surface);
         if (kind === "target" || kind === "bullseye") {
           audioManager.playTargetHit(to, kind === "bullseye", local);
@@ -269,6 +284,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           else audioManager.playImpact(to, material, local);
         }
         item.stop = time;
+        if (!local) item.impactAt = time;
         item.impact = new Vector3(...to);
         const outward = worldNormal ?? (localPoint ? undefined : normal);
         if (!kind && point(incoming) && point(outward) && validSurface) {
@@ -293,9 +309,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
     if (!streaks || !sparks) return;
     streaks.count = sparks.count = 0;
     particles.begin();
-    // Sample the same clock as the muzzle flash and slide, including the
-    // partial frame immediately after launch, before the barrel kicks up.
-    const now = range.now();
+    const now = range.effectTime();
     casings.advance(
       now,
       (point, speed, pitch) => audioManager.playCasing(point, speed, pitch),
@@ -303,21 +317,22 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
       rimmed.current ?? undefined,
     );
     for (const [id, fx] of effects.current) {
+      const age = impactAge(fx, now);
       const duration = fx.spray?.lifetime ?? (fx.explosion ? 0.45 : 0.105);
-      if (now >= fx.stop + duration) {
+      if (age >= duration) {
         effects.current.delete(id);
         continue;
       }
-      if (now >= fx.stop && fx.impact && fx.spray) {
+      if (age >= 0 && fx.impact && fx.spray) {
         if (fx.pendingChunks) {
           chunks.strike(fx.impact, fx.spray);
           effects.current.set(id, { ...fx, pendingChunks: false });
         }
-        particles.emit(fx.impact, now - fx.stop, fx.spray);
-      } else if (now >= fx.stop && fx.impact) {
+        particles.emit(fx.impact, age, fx.spray);
+      } else if (age >= 0 && fx.impact) {
         transform.position.copy(fx.impact);
         transform.scale.setScalar(
-          (fx.explosion ? 2 : 0.085) * (1 - (now - fx.stop) / duration),
+          (fx.explosion ? 2 : 0.085) * (1 - age / duration),
         );
         transform.updateMatrix();
         sparks.setMatrixAt(sparks.count++, transform.matrix);

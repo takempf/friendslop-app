@@ -6,7 +6,7 @@ import {
   type OwnedSnapshot,
 } from "@/gameplay/equipment/replication";
 
-import type { ISharedWorld, SessionRecord } from "./ISharedWorld";
+import type { CueListener, ISharedWorld, SessionRecord } from "./ISharedWorld";
 
 /** Durable checkpoints and game-scoped records. Awareness carries live motion;
  * this document carries sleeping objects, late-join state and trial results. */
@@ -19,7 +19,7 @@ export class SharedWorld implements ISharedWorld {
   private sessions: Y.Map<SessionRecord>;
   private epochs: Y.Map<string>;
   private awards: Y.Map<{ player: number; points: number }>;
-  private listeners = new Map<string, Set<(cue: SessionRecord) => void>>();
+  private listeners = new Map<string, Set<CueListener>>();
   private send?: (scope: string, cue: SessionRecord) => void;
   constructor(
     privateDoc: Y.Doc,
@@ -79,7 +79,7 @@ export class SharedWorld implements ISharedWorld {
     });
     return result;
   }
-  subscribe(callback: () => void, scope?: string): () => void {
+  subscribe(callback: (local: boolean) => void, scope?: string): () => void {
     const records = (event: Y.YMapEvent<SessionRecord>) => {
       if (
         !scope ||
@@ -87,21 +87,24 @@ export class SharedWorld implements ISharedWorld {
           k.startsWith(scope + ":" + this.epoch(scope) + ":"),
         )
       )
-        callback();
+        callback(event.transaction.local);
     };
     const epoch = (event: Y.YMapEvent<string>) => {
-      if (!scope || event.keysChanged.has(scope)) callback();
+      if (!scope || event.keysChanged.has(scope))
+        callback(event.transaction.local);
     };
     this.sessions.observe(records);
     this.epochs.observe(epoch);
-    if (scope === "scores") this.awards.observe(callback);
+    const awards = (_: unknown, transaction: Y.Transaction) =>
+      callback(transaction.local);
+    if (scope === "scores") this.awards.observe(awards);
     return () => {
       this.sessions.unobserve(records);
       this.epochs.unobserve(epoch);
-      if (scope === "scores") this.awards.unobserve(callback);
+      if (scope === "scores") this.awards.unobserve(awards);
     };
   }
-  listen(scope: string, callback: (cue: SessionRecord) => void) {
+  listen(scope: string, callback: CueListener) {
     const set = this.listeners.get(scope) ?? new Set();
     this.listeners.set(scope, set);
     set.add(callback);
@@ -110,11 +113,16 @@ export class SharedWorld implements ISharedWorld {
       if (!set.size) this.listeners.delete(scope);
     };
   }
-  receive(scope: string, cue: SessionRecord) {
-    this.listeners.get(scope)?.forEach((cb) => cb(cue));
+  receive(scope: string, cue: SessionRecord, sender?: number) {
+    // Translate once using the transport identity, never the claimed owner.
+    const event =
+      sender !== undefined && typeof cue.time === "number"
+        ? { ...cue, time: cue.time + this.offsetMs(sender) / 1000 }
+        : cue;
+    this.listeners.get(scope)?.forEach((cb) => cb(event, false));
   }
   emit(scope: string, cue: SessionRecord) {
-    this.receive(scope, cue);
+    this.listeners.get(scope)?.forEach((cb) => cb(cue, true));
     this.send?.(scope, cue);
   }
   award(round: string, id: string, player: number, points: number) {

@@ -249,6 +249,7 @@ it.each([
         end: 1,
         points: 3,
       }),
+      false,
     );
     expect(observed.at(-1)?.gameData).toBeUndefined();
     expect(publish.mock.calls.length).toBeLessThanOrEqual(20);

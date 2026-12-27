@@ -70,7 +70,7 @@ const burst: Key[] = [
   ...tap(1055, "KeyR"),
 ];
 const epochMs = 1_800_000_000_000;
-const rates = [30, 60, 120, 144, 240];
+const rates = [20, 30, 60, 120, 144, 240];
 
 async function replay(
   weapon: WeaponId,
@@ -334,6 +334,10 @@ async function replay(
     }
     camera.updateMatrixWorld();
     advance(ms / 1000 + 1e-6);
+    // A peer joining on the seating tick must recover that round even if
+    // the owner disconnects before the next presence update.
+    if (weapon === "b36" && reloads.at(-1) === tick)
+      expect(replica.getEntities().get(id)?.gameData?.ammo).toBe(lastAmmo);
     const view = displayCamera(camera);
     if (view !== camera)
       maxViewKick = Math.max(

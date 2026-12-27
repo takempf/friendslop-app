@@ -94,7 +94,7 @@ function useBackboard({ end, rim }: Hoop, sky?: Daylight) {
         contacts.current.add(id);
         const shot = entityGameData.current.get(id);
         world.emit(BACKBOARD_CUE, {
-          id: `${end}:${id}:${Date.now()}`,
+          id: crypto.randomUUID(),
           round: shot?.round ?? world.epoch("scores"),
           shooter: shot?.shooter ?? myId,
           colorIndex: shot ? shot.colorIndex : myColorIndex,

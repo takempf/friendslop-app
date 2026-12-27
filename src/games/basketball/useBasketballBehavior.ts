@@ -126,7 +126,7 @@ export function useBasketballBehavior(
         ];
         audioManager.playBounceSound(bouncePos, "floor", impactSpeed);
         broadcastSoundEvent({
-          id: (Date.now() * 1000 + Math.random() * 1000) | 0,
+          id: (Math.random() * 2 ** 32) | 0,
           pos: bouncePos,
           surface: "floor",
           speed: impactSpeed,

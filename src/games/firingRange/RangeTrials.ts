@@ -72,8 +72,9 @@ export class RangeTrials {
           this.cache.delete(id);
           continue;
         }
+        if (id === this.myId) continue;
         const shift = (this.world?.offsetMs(id) ?? 0) / 1000;
-        if (id !== this.myId) this.offsets.set(id, shift);
+        this.offsets.set(id, shift);
         if (shift)
           this.cache.set(id, {
             ...t,
@@ -94,7 +95,14 @@ export class RangeTrials {
       this.stop?.();
       this.cache = undefined;
       this.practice = undefined;
+      let epoch = world?.epoch(RANGE_SCOPE);
       const stopTrials = world?.subscribe(() => {
+        // Bullet contacts resolve before update(). A reset must invalidate
+        // the old scoring lane immediately, even between those two steps.
+        if (epoch !== world.epoch(RANGE_SCOPE)) {
+          epoch = world.epoch(RANGE_SCOPE);
+          this.lane = undefined;
+        }
         this.cache = undefined;
       }, RANGE_SCOPE);
       const stopPractice = world?.subscribe(() => {
@@ -236,7 +244,7 @@ export class RangeTrials {
       this.practice ??= this.world.records<PracticeHit>(PLATE_SCOPE);
       const hit = this.practice.get(TARGETS[index].plateId);
       if (!hit) return target;
-      const age = fractureAge(this.world, hit, now);
+      const age = fractureAge(this.world, hit, now, this.myId);
       // Partial damage lasts until the face breaks. Only then start the
       // shared repair clock, including for older break-only records.
       if (hit.damage === undefined || hit.damage === TARGET_HP) {

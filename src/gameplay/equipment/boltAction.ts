@@ -50,10 +50,14 @@ export class BoltAction {
 
   // A transfer discards loose rounds. Finish a spent shot once, or close
   // over the rounds already seated before the rifle changed hands.
-  resume(state: WeaponState, phase: unknown, now: number) {
-    if (phase === "extract") this.enter("extract", now);
+  resume(state: WeaponState, phase: unknown, now: number, age = Infinity) {
+    if (phase === "extract" && age <= OPEN_SECONDS)
+      this.enter("extract", now - age);
     else if (!state.ammo) this.enter("open", now);
-    else if (phase && phase !== "ready") this.enter("close", now);
+    else if (phase === "close" || phase === "extract") {
+      const closing = phase === "close" ? age : age - OPEN_SECONDS;
+      if (closing < CLOSE_SECONDS) this.enter("close", now - closing);
+    } else if (phase && phase !== "ready") this.enter("close", now);
   }
 
   reload(state: WeaponState, def: WeaponDefinition, now: number) {

@@ -840,3 +840,72 @@ it("fires from the retracted barrel shown between ticks, on the player's side of
     if (frame === 6) expect(origin.distanceTo(muzzle)).toBeLessThan(0.0001);
   }
 });
+
+it("reclaims a departed player's half-loaded revolver only after the join grace period", async () => {
+  const { id } = GUNS.find((g) => g.variant === "kestrel")!;
+  let api!: ReturnType<typeof useEquipment>;
+  function Fixture() {
+    const equipment = useEquipment();
+    useEffect(() => {
+      api = equipment;
+    }, [equipment]);
+    return (
+      <>
+        <RigidBody
+          type="kinematicPosition"
+          colliders={false}
+          ref={(body) => {
+            equipment.registerBody(id, body);
+          }}
+        >
+          <BallCollider args={[0.1]} />
+        </RigidBody>
+        <EquipmentSync />
+      </>
+    );
+  }
+  const mount = await createPhysicsScene();
+  const { advance } = await mount(
+    <EquipmentProvider>
+      <Fixture />
+    </EquipmentProvider>,
+  );
+  let ms = 100;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => ms);
+  onTestFinished(() => {
+    clock.mockRestore();
+    snapshots.clear();
+  });
+  checkpoint.mockClear();
+  const seated = { ammo: 5, spent: 0, chamber: 2 };
+  snapshots.set(id, {
+    ownerId: 3,
+    ownerVersion: 1,
+    sequence: 7,
+    held: true,
+    pos: [0, 1, 0],
+    rot: [0, 0, 0, 1],
+    vel: [0, 0, 0],
+    angvel: [0, 0, 0],
+    gameData: {
+      ...seated,
+      swingPhase: "single",
+      swingAt: 3600,
+      seated: true,
+      lastFire: 3598,
+    },
+  });
+  advance(0.02);
+  ms = 3099;
+  advance(0.04);
+  expect(api.ownerIds.current.get(id)).toBe(3);
+  ms = 3101;
+  advance(0.06);
+  expect(api.ownerIds.current.get(id)).toBe(1);
+  expect(api.bodyRefs.current[id]!.isDynamic()).toBe(true);
+  expect(api.entityGameData.current.get(id)).toEqual(seated);
+  expect(checkpoint).toHaveBeenCalledWith(
+    id,
+    expect.objectContaining({ held: false, ownerVersion: 2, gameData: seated }),
+  );
+});

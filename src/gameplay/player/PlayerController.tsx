@@ -106,6 +106,8 @@ export function PlayerController({
     const pickup = beforeInput(command.deadlineMs, pos);
     const velocity = body.linvel();
     if (!active) {
+      // Menus suspend controls, not the multiplayer simulation.
+      stepEquipment(command, pos, eyeHeight());
       movement.reset();
       previousPosition.current = null;
       if (velocity.x !== 0 || velocity.z !== 0)

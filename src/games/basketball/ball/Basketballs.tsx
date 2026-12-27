@@ -221,7 +221,7 @@ export function Basketballs({ environment }: { environment?: THREE.Texture }) {
             const bpos: [number, number, number] = [p.x, p.y, p.z];
             audioManager.playBounceSound(bpos, surface, impactSpeed);
             broadcastSoundEvent({
-              id: (Date.now() * 1000 + Math.random() * 1000) | 0,
+              id: (Math.random() * 2 ** 32) | 0,
               pos: bpos,
               surface,
               speed: impactSpeed,

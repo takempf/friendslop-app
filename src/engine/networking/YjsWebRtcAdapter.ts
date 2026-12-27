@@ -1,6 +1,6 @@
 import type { VoicePeer } from "./voiceStats";
 import { metrics } from "@/gameplay/metrics";
-import { networkTime } from "./motion";
+import { networkTime, ownerAge } from "./motion";
 import type { SessionRecord } from "./ISharedWorld";
 import { SharedWorld } from "./SharedWorld";
 import * as Y from "yjs";
@@ -328,7 +328,7 @@ export class YjsWebRtcAdapter implements IGameSync {
               if (
                 !cue?.record ||
                 !Number.isFinite(cue.at) ||
-                Math.abs(received - cue.at - offset) > 450
+                ownerAge(received / 1000, cue.at / 1000, offset) > 0.45
               )
                 continue;
               if (
@@ -352,11 +352,7 @@ export class YjsWebRtcAdapter implements IGameSync {
                   )
                 )
                   this.onSoundEvent(sound);
-              } else
-                this.world.receive(cue.scope, {
-                  ...cue.record,
-                  time: Number(cue.record.time) + offset / 1000,
-                });
+              } else this.world.receive(cue.scope, cue.record, clientId);
             }
         });
 
@@ -451,6 +447,7 @@ export class YjsWebRtcAdapter implements IGameSync {
       senderColorIndex: this._colorIndex,
       senderEmojiIndex: this._emojiIndex,
       text: msg,
+      // eslint-disable-next-line no-restricted-syntax -- Chat displays the sender’s wall time.
       timestamp: Date.now(),
     };
 

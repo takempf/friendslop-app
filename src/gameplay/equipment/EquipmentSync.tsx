@@ -160,6 +160,7 @@ export function EquipmentSync() {
         orphanSince.current.set(id, since);
         if (now - since > 3000) {
           const recovered = recoverSnapshot(remote, myId);
+          entityGameData.current.set(id, recovered.gameData);
           ownerVersions.current.set(id, recovered.ownerVersion!);
           ownerIds.current.set(id, myId);
           ownedEntityIds.current.add(id);
@@ -225,6 +226,16 @@ export function EquipmentSync() {
         old.held !== held ||
         old.rackSlot !== rackSlots.current[id] ||
         old.data?.revision !== data?.revision ||
+        // Late joiners and orphan recovery need the current stroke and
+        // seated ammunition even if the owner never moves again.
+        old.data?.swingAt !== data?.swingAt ||
+        old.data?.seated !== data?.seated ||
+        old.data?.spent !== data?.spent ||
+        (typeof data?.ammo === "number" &&
+          typeof old.data?.ammo === "number" &&
+          data.ammo > old.data.ammo) ||
+        old.data?.boltAt !== data?.boltAt ||
+        old.data?.reloadAt !== data?.reloadAt ||
         (!held && old.data !== data && data?.revision === undefined);
       if (!states && !changed) return;
       const authoredPose =

@@ -52,6 +52,7 @@ it("scores the downward segment once for the original shooter through takeover a
   b.sim.step(b.room);
   expect(flash).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ shooter: 2, colorIndex: 10 }),
+    true,
   );
   b.room.checkpoint(0, recovery);
   a.room.award("initial", "0:2:1", 2, 3);
@@ -96,6 +97,7 @@ it.each(HOOPS)(
           shooter: 2,
           points: version === 1 ? 2 : 3,
         }),
+        true,
       );
     }
   },

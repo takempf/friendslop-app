@@ -93,7 +93,7 @@ export function useRangeRules() {
   return (deadlineMs: number, player: Vector3Like) => {
     // The timeline is monotonic. Convert once to the epoch seconds used by
     // existing trial records, targets and effects, including catch-up steps.
-    const now = (performance.timeOrigin + deadlineMs) / 1000;
+    const now = range.beginStep(deadlineMs);
     const weapon = EQUIPMENT[heldEntityRef.current]?.variant;
     const trial = range.run;
     const armed =

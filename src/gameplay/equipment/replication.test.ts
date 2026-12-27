@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compareSnapshots,
+  transferGunData,
   validSnapshot,
   type OwnedSnapshot,
 } from "./replication";
@@ -41,4 +42,19 @@ describe("equipment ownership", () => {
     for (const rackSlot of [-1, 1.5, "0"])
       expect(validSnapshot({ ...state, rackSlot })).toBe(false);
   });
+});
+
+it("rebases an in-flight shot once on live pickup and discards loose rounds", () => {
+  const snapshot = {
+    lastFire: 3601,
+    ammo: 4,
+    spent: 0,
+    chamber: 2,
+    swingAt: 3600,
+    swingPhase: "single",
+    seated: false,
+  };
+  const claimed = transferGunData(snapshot, -3600000);
+  expect(claimed).toEqual({ lastFire: 1, ammo: 4, spent: 0, chamber: 2 });
+  expect(snapshot.lastFire).toBe(3601);
 });

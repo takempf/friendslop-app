@@ -6,6 +6,8 @@ import {
   Vector3,
   type Texture,
 } from "three";
+import { ownerAge } from "@/engine/networking/motion";
+import type { WeaponState } from "@/gameplay/equipment/weapons";
 import { settle, tap } from "@/gameplay/equipment/poseMotion";
 import type { kestrelFinish } from "./kestrelFinish";
 import { kestrel } from "@/assets/models/sceneModels";
@@ -107,6 +109,8 @@ export function kestrelRig(
       age: number,
       now: number,
       data?: Record<string, unknown>,
+      state?: WeaponState,
+      offsetMs = 0,
     ) {
       const near =
         local ||
@@ -115,12 +119,20 @@ export function kestrelRig(
       body.geometry = near ? kestrel.Body : kestrel.Distant;
       for (let i = 1; i < pieces.length; i++) pieces[i].visible = near;
       if (!near) return;
-      const phase = held ? data?.swingPhase : undefined;
-      const t =
-        typeof data?.swingAt === "number" && Number.isFinite(data.swingAt)
-          ? Math.max(0, now - data.swingAt)
-          : 0;
-      const seated = data?.seated === true;
+      const action = state?.revolver;
+      const t = action
+        ? now - action.since
+        : ownerAge(now, data?.swingAt, offsetMs);
+      const requested = action?.phase ?? data?.swingPhase;
+      // A missing final packet must not strand a loader or an open crane.
+      const phaseSeconds =
+        requested === "loader"
+          ? SWING.loader
+          : requested === "open"
+            ? SWING.open
+            : SWING.insert;
+      const phase = held && t <= phaseSeconds + 0.25 ? requested : undefined;
+      const seated = action?.seated ?? data?.seated === true;
       const open =
         phase === "open"
           ? settle(t, 0.083, 0.215) + 0.024 * tap(t, 0.174, 0.21, 0.293)
@@ -131,9 +143,11 @@ export function kestrelRig(
             : phase === "single" || phase === "loader"
               ? 1
               : 0;
-      const ammo = data?.ammo === undefined ? CHAMBERS : roundCount(data.ammo);
-      const spent = roundCount(data?.spent, CHAMBERS - ammo);
-      const head = chamberIndex(data?.chamber);
+      const ammo =
+        state?.ammo ??
+        (data?.ammo === undefined ? CHAMBERS : roundCount(data.ammo));
+      const spent = action?.spent ?? roundCount(data?.spent, CHAMBERS - ammo);
+      const head = action?.head ?? chamberIndex(data?.chamber);
       // The logical head advances at ignition. Keep the drum in its
       // previous detent through the hammer fall, then catch the next stop.
       const cycle =
