@@ -27,11 +27,14 @@ import {
 import { GUNS, LAB_GUNS } from "@/gameplay/equipment/equipment";
 import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
-import { FiringRangeProvider } from "@/games/firingRange/FiringRangeProvider";
+import {
+  FiringRangeProvider,
+  useRangeSession,
+} from "@/games/firingRange/FiringRangeProvider";
 import { Guns } from "./Guns";
 import { useGunBehavior } from "./useGunBehavior";
 import { updateFieldOfView } from "@/gameplay/player/fieldOfView";
-import { WEAPONS } from "@/gameplay/equipment/weapons";
+import { freshWeapon, WEAPONS } from "@/gameplay/equipment/weapons";
 import { boreY, gunModel } from "./gunModels";
 import { muzzleFlash } from "./muzzleFlash";
 
@@ -468,9 +471,11 @@ it.each(["cmp150", "dragon"] as const)(
   "cycles and reloads only the held %s, then cancels the pose on drop",
   async (weapon) => {
     let equipment!: ReturnType<typeof useEquipment>;
+    let range!: ReturnType<typeof useRangeSession>;
     let now = 100;
     function Fixture() {
       equipment = useEquipment();
+      range = useRangeSession();
       return <Guns />;
     }
     const mount = await createPhysicsScene();
@@ -492,14 +497,18 @@ it.each(["cmp150", "dragon"] as const)(
     expect(mag.geometry).toBe(adjacent.geometry);
     const bolt = piece(held.id, "Bolt"),
       trigger = piece(held.id, "Trigger");
-    equipment.entityGameData.current.set(held.id, { lastFire: now });
+    const state = freshWeapon(weapon);
+    state.lastShot = 0;
+    range.preview({ id: held.id, ownerVersion: 0, reset: 0, state, time: 0 });
     advance(0);
     now += 0.017;
+    range.previewTime = now - 100;
     advance(0.017);
     expect(bolt.position.z).toBeCloseTo(weapon === "dragon" ? 0.042 : 0.022, 5);
     expect(trigger.rotation.x).toBeLessThan(-0.2);
     expect(piece(spare.id, "Bolt").position.z).toBe(0);
     now = 100 + WEAPONS[weapon].interval;
+    range.previewTime = now - 100;
     advance(now - 100);
     expect(bolt.position.z).toBe(0);
     expect(trigger.rotation.x).toBeCloseTo(0, 6);
@@ -508,8 +517,9 @@ it.each(["cmp150", "dragon"] as const)(
       [101, false],
       [103, true],
     ] as const) {
-      equipment.entityGameData.current.set(held.id, { reloadAt: start });
+      state.reloadUntil = start - 100 + duration;
       now = start + 0.35 * duration;
+      range.previewTime = now - 100;
       advance(now - 100);
       if (weapon === "dragon") {
         expect(mag.visible).toBe(true);
@@ -525,6 +535,7 @@ it.each(["cmp150", "dragon"] as const)(
       expect(trigger.rotation.x).toBeCloseTo(0, 6);
       if (drop) equipment.heldEntityRef.current = -1;
       now = start + (drop ? 0.36 : 0.58) * duration;
+      range.previewTime = now - 100;
       advance(now - 100);
       expect(mag.visible).toBe(true);
       if (weapon === "dragon") expect(released.visible).toBe(false);
@@ -549,9 +560,11 @@ it.each(["cmp150", "dragon"] as const)(
 
 it("lights the held muzzle and the nearest simultaneous shot, then fades both lights to zero", async () => {
   let equipment!: ReturnType<typeof useEquipment>;
+  let range!: ReturnType<typeof useRangeSession>;
   let now = 100;
   function Fixture() {
     equipment = useEquipment();
+    range = useRangeSession();
     return <Guns />;
   }
   const mount = await createPhysicsScene();
@@ -577,8 +590,12 @@ it("lights the held muzzle and the nearest simultaneous shot, then fades both li
   const held = LAB_GUNS[1];
   camera.position.set(...near.spawn);
   equipment.heldEntityRef.current = held.id;
-  for (const gun of [near, other, held])
+  const state = freshWeapon(held.variant!);
+  state.lastShot = 0;
+  range.preview({ id: held.id, ownerVersion: 0, reset: 0, state, time: 0 });
+  for (const gun of [near, other])
     equipment.entityGameData.current.set(gun.id, { lastFire: now });
+  range.previewTime = now - 100;
   advance(0.01);
   for (const gun of [near, held]) {
     const muzzle = equipment.visualRefs.current[gun.id]!.getObjectByName(
@@ -590,12 +607,14 @@ it("lights the held muzzle and the nearest simultaneous shot, then fades both li
   }
   const peaks = lights.map((light) => light.intensity);
   now += 0.02;
+  range.previewTime = now - 100;
   advance(0.03);
   lights.forEach((light, i) => {
     expect(light.intensity).toBeGreaterThan(0);
     expect(light.intensity).toBeLessThan(peaks[i]);
   });
   now += 0.03;
+  range.previewTime = now - 100;
   advance(0.06);
   for (const light of lights) {
     expect(light.parent).not.toBeNull();

@@ -115,7 +115,7 @@ export function useEquipmentController({
     chargeTicks.current = 0;
   }
 
-  const { aim, camera, input } = useEquipmentInput(
+  const { aim, targetIndex, camera, input } = useEquipmentInput(
     active,
     timeline,
     behaviors,
@@ -314,7 +314,7 @@ export function useEquipmentController({
       handling,
       autoAim:
         view?.autoAim ?? autoAimEnabled(input.getActiveDevice(), gameConfig),
-      targetIndex: view?.targetIndex ?? -1,
+      targetIndex: view?.targetIndex ?? targetIndex(behavior) ?? -1,
       manualAim: view?.manual ?? aimState.isManualAiming,
       sprinting,
       delta,
@@ -342,16 +342,13 @@ export function useEquipmentController({
     });
   }
 
-  function swing({
-    orientation,
-    direction,
-    assisted,
-  }: Extract<EquipmentIntent, { kind: "throw" }>) {
-    const look = assisted
-      ? forward.set(0, 0, -1).applyQuaternion(orientation)
-      : direction;
+  function swing(orientation: Quaternion, direction: Vector3, target?: number) {
+    const look =
+      target !== undefined && target >= 0
+        ? forward.set(0, 0, -1).applyQuaternion(orientation)
+        : direction;
     handling.advance(
-      handling.steer(look, direction, assisted ? 0 : -1, PHYSICS_STEP, steered),
+      handling.steer(look, direction, target, PHYSICS_STEP, steered),
       PHYSICS_STEP,
     );
   }
@@ -365,7 +362,7 @@ export function useEquipmentController({
     charge: number | null,
   ) {
     stepView.quaternion.copy(context.orientation);
-    swing(context);
+    swing(context.orientation, context.direction, context.targetIndex);
     pose(id, frame, PHYSICS_STEP, stepView);
     forward.copy(handling.direction);
     const ratio = charge ?? 0.5;
@@ -500,8 +497,15 @@ export function useEquipmentController({
     if (!body) return;
     const behavior = behaviors[EQUIPMENT[id].kind];
     if (!behavior.use) {
-      if (command.view?.kind === "throw") swing(command.view);
-      else handling.advance(aim(behavior, forward), PHYSICS_STEP);
+      const view = command.view;
+      if (view?.kind === "throw")
+        swing(view.orientation, view.direction, view.targetIndex);
+      else
+        swing(
+          camera.quaternion,
+          aim(behavior, displayDirection),
+          targetIndex(behavior),
+        );
     } else if (advancedTool !== id) {
       updateTool(id, body, command, sprinting, PHYSICS_STEP);
       if (heldEntityRef.current !== id) return;

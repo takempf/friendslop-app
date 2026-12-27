@@ -38,6 +38,7 @@ const shotProfiles = {
   kestrel: "revolver",
 } as const;
 type Effect = {
+  local: boolean;
   start?: number;
   origin: Vector3;
   velocity: Vector3;
@@ -101,17 +102,21 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
     (dt) => chunks.step(dt),
     (alpha) => chunks.draw(alpha),
   );
-  const cameraPosition = useRef(new Vector3());
+  const cameraPosition = useThree((state) => state.camera.position);
   useEffect(() => {
     const world = sync?.world;
     if (!world) return;
     const active = effects.current;
     // Match by launch ID even if a very close impact arrives first.
-    function effect(id: string) {
+    function effect(id: string, local: boolean) {
       const old = active.get(id);
-      if (old) return old;
+      // Echoes and collisions with peer-supplied IDs cannot consume our cue.
+      if (old?.local === local) return old;
+      if (old && !local) return;
+      if (old) active.delete(id);
       if (active.size >= capacity) active.delete(active.keys().next().value!);
       const item: Effect = {
+        local,
         origin: new Vector3(),
         velocity: new Vector3(),
         stop: Infinity,
@@ -150,8 +155,8 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         )
           return;
         const time = local ? range.emissionTime : range.effectTime() - age;
-        const item = effect(id);
-        if (item.start !== undefined) return;
+        const item = effect(id, local);
+        if (!item || item.start !== undefined) return;
         item.start = time;
         item.origin.fromArray(from);
         item.explosion = explosion === true;
@@ -164,7 +169,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           if (
             weapon !== "b36" &&
             weapon !== "kestrel" &&
-            item.origin.distanceToSquared(cameraPosition.current) <= 400
+            item.origin.distanceToSquared(cameraPosition) <= 400
           )
             casings.eject(
               id,
@@ -184,8 +189,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         const audibleDistance = item.explosion ? MAX_DISTANCE : 50;
         if (
           age <= 0.3 &&
-          item.origin.distanceToSquared(cameraPosition.current) <=
-            audibleDistance ** 2
+          item.origin.distanceToSquared(cameraPosition) <= audibleDistance ** 2
         )
           audioManager.playWeaponSound(
             from,
@@ -214,12 +218,14 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           age > actionWindow ||
           !point(from) ||
           !isWeapon(weapon) ||
-          cameraPosition.current.distanceToSquared(head.fromArray(from)) >= 400
+          cameraPosition.distanceToSquared(head.fromArray(from)) >= 400
         )
           return;
-        if (typeof id !== "string" || active.has(id)) return;
+        if (typeof id !== "string") return;
+        const item = effect(id, local);
+        if (!item || item.stop !== Infinity) return;
         const time = local ? range.emissionTime : range.effectTime() - age;
-        effect(id).stop = time + actionWindow;
+        item.stop = time + actionWindow;
         if (weapon !== "b36" && weapon !== "kestrel")
           return audioManager.playReload(from, weapon === "falcon9");
         if (action === "eject" && point(forward) && point(right)) {
@@ -266,16 +272,16 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
       ) => {
         const age = cueAge(local, stamp);
         if (typeof id !== "string" || age > 0.5 || !point(to)) return;
-        const item = effect(id);
+        const item = effect(id, local);
         // Play once per confirmed impact, even when a frame spans several shots.
-        if (item.impact) return;
+        if (!item || item.impact) return;
         const time = local ? range.emissionTime : range.effectTime() - age;
         const validSurface = surface === undefined || isImpactSurface(surface);
         if (kind === "target" || kind === "bullseye") {
           audioManager.playTargetHit(to, kind === "bullseye", local);
         } else if (
           validSurface &&
-          cameraPosition.current.distanceToSquared(head.fromArray(to)) <=
+          cameraPosition.distanceToSquared(head.fromArray(to)) <=
             MAX_DISTANCE ** 2
         ) {
           const material = surface ?? "concrete";
@@ -300,10 +306,9 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
       stop();
       active.clear();
     };
-  }, [sync, range, casings]);
+  }, [sync, range, casings, cameraPosition]);
 
   useFrame(({ camera }) => {
-    cameraPosition.current.copy(camera.position);
     const streaks = trails.current,
       sparks = flashes.current;
     if (!streaks || !sparks) return;

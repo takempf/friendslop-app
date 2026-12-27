@@ -213,6 +213,19 @@ describe("held item motion", () => {
       expect(goal.distanceTo(right)).toBeLessThan(1e-9);
     });
 
+    it("keeps extra zero-time actions from restarting the ease", () => {
+      const aim = aiming(WEAPONS.kestrel),
+        ref = aiming(WEAPONS.kestrel);
+      const actual = new Vector3(),
+        expected = new Vector3();
+      for (let i = 0; i < 8; i++) {
+        aim.steer(forward, target, 3, PHYSICS_STEP, actual);
+        ref.steer(forward, target, 3, PHYSICS_STEP, expected);
+        aim.steer(forward, right, 2, 0, actual);
+      }
+      expect(actual.distanceTo(expected)).toBeLessThan(1e-9);
+    });
+
     it("changes and drops targets without a jump, and forgets them on pickup", () => {
       const aim = aiming(WEAPONS.dragon);
       const goal = new Vector3(),

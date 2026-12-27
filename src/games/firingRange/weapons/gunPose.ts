@@ -123,10 +123,10 @@ export function leadTarget(
   delay: number,
   out: Vector3,
 ) {
-  if (!range.canAimAt(index)) return out;
+  if (!range.canAimAt(index)) return false;
   const time = range.stepTime;
   const target = range.target(index, time);
-  if (!target.visible) return out;
+  if (!target.visible) return false;
   const distance = eye.distanceTo(target.point) + def.hold[2] + def.muzzleZ;
   const flight = Math.max(0, distance) / def.speed;
   // The handling spring consumes this sample for a complete fixed step.
@@ -136,7 +136,8 @@ export function leadTarget(
     range.run && range.run.mode > 0
       ? range.target(index, time + lead).point
       : target.point;
-  return out.subVectors(point, eye).normalize();
+  out.subVectors(point, eye).normalize();
+  return true;
 }
 
 /** The local barrel runs down -Z through (0,boreY,0). Pivot about that

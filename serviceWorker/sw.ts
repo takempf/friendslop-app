@@ -13,6 +13,16 @@ async function gameCaches() {
   return (await caches.keys()).filter((name) => name.startsWith(prefix));
 }
 
+// Cache.match doesn't apply Fetch integrity. Verify the actual bytes before
+// promoting a response from a previous or interrupted install.
+async function matches(response: Response, hash: string) {
+  const bytes = await response.clone().arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return (
+    "sha256-" + btoa(String.fromCharCode(...new Uint8Array(digest))) === hash
+  );
+}
+
 // Install a complete release or nothing. The integrity check rejects a CDN
 // edge that still serves the previous release under an unhashed name.
 async function install() {
@@ -30,8 +40,13 @@ async function install() {
       const hashed = path.startsWith("assets/");
       let response: Response | undefined;
       if (hashed)
-        for (const old of previous)
-          if ((response = await old.match(url))) break;
+        for (const old of previous) {
+          const saved = await old.match(url);
+          if (saved?.ok && (await matches(saved, hash))) {
+            response = saved;
+            break;
+          }
+        }
       response ??= await fetch(url, {
         integrity: hash,
         cache: hashed ? "default" : "no-cache",
@@ -69,7 +84,13 @@ self.addEventListener("fetch", (event) => {
     caches
       .open(cacheName)
       .then((cache) => cache.match(page ? scope : url))
-      // The browser can evict files under storage pressure.
-      .then((cached) => cached ?? fetch(request)),
+      // The browser can evict files under storage pressure. Fetch those by
+      // address: images and direct visits can't add a check to their request.
+      .catch(() => undefined)
+      .then(
+        (cached) =>
+          cached ??
+          (page ? fetch(request) : fetch(url, { integrity: FILES[path] })),
+      ),
   );
 });

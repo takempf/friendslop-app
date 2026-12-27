@@ -68,6 +68,7 @@ describe("HoopProvider", () => {
     provider.collect(ctx, next);
     HOOPS.forEach((hoop, i) => {
       expect(candidates[i].kind).toBe("hoop");
+      expect(candidates[i].index).toBe(i);
       expect(candidates[i].point).toEqual(
         computeHoopAimPoint(hoop, ctx.cameraPosition),
       );

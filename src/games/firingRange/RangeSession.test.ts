@@ -451,3 +451,35 @@ it("never translates the shooter's own practice damage using a peer estimate", (
   expect(session.target(0, 4.1).visible).toBe(false);
   expect(session.target(0, 4 + REPAIR_SECONDS).visible).toBe(true);
 });
+
+it("releases the lane for a bullet that arrives just after its owner leaves", () => {
+  const host = setup(),
+    guest = setup(2, host.doc);
+  host.session.start("falcon9", 0, 0, bay);
+  guest.session.update(4, bay, "falcon9");
+  expect(guest.session.lane?.owner).toBe(1);
+  guest.session.setConnected([2]);
+  expect(guest.session.shoot(bay, downrange, 100, 4, "falcon9")).toBeTruthy();
+  expect(guest.session.target(0, 4).visible).toBe(false);
+});
+
+it.each([1, 58.5])(
+  "does not reserve the lane for an inconsistent or future completion at %i s",
+  (elapsed) => {
+    const { session, world } = setup();
+    session.start("kestrel", 0, 0, bay);
+    const t = session.mine!;
+    world.reset(RANGE_SCOPE);
+    world.setRecord(RANGE_SCOPE, 2, {
+      ...t,
+      owner: 2,
+      status: "passed",
+      elapsed,
+      bests: [elapsed, null, null],
+      damage: t.damage.map(() => 4),
+      destroyed: t.damage.length,
+    });
+    session.update(9, bay, "kestrel");
+    expect(session.lane).toBeUndefined();
+  },
+);

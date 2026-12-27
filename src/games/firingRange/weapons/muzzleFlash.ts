@@ -166,7 +166,9 @@ export function muzzleFlash(weapon: WeaponId) {
       lastAge = age;
       // A late frame or remote packet can miss the peak. Present it once,
       // but never replay a stale shot on pickup or reconnect.
-      const first = shot !== lastShot && age >= 0 && age < 0.12;
+      // Reclaiming between draws can round-trip the same simulation time
+      // through epoch seconds, losing a fraction of a microsecond.
+      const first = Math.abs(shot - lastShot) > 1e-6 && age >= 0 && age < 0.12;
       if (first) {
         lastShot = shot;
         seed.value = (shot * 1000 * 0.618033989) % 1;

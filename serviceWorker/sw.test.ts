@@ -80,7 +80,14 @@ async function release(files: Record<string, string>) {
   runInNewContext(readFileSync(path.join(root, "sw.js"), "utf8"), {
     self,
     caches,
-    fetch,
+    crypto,
+    btoa,
+    // Browsers refuse to change a no-cors image request or a navigation.
+    fetch: (input: Request | string, init?: RequestInit) => {
+      if (typeof input !== "string" && init)
+        throw new TypeError("Can't change this request");
+      return fetch(input, init);
+    },
     URL,
   });
   const run = async (type: string, data?: unknown) => {
@@ -199,4 +206,41 @@ it("changes the worker only when the build changes", async () => {
   await release({ ...first, "icon.png": "icon 2" });
   expect(read()).not.toBe(before);
   expect(before).not.toContain("notes.md");
+});
+
+it("doesn't copy a stale or incomplete cached asset into a new release", async () => {
+  const old = await release(first);
+  await old.install();
+  await old.activate();
+  const files = [...store.values()][0];
+  files.set(scope + "assets/model-bbb.glb", new Response("partial"));
+  const next = await release(second);
+  await next.install();
+  await next.activate();
+  offline = true;
+  expect(await next.get("assets/model-bbb.glb")).toBe("model");
+});
+
+it("doesn't mix a replacement asset into the running release on eviction", async () => {
+  const worker = await release(first);
+  await worker.install();
+  await worker.activate();
+  store.clear();
+  stale.set("assets/game-aaa.js", "different game");
+  await expect(worker.get("assets/game-aaa.js")).rejects.toThrow();
+});
+
+it("doesn't let a temporary cache error take down online startup", async () => {
+  const worker = await release(first);
+  await worker.install();
+  await worker.activate();
+  const original = caches.open;
+  try {
+    caches.open = async () => {
+      throw new Error("storage unavailable");
+    };
+    expect(await worker.get("")).toBe("page 1");
+  } finally {
+    caches.open = original;
+  }
 });

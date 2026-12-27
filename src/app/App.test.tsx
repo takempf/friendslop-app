@@ -7,6 +7,7 @@ import { startup } from "@/engine/startup";
 import type { GameProps } from "./Game";
 import GameSession from "./GameSession";
 import App from "./App";
+import * as updates from "@/engine/updates";
 
 vi.mock("@/engine/audio/AudioManager", () => ({
   audioManager: {
@@ -48,6 +49,8 @@ it("loads Geist before the benchmark draws signs without joining the lobby or st
   });
   try {
     history.replaceState(null, "", "?benchmark");
+    const lobby = vi.spyOn(updates, "enterLobby");
+    const playing = vi.spyOn(updates, "startPlaying");
     await act(async () => root.render(<App />));
     expect(load).toHaveBeenCalledWith(
       expect.stringContaining('"Geist Variable"'),
@@ -55,9 +58,12 @@ it("loads Geist before the benchmark draws signs without joining the lobby or st
     expect(container.textContent).toBe("Loading benchmark…");
     await act(async () => ready());
     expect(container.textContent).toBe("Offline benchmark");
+    expect(lobby).not.toHaveBeenCalled();
+    expect(playing).toHaveBeenCalledOnce();
     expect(audioManager.init).not.toHaveBeenCalled();
   } finally {
     Reflect.deleteProperty(document, "fonts");
+    vi.restoreAllMocks();
     history.replaceState(null, "", previous);
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
@@ -147,5 +153,40 @@ it("allows retry after an audio failure and keeps loading until the first game f
     container.remove();
     sizes.remove();
     vi.unstubAllGlobals();
+  }
+});
+
+it("unlocks audio on tap but defers loading the game until the play lock is acquired", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubEnv("PROD", true);
+  let grant!: () => void;
+  const request = vi.fn(
+    (_name: string, _options: unknown, run: () => Promise<void>) => {
+      grant = () => void run();
+      return new Promise(() => {});
+    },
+  );
+  vi.stubGlobal("navigator", {
+    locks: { request },
+    serviceWorker: { controller: null },
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  vi.clearAllMocks();
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () =>
+      Array.from(container.querySelectorAll("button"))
+        .find((b) => b.textContent?.includes("Join lobby"))!
+        .click(),
+    );
+    expect(audioManager.init).toHaveBeenCalledOnce();
+    expect(GameSession).not.toHaveBeenCalled();
+    await act(async () => grant());
+    expect(GameSession).toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   }
 });

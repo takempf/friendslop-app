@@ -242,9 +242,15 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       // Both ordinary assist and the CMP's follow mode steer the spring.
       // Neither can bypass the inertia or eliminate accumulated recoil.
       const tracked = gun.lock >= 0 ? gun.lock : ctx.targetIndex;
-      const assisted = ctx.autoAim && tracked >= 0;
-      ray.copy(ctx.direction);
-      if (assisted)
+      const requested = ctx.autoAim && tracked >= 0;
+      // A captured target can break or leave the wave before this tick.
+      // Fall back to the player's ray, never to the stale assisted ray.
+      const player =
+        requested && !ctx.manualAim
+          ? ctx.camera.getWorldDirection(look)
+          : ctx.direction;
+      const assisted =
+        requested &&
         leadTarget(
           def,
           range,
@@ -254,11 +260,9 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           ray,
         );
       ctx.handling.steer(
-        assisted && !ctx.manualAim
-          ? ctx.camera.getWorldDirection(look)
-          : ctx.direction,
-        ray,
-        assisted ? tracked : -1,
+        player,
+        assisted ? ray : player,
+        assisted ? tracked : ctx.autoAim && !ctx.manualAim ? -1 : undefined,
         ctx.delta,
         ray,
       );

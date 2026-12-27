@@ -24,13 +24,18 @@ import {
 } from "@/gameplay/impacts/events";
 import { RangeTrials } from "./RangeTrials";
 
+type GunPreview = Pick<
+  EquippedGun,
+  "id" | "ownerVersion" | "reset" | "state" | "time"
+>;
+
 /** Owns projectile simulation and sends effects for the local shooter. */
 export class RangeSession extends RangeTrials {
   // The held-pose pass runs before the meshes. Share its exact preview,
   // including frames where no physics tick ran.
-  previewGun: EquippedGun | null = null;
+  previewGun: GunPreview | null = null;
   previewTime = 0;
-  preview(gun: EquippedGun | null, secondsAhead = 0) {
+  preview(gun: GunPreview | null, secondsAhead = 0) {
     this.previewGun = gun;
     this.previewTime = (gun?.time ?? 0) + secondsAhead;
   }

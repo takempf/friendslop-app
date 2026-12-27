@@ -126,6 +126,9 @@ export class RangeTrials {
     this.connected.clear();
     this.connected.add(this.myId);
     for (const id of ids) this.connected.add(id);
+    // A bullet can arrive before update() selects the next lane.
+    if (this.lane && !this.connected.has(this.lane.owner))
+      this.lane = undefined;
   }
   update(
     now: number,

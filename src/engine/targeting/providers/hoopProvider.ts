@@ -32,11 +32,12 @@ export function computeHoopAimPoint(
 
 export class HoopProvider implements TargetProvider {
   public readonly kind = TARGET_KINDS.hoop;
-  private readonly targets = HOOPS.map((hoop) => ({
+  private readonly targets = HOOPS.map((hoop, index) => ({
     hoop,
     candidate: {
       id: `hoop:${hoop.end}`,
       kind: this.kind,
+      index,
       point: new THREE.Vector3(),
     },
   }));

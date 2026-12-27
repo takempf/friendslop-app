@@ -117,18 +117,20 @@ function Gun({
       preview.reset === range.resetWeapon
         ? preview.state
         : undefined;
-    const data = state ? undefined : entityGameData.current.get(id);
+    // A reset or re-grab may invalidate the preview between fixed steps.
+    // Wait for the next hand pose instead of replaying the old owner's cues.
+    const data = local ? undefined : entityGameData.current.get(id);
     const owner = data && ownerIds.current.get(id);
     const offset =
       owner !== undefined && owner !== range.myId
         ? (range.world?.offsetMs(owner) ?? 0)
         : 0;
-    const now = state ? range.previewTime : range.now();
+    const now = local ? range.previewTime : range.now();
     const shot =
       state?.lastShot ??
       (typeof data?.lastFire === "number" ? data.lastFire : -Infinity);
-    const age = state ? now - shot : ownerAge(now, shot, offset);
-    const intensity = flash.update(shot, age, !!state);
+    const age = local ? now - shot : ownerAge(now, shot, offset);
+    const intensity = flash.update(shot, age, local);
     if (intensity > 0)
       parts.muzzleLights.emit(flash, intensity, camera.position, local);
     if (body.current) {

@@ -154,7 +154,7 @@ export class Startup {
     > & { workerStart?: number },
   ) {
     // Browsers may report no size for files the service worker supplies.
-    const saved = !!entry.workerStart;
+    const saved = !!entry.workerStart && !entry.encodedBodySize;
     if (entry.startTime < this.started || !(entry.encodedBodySize || saved))
       return;
     const url = new URL(entry.name);

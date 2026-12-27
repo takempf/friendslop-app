@@ -16,6 +16,7 @@ export const RANGE_SCOPE = "firing-range:v4";
 export const TARGET_HP = 4;
 export const BULLSEYE_DAMAGE = RINGS[0].damage;
 export const COUNTDOWN = 3;
+const RESULT_SECONDS = 1.5;
 
 export function formatTime(seconds: number) {
   return Math.max(0, seconds).toFixed(2) + " s";
@@ -85,7 +86,7 @@ export function isTrial(t: Trial) {
     Number.isInteger(t.mode) &&
     !!mode &&
     t.end - t.start <=
-      mode.seconds + (t.status === "passed" ? 1.5 : 0) + 0.001 &&
+      mode.seconds + (t.status === "passed" ? RESULT_SECONDS : 0) + 0.001 &&
     Array.isArray(t.bests) &&
     t.bests.length === RANGE_MODES.length &&
     t.bests.every(
@@ -97,6 +98,7 @@ export function isTrial(t: Trial) {
       ? typeof t.elapsed === "number" &&
         t.elapsed >= 0 &&
         t.elapsed <= mode.seconds &&
+        Math.abs(t.end - t.start - t.elapsed - RESULT_SECONDS) <= 0.001 &&
         t.bests[t.mode] !== null
       : t.elapsed === undefined) &&
     isWeapon(t.weapon) &&
@@ -178,7 +180,8 @@ export function activeTrial(
   let winner: Trial | undefined;
   for (const t of records)
     if (
-      (t.status === "active" || t.status === "passed") &&
+      (t.status === "active" ||
+        (t.status === "passed" && t.end <= now + RESULT_SECONDS + 0.25)) &&
       t.start <= now + COUNTDOWN + 0.25 &&
       now < t.end &&
       connected.has(t.owner) &&
@@ -351,7 +354,7 @@ export function recordShot(
     next.elapsed = Math.max(
       ...next.impacts!.map((impact) => impact?.elapsed ?? 0),
     );
-    next.end = trial.start + next.elapsed + 1.5;
+    next.end = trial.start + next.elapsed + RESULT_SECONDS;
     next.bests = [...trial.bests];
     next.bests[trial.mode] = Math.min(
       next.elapsed,

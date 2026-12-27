@@ -138,3 +138,9 @@ it("coalesces progress and detaches observers and pending callbacks on exit", ()
     vi.unstubAllGlobals();
   }
 });
+
+it("counts real transfers when the worker had to fetch an evicted asset", () => {
+  const join = new Startup({ "GameCanvas-b.js": 400 });
+  join.resource({ ...response("GameCanvas-b.js", 377), workerStart: 5 });
+  expect(join.snapshot()).toMatchObject({ cached: 0, loaded: 377 });
+});

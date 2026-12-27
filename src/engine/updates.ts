@@ -1,36 +1,58 @@
-// Keeps the installed game current. A new release downloads in the background
-// and replaces the old one from the lobby, never while someone is playing.
-const playing = "friendslop:playing";
+// Keep locks and controller identity local to this deployment on a shared origin.
+const workerURL = new URL("./sw.js", location.href).href;
+const playing = "friendslop:playing:" + workerURL;
 let joined = false;
 let registered = false;
+let reloading = false;
 
-// Another tab may be in a game that still needs the old release's files.
-async function applyUpdate({ waiting }: ServiceWorkerRegistration) {
-  if (!waiting || joined) return;
-  const activate = () => {
-    if (!joined) waiting.postMessage("activate");
-  };
-  if (!navigator.locks) return activate();
-  await navigator.locks.request(playing, { ifAvailable: true }, (lock) => {
-    if (lock) activate();
-  });
+// Without Web Locks, let the browser activate once the old clients are gone.
+async function applyUpdate(registration: ServiceWorkerRegistration) {
+  if (!registration.waiting || joined || reloading || !navigator.locks) return;
+  await navigator.locks
+    .request(playing, { ifAvailable: true }, (lock) => {
+      const next = registration.waiting;
+      if (!lock || joined || reloading || !next) return;
+      // Posting is asynchronous. Keep a concurrent join behind this lock until
+      // the replacement has taken control or the install has been discarded.
+      // Never hold up play for long if the browser doesn't finish the switch.
+      return new Promise<void>((resolve) => {
+        setTimeout(resolve, 5000);
+        const changed = () => {
+          if (next.state === "activated" || next.state === "redundant") {
+            next.removeEventListener("statechange", changed);
+            resolve();
+          }
+        };
+        next.addEventListener("statechange", changed);
+        next.postMessage("activate");
+      });
+    })
+    .catch((error) => console.warn("Update deferred", error));
 }
 
+// Watch before registration. Another tab can replace our controller even
+// if our own attempt to register stalls or fails. A first claim is silent.
+const workers = import.meta.env.PROD ? navigator.serviceWorker : undefined;
+let previous = workers?.controller;
+function checkController() {
+  if (previous === workers?.controller) return;
+  const replacing = previous?.scriptURL === workerURL;
+  previous = workers?.controller;
+  if (replacing && savedOffline() && !joined && !reloading) {
+    reloading = true;
+    window.location.reload();
+  }
+}
+workers?.addEventListener("controllerchange", checkController);
+
 async function register() {
-  const container = navigator.serviceWorker;
-  // The first worker claims this page without replacing any files.
-  let controlled = !!container.controller;
-  container.addEventListener("controllerchange", () => {
-    if (controlled && !joined) window.location.reload();
-    controlled = true;
-  });
-  const worker = await container.register("./sw.js", {
+  const worker = await navigator.serviceWorker.register("./sw.js", {
     updateViaCache: "none",
   });
   const watch = () => {
     const next = worker.installing;
     next?.addEventListener("statechange", () => {
-      if (next.state === "installed" && container.controller)
+      if (next.state === "installed" && savedOffline())
         void applyUpdate(worker);
     });
   };
@@ -40,7 +62,7 @@ async function register() {
   void applyUpdate(worker);
   // Installed apps can stay open for days, so look again on return.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible" || joined) return;
+    if (document.visibilityState !== "visible" || joined || reloading) return;
     void applyUpdate(worker);
     worker.update().catch(() => undefined);
   });
@@ -48,32 +70,46 @@ async function register() {
 
 /** Store the game for later visits and offline play. */
 export function saveOffline() {
-  if (registered || !import.meta.env.PROD || !("serviceWorker" in navigator))
-    return;
+  if (registered || !workers) return;
   registered = true;
-  register().catch((error) => console.warn("Offline copy unavailable", error));
+  register().catch((error) => {
+    registered = false;
+    console.warn("Offline copy unavailable", error);
+  });
 }
 
-/** Whether this page and its game files come from the saved copy. */
+/** Whether the game is controlled by this deployment's worker. */
 export function savedOffline() {
-  return !!navigator.serviceWorker?.controller;
+  return workers?.controller?.scriptURL === workerURL;
 }
 
 /** Visitors download nothing extra until they play or install the game. */
 export function enterLobby() {
-  const installed = ["standalone", "fullscreen"].some(
-    (mode) => window.matchMedia(`(display-mode: ${mode})`).matches,
-  );
+  const installed =
+    (navigator as Navigator & { standalone?: boolean }).standalone ||
+    ["standalone", "fullscreen"].some(
+      (mode) => window.matchMedia(`(display-mode: ${mode})`).matches,
+    );
   if (installed || savedOffline()) saveOffline();
 }
 
-/** Hold back updates in every tab until this page closes or reloads. */
-export function startPlaying() {
-  if (joined) return;
+/** Wait for permission to load this page's game chunks. A competing update
+ * reloads the lobby instead. Keep the shared lock until this page closes. */
+export async function startPlaying() {
+  if (!import.meta.env.PROD || joined) return true;
+  if (navigator.locks) {
+    await new Promise<void>((resolve) => {
+      navigator.locks
+        .request(playing, { mode: "shared" }, () => {
+          resolve();
+          if (!reloading) return new Promise<void>(() => {});
+        })
+        .catch(() => resolve());
+    });
+  }
+  // The lock grant and controllerchange are separate tasks.
+  checkController();
+  if (reloading) return false;
   joined = true;
-  void navigator.locks?.request(
-    playing,
-    { mode: "shared" },
-    () => new Promise(() => {}),
-  );
+  return true;
 }

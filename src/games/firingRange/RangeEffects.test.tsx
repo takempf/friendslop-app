@@ -757,3 +757,65 @@ it("keeps a local volley, reload, casing, melee and hit through clock jumps and 
     0,
   );
 });
+
+it("does not cull local audio or brass against the previous camera after a respawn", async () => {
+  vi.clearAllMocks();
+  const mount = await createPhysicsScene();
+  let now = 100;
+  const { advance, camera, scene } = await mount(
+    <FiringRangeProvider now={() => now}>
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  advance(0);
+  camera.position.set(72, 1.8, 0);
+  const shot = {
+    id: "shot",
+    from: camera.position.toArray(),
+    time: 100,
+    weapon: "falcon9",
+    velocity: [0, 0, -350],
+  };
+  sync.world.emit(SHOT_SCOPE, shot);
+  sync.world.emit(RELOAD_SCOPE, { ...shot, id: "reload" });
+  now += 0.1;
+  advance(0.1);
+  expect(audioManager.playWeaponSound).toHaveBeenCalledOnce();
+  expect(audioManager.playReload).toHaveBeenCalledOnce();
+  expect((scene.getObjectByName("range:brass") as InstancedMesh).count).toBe(1);
+});
+
+it("does not let a peer pre-empt local feedback with a matching ID", async () => {
+  vi.clearAllMocks();
+  const mount = await createPhysicsScene();
+  const { advance } = await mount(
+    <FiringRangeProvider now={() => 100}>
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  advance(0);
+  const shot = {
+    id: "same",
+    from: [0, 1, 0],
+    time: 100,
+    weapon: "falcon9",
+    velocity: [0, 0, -350],
+  };
+  const hit = { ...shot, to: [0, 1, -5], kind: "target" };
+  const reload = { ...shot, id: "reload" };
+  sync.world.receive(IMPACT_SCOPE, hit);
+  sync.world.receive(SHOT_SCOPE, shot);
+  sync.world.receive(RELOAD_SCOPE, reload);
+  vi.clearAllMocks();
+  sync.world.emit(SHOT_SCOPE, shot);
+  sync.world.receive(IMPACT_SCOPE, hit);
+  sync.world.emit(IMPACT_SCOPE, hit);
+  sync.world.emit(RELOAD_SCOPE, reload);
+  expect(audioManager.playTargetHit).toHaveBeenCalledExactlyOnceWith(
+    hit.to,
+    false,
+    true,
+  );
+  expect(audioManager.playReload).toHaveBeenCalledOnce();
+  expect(audioManager.playWeaponSound).toHaveBeenCalledOnce();
+});

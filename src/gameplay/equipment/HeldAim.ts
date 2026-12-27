@@ -54,14 +54,23 @@ export class HeldAim {
   /** Ease from the player's own sight line onto an auto aim target: quick to
    * move, slow to settle. The player's turns pass straight through, and once
    * settled a moving target is followed without lag. A target of -1 eases
-   * back out. */
+   * back out. An explicit manual or unassisted input clears the correction
+   * immediately without clearing the item’s inertia or recoil. */
   steer(
     look: Vector3,
     assisted: Vector3,
-    target: number,
+    target: number | undefined,
     delta: number,
     out: Vector3,
   ) {
+    // A second action on the same tick must not restart acquisition.
+    if (delta <= 0) return out.addVectors(look, this.correction).normalize();
+    if (target === undefined) {
+      this.assistTarget = -1;
+      this.assistTime = Infinity;
+      this.correction.set(0, 0, 0);
+      return out.copy(look);
+    }
     if (target !== this.assistTarget) {
       this.assistTarget = target;
       this.assistTime = 0;

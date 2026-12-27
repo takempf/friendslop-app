@@ -49,8 +49,7 @@ export type EquipmentIntent =
       prop?: HeldProp;
       orientation: Quaternion;
       direction: Vector3;
-      /** Auto aim bends the direction away from the player's view. */
-      assisted?: boolean;
+      targetIndex?: number;
     };
 
 export type ToolAction = "fire" | "reload" | "secondary";
@@ -105,6 +104,19 @@ export function useEquipmentInput(
     );
   }
 
+  // The ray and its target must agree, even on ticks without a captured
+  // view (menu, terminal, first tick after pickup or input cancellation).
+  function targetIndex(behavior: EquipmentBehavior) {
+    if (
+      aimState.isManualAiming ||
+      !autoAimEnabled(input.getActiveDevice(), gameConfig)
+    )
+      return undefined;
+    return aimState.targetKind === behavior.aimTargetKind
+      ? aimState.targetIndex
+      : -1;
+  }
+
   useFrame(() => {
     if (!active) {
       cancel();
@@ -135,10 +147,7 @@ export function useEquipmentInput(
           orientation: camera.quaternion.clone(),
           manual: aimState.isManualAiming,
           autoAim,
-          targetIndex:
-            autoAim && aimState.targetKind === behavior.aimTargetKind
-              ? aimState.targetIndex
-              : -1,
+          targetIndex: targetIndex(behavior) ?? -1,
         }
       : undefined;
     const throwAim =
@@ -147,10 +156,7 @@ export function useEquipmentInput(
             kind: "throw" as const,
             orientation: camera.quaternion.clone(),
             direction: aim(behavior, new Vector3()),
-            assisted:
-              autoAim &&
-              !aimState.isManualAiming &&
-              aimState.targetKind === behavior.aimTargetKind,
+            targetIndex: targetIndex(behavior),
           }
         : undefined;
     timeline.setViewContext(toolAim ?? throwAim);
@@ -188,5 +194,5 @@ export function useEquipmentInput(
     });
   }, EQUIPMENT_CAPTURE_PRIORITY);
 
-  return { aim, camera, input };
+  return { aim, targetIndex, camera, input };
 }

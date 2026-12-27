@@ -68,7 +68,15 @@ async function timingScene() {
       id,
       part: (name: string) =>
         equipment.visualRefs.current[id]!.getObjectByName(name)!,
-      step(tick: number, action?: "fire" | "reload") {
+      handling,
+      direction,
+      step(
+        tick: number,
+        action?: "fire" | "reload" | "secondary",
+        targetIndex = -1,
+        manualAim = false,
+        autoAim = false,
+      ) {
         range.update(100 + tick * PHYSICS_STEP, camera.position, weapon);
         gun.use!({
           camera,
@@ -77,15 +85,15 @@ async function timingScene() {
           direction,
           handling,
           delta: PHYSICS_STEP,
-          autoAim: false,
-          targetIndex: -1,
+          autoAim,
+          targetIndex,
           deadlineMs: 0,
-          manualAim: false,
+          manualAim,
           sprinting: false,
           firing: action === "fire",
           firePressed: action === "fire",
           reloadPressed: action === "reload",
-          secondaryPressed: false,
+          secondaryPressed: action === "secondary",
           constrain() {},
           release() {},
         });
@@ -355,4 +363,85 @@ it("rests a fresh B-36 on the rack with its bolt shut and an empty one open", as
   });
   advance(0.02);
   expect(bolt.position.z).toBeCloseTo(0.123);
+});
+
+it.each(["manual", "device", "lost"])(
+  "returns control after assist on %s change",
+  async (why) => {
+    const { equip, range, camera } = await timingScene();
+    const target = range.target(0, 100).point;
+    camera.position.copy(target).add(new Vector3(-1, 0, 8));
+    const { step, direction, handling } = equip("falcon9", 8);
+    direction.subVectors(target, camera.position).normalize();
+    for (let i = 0; i < 40; i++) step(i, undefined, 0, false, true);
+    expect(handling.direction.x).toBeGreaterThan(0.11);
+    if (why === "lost") {
+      range.shoot(camera.position, direction, 100, 101, "falcon9");
+      expect(range.target(0, 101).visible).toBe(false);
+      for (let i = 40; i < 80; i++) step(i, undefined, 0, false, true);
+      expect(handling.direction.x).toBeLessThan(0.001);
+    } else {
+      direction.set(-0.15, 0, -1).normalize();
+      for (let i = 40; i < 45; i++)
+        step(i, undefined, -1, why === "manual", why === "manual");
+      expect(handling.direction.x).toBeLessThan(-0.09);
+    }
+  },
+);
+
+it("does not animate a held gun from the old snapshot between reset and the next hand preview", async () => {
+  const { equip, range, equipment, advance } = await timingScene();
+  const { id, step, draw, part } = equip("kestrel", 4);
+  step(0);
+  draw(0, 0);
+  range.restock();
+  equipment.entityGameData.current.set(id, {
+    ammo: 0,
+    swingPhase: "loader",
+    swingAt: 99.52,
+    lastFire: 99.99,
+  });
+  advance(0.002);
+  expect(part("Speedloader").visible).toBe(false);
+  expect(part("Muzzle flash").visible).toBe(false);
+});
+
+it("does not repeat ignition when a release and reclaim fall between draws", async () => {
+  const { equip, equipment } = await timingScene();
+  const { id, part, step, draw } = equip("falcon9", 8);
+  step(0, "fire");
+  draw(0.005, 0);
+  for (let i = 1; i <= 3; i++) step(i);
+  draw(0.05, 0);
+  expect(part("Muzzle flash").visible).toBe(false);
+  equipment.ownerVersions.current.set(id, 2);
+  step(4);
+  draw(4 / 60, 0);
+  expect(part("Muzzle flash").visible).toBe(false);
+});
+
+it("keeps the CMP follow lock through recoil and releases it when the plate breaks", async () => {
+  const { equip, camera, range } = await timingScene();
+  const target = range.target(0, 100).point;
+  camera.position.copy(target).add(new Vector3(-1, 0, 8));
+  const { direction, step, handling } = equip("cmp150", 32);
+  direction.subVectors(target, camera.position).normalize();
+  step(0, "secondary", -1, true, true);
+  direction.set(0, 0, -1);
+  for (let i = 1; i <= 40; i++) step(i, undefined, -1, false, true);
+  expect(handling.direction.x).toBeGreaterThan(0.11);
+  step(41, "fire", -1, false, true);
+  step(42, undefined, -1, false, true);
+  expect(handling.direction.y).toBeGreaterThan(0);
+  expect(handling.direction.x).toBeGreaterThan(0.1);
+  range.shoot(
+    camera.position,
+    new Vector3().subVectors(target, camera.position).normalize(),
+    100,
+    101,
+    "cmp150",
+  );
+  expect(range.target(0, 101).visible).toBe(false);
+  for (let i = 43; i <= 80; i++) step(i, undefined, -1, false, true);
+  expect(Math.abs(handling.direction.x)).toBeLessThan(0.001);
 });

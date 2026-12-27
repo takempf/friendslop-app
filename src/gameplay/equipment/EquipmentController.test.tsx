@@ -14,6 +14,7 @@ import {
 } from "vitest";
 import { InputManager } from "@/engine/input/InputManager";
 import { KeyboardMouseSource } from "@/engine/input/sources/KeyboardMouseSource";
+import { gameConfig } from "@/config";
 import { aimState } from "@/engine/targeting/aimState";
 import { EquipmentProvider, useEquipment } from "./EquipmentContext";
 import { useEquipmentController } from "./EquipmentController";
@@ -49,6 +50,7 @@ const id = 0;
 const onThrow = vi.fn();
 const onInteract = vi.fn();
 const throwable = {
+  aimTargetKind: "hoop",
   hold: vi.fn(),
   onThrow,
   throwSettings: () => ({
@@ -60,7 +62,7 @@ const throwable = {
 };
 const behaviors: EquipmentBehaviors = {
   basketball: throwable,
-  gun: { hold: vi.fn(), use: vi.fn() },
+  gun: { aimTargetKind: "shooting-target", hold: vi.fn(), use: vi.fn() },
 };
 let equipment: ReturnType<typeof useEquipment>;
 let stepEquipment: ReturnType<typeof useEquipmentController>;
@@ -550,6 +552,69 @@ describe("equipment input routing", () => {
     expect(calls.map((c) => c.manualAim)).toEqual([true, true, true, false]);
     for (const c of calls.slice(0, 3)) expect(c.direction.z).toBeCloseTo(-1, 5);
     expect(calls[3].direction.x).toBeCloseTo(-1, 5);
+  });
+
+  it("keeps the target paired with the gun ray when a menu cancels the input timeline", async () => {
+    targetGun();
+    tap("KeyE");
+    tick();
+    const use = vi.mocked(behaviors.gun.use!);
+    const old = { ...aimState };
+    const auto = gameConfig.autoAimMouse;
+    try {
+      gameConfig.autoAimMouse = true;
+      Object.assign(aimState, {
+        targetKind: "shooting-target",
+        targetIndex: 2,
+        screenX: 0.08,
+      });
+      tick();
+      const aimed = use.mock.lastCall![0];
+      expect(aimed.direction.x).toBeGreaterThan(0.01);
+      expect(aimed.targetIndex).toBe(2);
+      timeline.cancel();
+      await act(async () =>
+        root.render(
+          <EquipmentProvider>
+            <Fixture active={false} />
+          </EquipmentProvider>,
+        ),
+      );
+      tick();
+      const paused = use.mock.lastCall![0];
+      expect(paused.direction.distanceTo(aimed.direction)).toBeLessThan(1e-8);
+      expect(paused.targetIndex).toBe(2);
+      gameConfig.autoAimMouse = false;
+      tick();
+      expect(use.mock.lastCall![0].targetIndex).toBe(-1);
+      expect(use.mock.lastCall![0].direction.x).toBe(0);
+    } finally {
+      Object.assign(aimState, old);
+      gameConfig.autoAimMouse = auto;
+    }
+  });
+
+  it("eases a hoop correction even on a step before the next view sample", () => {
+    tap("KeyE");
+    tick();
+    const old = { ...aimState };
+    const auto = gameConfig.autoAimMouse;
+    try {
+      gameConfig.autoAimMouse = true;
+      Object.assign(aimState, {
+        targetKind: "hoop",
+        targetIndex: 0,
+        targetPoint: new Vector3(2, 0, -10),
+      });
+      timeline.cancel();
+      stepEquipment(timeline.consume(), camera.position, 0);
+      const direction = equipment.heldPose.current.get(id)!.direction;
+      expect(direction.x).toBeGreaterThan(0);
+      expect(direction.x).toBeLessThan(0.012);
+    } finally {
+      Object.assign(aimState, old);
+      gameConfig.autoAimMouse = auto;
+    }
   });
 
   it("keeps a held gun advancing without menu input during a 400 ms hitch", async () => {
