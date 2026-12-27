@@ -5,11 +5,12 @@ import { SettingDetails } from "@/ui/menu/SettingDetails";
 import { SettingSwitch } from "@/ui/menu/SettingSwitch";
 import { SettingSlider } from "@/ui/menu/SettingSlider";
 import { GyroSection } from "./GyroSection";
+import type { TiltControl } from "@/ui/controls/useTiltLook";
 import styles from "@/ui/menu/Settings.module.css";
 
 import { ControlBindings } from "@/ui/menu/ControlBindings";
 
-export function ControlsTab() {
+export function ControlsTab({ tilt }: { tilt?: TiltControl }) {
   const [, tick] = useState(0);
   const [gamepadName, setGamepadName] = useState<string | null>(null);
 
@@ -179,7 +180,7 @@ export function ControlsTab() {
 
       <Separator />
 
-      <ControlBindings />
+      <ControlBindings tilt={tilt} />
     </>
   );
 }

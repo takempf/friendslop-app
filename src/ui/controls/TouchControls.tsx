@@ -6,7 +6,7 @@ import {
 } from "@/engine/input/sources/TouchSource";
 import { usePreferences } from "@/engine/input/preferences";
 import type { ButtonAction } from "@/engine/input/actions";
-import type { useTiltLook } from "./useTiltLook";
+import type { TiltControl } from "./useTiltLook";
 import css from "./TouchControls.module.css";
 
 export function TouchControls({
@@ -18,7 +18,7 @@ export function TouchControls({
   menu: () => void;
   chat: () => void;
   held?: string;
-  tilt: ReturnType<typeof useTiltLook>;
+  tilt: TiltControl;
 }) {
   const p = usePreferences();
   const stick = useRef<HTMLDivElement>(null);
@@ -71,7 +71,6 @@ export function TouchControls({
     ["interact", held ? "Use / drop" : "Use"],
     [trigger, gun ? "Fire" : "Throw"],
   );
-  const tiltOn = tilt.status === "on";
   return (
     <div
       className={css.overlay}
@@ -142,22 +141,15 @@ export function TouchControls({
         <Button onClick={menu}>Menu</Button>
         <Button onClick={chat}>Chat</Button>
       </div>
-      <div className={css.tilt}>
+      {tilt.status === "on" && (
         <Button
-          aria-pressed={tiltOn}
-          disabled={tilt.status === "asking"}
-          onClick={tilt.toggle}
+          className={css.tilt}
+          aria-label="Tilt look on. Tap to center"
+          onClick={tilt.center}
         >
-          {tiltOn ? "Tilt on" : "Tilt"}
+          Tilt
         </Button>
-        {tiltOn && <Button onClick={tilt.center}>Center</Button>}
-        {(tilt.status === "denied" || tilt.status === "unavailable") && (
-          <span role="status">
-            {tilt.status === "denied" ? "Motion blocked" : "No motion sensor"} ·
-            Drag to look
-          </span>
-        )}
-      </div>
+      )}
       <div ref={stick} className={css.stick} aria-hidden="true">
         <span>Tap to jump</span>
       </div>

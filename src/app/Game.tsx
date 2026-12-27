@@ -485,6 +485,7 @@ export function Game({ sceneReady, onSceneReady }: GameProps): JSX.Element {
       />
 
       <GameMenu
+        tilt={tilt}
         sceneHeight={sceneHeight}
         capture={capture}
         lost={lost}

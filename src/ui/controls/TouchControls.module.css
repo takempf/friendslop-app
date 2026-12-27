@@ -12,7 +12,6 @@
   --bottom: max(env(safe-area-inset-bottom), 16px);
 }
 .top,
-.tilt,
 .actions {
   position: absolute;
   display: grid;
@@ -20,21 +19,29 @@
   gap: 8px;
   right: var(--end);
 }
-.top,
-.tilt {
+.top {
   top: max(env(safe-area-inset-top), 10px);
 }
-.tilt {
-  right: auto;
+/* A quiet status light. Tapping it takes the current grip as neutral. */
+.overlay .tilt {
+  position: absolute;
+  top: max(env(safe-area-inset-top), 10px);
   left: var(--start);
+  border: 0;
+  color: white;
+  background: none;
+  text-shadow:
+    0 1px 3px black,
+    0 0 6px black;
 }
-.tilt [role="status"] {
-  grid-column: 1 / -1;
-  max-width: 42vw;
-  padding: 4px 8px;
-  font: 500 12px/1.3 var(--tk-font-sans);
-  background: var(--tk-surface);
-  pointer-events: none;
+.tilt::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #69f4bb;
+  box-shadow: 0 0 3px rgb(0 0 0 / 70%);
 }
 .overlay button {
   min-height: 44px;

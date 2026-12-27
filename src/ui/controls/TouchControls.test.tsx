@@ -5,6 +5,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { InputManager } from "@/engine/input/InputManager";
 import { touchSource } from "@/engine/input/sources/TouchSource";
 import { TouchControls } from "./TouchControls";
+import { ControlBindings } from "@/ui/menu/ControlBindings";
 import { useTiltLook } from "./useTiltLook";
 
 async function setup(motion: object) {
@@ -21,7 +22,9 @@ async function setup(motion: object) {
     const tilt = useTiltLook(active);
     return active ? (
       <TouchControls tilt={tilt} menu={vi.fn()} chat={vi.fn()} held={held} />
-    ) : null;
+    ) : (
+      <ControlBindings tilt={tilt} />
+    );
   }
   const render = (active: boolean, held?: string) =>
     act(async () => root.render(<Controls active={active} held={held} />));
@@ -41,7 +44,19 @@ async function setup(motion: object) {
     Array.from(node.querySelectorAll("button")).find(
       (el) => el.textContent === name,
     )!;
-  const tap = (name: string) => act(async () => button(name).click());
+  // Change the option in the menu, then return to the game.
+  const toggleTilt = async () => {
+    await render(false);
+    const option = () =>
+      node.querySelector<HTMLElement>('[aria-label="Tilt to look"]')!;
+    await act(async () => option().click());
+    const checked = option().getAttribute("aria-checked");
+    const text = node.textContent;
+    await render(true, "gun");
+    return { checked, text };
+  };
+  const light = () =>
+    node.querySelector<HTMLButtonElement>('[aria-label^="Tilt look on"]');
   const pointer = (
     kind: string,
     id: number,
@@ -70,20 +85,32 @@ async function setup(motion: object) {
     input.update(1 / 60);
     return input.getFrame().lookYaw;
   }
-  return { input, read, tap, button, render, node, pointer, stick };
+  return {
+    input,
+    read,
+    toggleTilt,
+    light,
+    button,
+    render,
+    node,
+    pointer,
+    stick,
+  };
 }
 
-it("asks on a tap, centers the current grip and suspends tilt outside touch play", async () => {
+it("asks from the menu, shows a light that centers the grip and suspends tilt outside play", async () => {
   const requestPermission = vi.fn(async () => "granted");
-  const { read, tap, render, button } = await setup({ requestPermission });
+  const { read, toggleTilt, light, render } = await setup({
+    requestPermission,
+  });
+  expect(light()).toBeNull();
   expect(requestPermission).not.toHaveBeenCalled();
-  await tap("Tilt");
+  expect((await toggleTilt()).checked).toBe("true");
   expect(requestPermission).toHaveBeenCalledOnce();
-  expect(button("Tilt on").getAttribute("aria-pressed")).toBe("true");
   expect(read(0)).toBe(0);
   vi.advanceTimersByTime(80);
   expect(read(-3)).toBeLessThan(0);
-  await tap("Center");
+  await act(async () => light()!.click());
   expect(read(-3)).toBe(0);
   vi.advanceTimersByTime(80);
   expect(read(0)).toBeGreaterThan(0);
@@ -94,36 +121,43 @@ it("asks on a tap, centers the current grip and suspends tilt outside touch play
   await render(true);
   expect(read(3)).toBe(0);
   expect(requestPermission).toHaveBeenCalledOnce();
-  await tap("Tilt on");
+  expect((await toggleTilt()).checked).toBe("false");
+  expect(light()).toBeNull();
   expect(read(0)).toBe(0);
   vi.advanceTimersByTime(80);
   expect(read(3)).toBe(0);
 });
 
 it("falls back to swipe look when permission is denied", async () => {
-  const { node, tap, pointer, input } = await setup({
+  const { toggleTilt, light, pointer, input, node } = await setup({
     requestPermission: async () => "denied",
   });
-  await tap("Tilt");
-  expect(node.textContent).toContain("Drag to look");
+  const { checked, text } = await toggleTilt();
+  expect(checked).toBe("false");
+  expect(text).toContain("Motion access is blocked");
+  expect(light()).toBeNull();
+  const overlay = node.firstElementChild as HTMLDivElement;
+  overlay.setPointerCapture = vi.fn();
   const x = window.innerWidth - 100;
-  pointer("down", 1, x, 200);
-  pointer("move", 1, x - 50, 180);
+  pointer("down", 1, x, 200, overlay);
+  pointer("move", 1, x - 50, 180, overlay);
   input.update(1 / 60);
   expect(input.getFrame().lookYaw).toBeCloseTo(0.25);
-  pointer("up", 1, x - 50, 180);
+  pointer("up", 1, x - 50, 180, overlay);
 });
 
-it("uses motion directly where supported and detects silent devices", async () => {
-  const { node, tap, button, read } = await setup({});
+it("leaves tilt off by default and turns it off again on silent devices", async () => {
+  const { toggleTilt, light, read, render, node } = await setup({});
   // Drag look is the default even where no permission is needed.
   read(0);
   vi.advanceTimersByTime(80);
   expect(read(-3)).toBe(0);
-  await tap("Tilt");
-  expect(button("Tilt on")).toBeTruthy();
+  await toggleTilt();
+  expect(light()).toBeTruthy();
   await act(async () => vi.advanceTimersByTime(2501));
-  expect(node.textContent).toContain("Drag to look");
+  expect(light()).toBeNull();
+  await render(false);
+  expect(node.textContent).toContain("no motion sensor");
 });
 
 it("emphasizes the action for the current equipment", async () => {

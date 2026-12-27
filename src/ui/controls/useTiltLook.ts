@@ -6,6 +6,8 @@ type MotionAccess = typeof DeviceMotionEvent & {
 };
 type Status = "on" | "off" | "asking" | "denied" | "unavailable";
 
+export type TiltControl = ReturnType<typeof useTiltLook>;
+
 // The game owns the choice across pauses, but only active touch gameplay
 // subscribes to sensors. Re-opening the menu never asks for permission.
 export function useTiltLook(active: boolean) {
@@ -50,5 +52,5 @@ export function useTiltLook(active: boolean) {
       setStatus("denied");
     }
   }
-  return { status, toggle, center: () => touchSource.tilt.reset() };
+  return { status, supported, toggle, center: () => touchSource.tilt.reset() };
 }

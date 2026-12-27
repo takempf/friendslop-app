@@ -9,6 +9,7 @@ import { PlayersTab } from "./tabs/PlayersTab";
 import { DebugTab } from "./tabs/DebugTab";
 import { GraphicsTab } from "./tabs/GraphicsTab";
 import type { TimingCapture } from "@/app/Diagnostics";
+import type { TiltControl } from "@/ui/controls/useTiltLook";
 import css from "./GameMenu.module.css";
 
 const isLocalhost =
@@ -28,6 +29,7 @@ const TABS = [
 
 export function GameMenu({
   capture,
+  tilt,
   sceneHeight,
   lost = false,
   loading = false,
@@ -35,6 +37,7 @@ export function GameMenu({
   onOpenChange,
 }: {
   capture?: TimingCapture;
+  tilt?: TiltControl;
   sceneHeight?: number;
   lost?: boolean;
   loading?: boolean;
@@ -139,7 +142,7 @@ export function GameMenu({
           </Tabs.Panel>
 
           <Tabs.Panel value="controls">
-            <ControlsTab />
+            <ControlsTab tilt={tilt} />
           </Tabs.Panel>
 
           <Tabs.Panel value="players">

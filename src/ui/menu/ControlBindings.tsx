@@ -11,11 +11,12 @@ import {
   usePreferences,
   type Control,
 } from "@/engine/input/preferences";
+import type { TiltControl } from "@/ui/controls/useTiltLook";
 import { SettingSwitch } from "./SettingSwitch";
 import { SettingSlider } from "./SettingSlider";
 import styles from "./Settings.module.css";
 
-export function ControlBindings() {
+export function ControlBindings({ tilt }: { tilt?: TiltControl }) {
   const preferences = usePreferences();
   const [capture, setCapture] = useState<{ action: Control; pad: boolean }>();
   const [error, setError] = useState("");
@@ -104,11 +105,29 @@ export function ControlBindings() {
         </SettingSwitch>
         <Eyebrow as="h3">Touch</Eyebrow>
         <span className={styles.hint}>
-          Tilt to look or drag on the action side. Tap Tilt to enable motion and
-          Center to reset your grip. Push the stick to the edge to sprint, tap
-          it to jump, or use Jump while moving. Tap Aim to keep aiming while
+          Drag on the action side to look. Push the stick to the edge to sprint,
+          tap it to jump, or use Jump while moving. Tap Aim to keep aiming while
           firing.
         </span>
+        {tilt?.supported && (
+          <SettingSwitch
+            checked={tilt.status === "on"}
+            disabled={tilt.status === "asking"}
+            onCheckedChange={tilt.toggle}
+            aria-label="Tilt to look"
+          >
+            <span className={styles.toggleLabelGroup}>
+              <span className={styles.toggleLabel}>Tilt to look</span>
+              <span className={styles.hint} role="status">
+                {tilt.status === "denied"
+                  ? "Motion access is blocked. Allow it in your browser settings."
+                  : tilt.status === "unavailable"
+                    ? "This device has no motion sensor"
+                    : "A green light shows while it's on. Tap it to center your grip."}
+              </span>
+            </span>
+          </SettingSwitch>
+        )}
         <SettingSwitch
           checked={preferences.leftHand}
           onCheckedChange={(v) => setPreference("leftHand", v)}
