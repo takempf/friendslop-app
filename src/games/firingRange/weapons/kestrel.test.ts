@@ -96,6 +96,178 @@ it("exports both sockets with -Z forward and +Y facing away from the seating sur
   }
 });
 
+// Rays start outside the cylinder envelope. Measurements are in model mm.
+function halfWidth(mesh: Mesh, side: number, forward: number, up: number) {
+  const ray = new Raycaster(
+    new Vector3(50 * side, up, -forward).multiplyScalar(0.001),
+    new Vector3(-side, 0, 0),
+  );
+  return ray.intersectObject(mesh)[0].point.x * side * 1000;
+}
+
+it.each(["Body", "Distant"] as const)(
+  "tapers both flanks of the %s without thinning the grip",
+  (part) => {
+    const mesh = new Mesh(kestrel[part]);
+    // Probe from both sides in model millimetres. The cylinder stands proud,
+    // so the metal samples flank the window or sit above it.
+    function checkWidth(forward: number, up: number, width: number) {
+      for (const side of [-1, 1]) {
+        const half = halfWidth(mesh, side, forward, up);
+        expect(Math.abs(half - width / 2)).toBeLessThan(0.4);
+      }
+    }
+    checkWidth(196, 17, 27.55);
+    checkWidth(95, 17, 29.42);
+    checkWidth(31, -30, 29.53);
+    // Follow the crown across the shield, strap and barrel root. A wider
+    // front section used to project past the cheeks in the rear view.
+    checkWidth(0, 32, 21.8);
+    checkWidth(14, 32, 22.6);
+    checkWidth(31, 32, 23.3);
+    checkWidth(55, 32, 23.7);
+    if (part === "Body") {
+      // Across the hammer slot the waist stays full while both cheeks
+      // slope in continuously, well before the shoulder bevel starts.
+      checkWidth(-18, 4, 29.4);
+      checkWidth(-18, 12, 27);
+      checkWidth(-18, 20, 24.4);
+      checkWidth(-18, 24, 23.2);
+    }
+    checkWidth(-42, -6, 26.05);
+    checkWidth(-27, -37, 32.95);
+    checkWidth(-45, -73, 42.86);
+    checkWidth(-50, -100, 37.84);
+  },
+);
+
+it("recesses the tang retainer and keeps the full palm depth", () => {
+  const mesh = new Mesh(kestrel.Body);
+  const rear = (x: number, up: number) => {
+    const ray = new Raycaster(
+      new Vector3(x, up, 100).multiplyScalar(0.001),
+      new Vector3(0, 0, -1),
+    );
+    return ray.intersectObject(mesh)[0].point.z * 1000;
+  };
+  expect(rear(2.5, -8.65) - rear(0, -8.65)).toBeCloseTo(0.27, 2);
+  expect(rear(2, -8.65)).toBeCloseTo(rear(0, -8.65), 2);
+  expect(rear(0, -37)).toBeCloseTo(54.08, 1);
+  expect(rear(0, -73)).toBeCloseTo(75.9, 1);
+  expect(rear(0, -100)).toBeCloseTo(80.14, 1);
+});
+
+// Ignore UV seams and count unique angles around a turned surface.
+function ringSegments(
+  part: "Round" | "Case" | "Loader",
+  radius: number,
+  depth: number,
+) {
+  const { position } = kestrel[part].attributes;
+  const points = new Set<number>();
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      y = position.getY(i);
+    if (
+      Math.abs(1000 * Math.hypot(x, y) - radius) < 0.001 &&
+      Math.abs(position.getZ(i) * 1000 + depth) < 0.001
+    )
+      points.add(Math.atan2(y, x));
+  }
+  return points.size;
+}
+
+it.each(["Round", "Case"] as const)(
+  "keeps a round rim and primer on the %s in the close reload view",
+  (part) => {
+    expect(ringSegments(part, 6.53, 0.24)).toBeGreaterThanOrEqual(36);
+    expect(ringSegments(part, 2.51, 0.025)).toBeGreaterThanOrEqual(28);
+  },
+);
+
+it("rounds both the carrier and the raised speedloader collar", () => {
+  expect(ringSegments("Loader", 21.3382, -9)).toBeGreaterThanOrEqual(48);
+  expect(ringSegments("Loader", 21.6212, -6)).toBeGreaterThanOrEqual(48);
+});
+
+it("carries both barrel flutes through the muzzle chamfer and the distant silhouette", () => {
+  const body = new Mesh(kestrel.Body);
+  const distant = new Mesh(kestrel.Distant);
+  const { muzzleZ, boreY } = WEAPONS.kestrel;
+  const face = -1000 * muzzleZ - 0.001;
+  for (const side of [-1, 1]) {
+    // The rear run-out ends at 96 mm. The floor follows the barrel taper
+    // until the edge break, even where the old pocket used to turn up.
+    const floor = (forward: number) => halfWidth(body, side, forward, 28.35);
+    expect(floor(90) - floor(102)).toBeGreaterThan(1.5);
+    for (const forward of [102, 132, 171, 189, 197.2]) {
+      expect(floor(forward)).toBeCloseTo(10.14 - 0.00765 * (forward - 132), 2);
+    }
+    expect(floor(face)).toBeCloseTo(8.95, 2);
+    expect(halfWidth(distant, side, face, 28.35)).toBeCloseTo(9, 0);
+
+    // Trace from the flash axis and from outside at the narrowest part
+    // of each scallop. The crown recess and the exit lip must stay apart.
+    const axis = new Vector3(0, boreY, -face / 1000);
+    const radial = new Vector3(side, 0.7, 0).normalize();
+    const inside = new Raycaster(axis, radial).intersectObject(body)[0];
+    const outside = new Raycaster(
+      axis.clone().addScaledVector(radial, 0.03),
+      radial.clone().negate(),
+    ).intersectObject(body)[0];
+    expect(inside.distance * 1000).toBeCloseTo(9.06, 2);
+    expect(outside.point.distanceTo(inside.point) * 1000).toBeCloseTo(3.66, 2);
+  }
+});
+
+it("breaks the hammer slot on both sides and blends the relief out above the tang", () => {
+  const body = new Mesh(kestrel.Body);
+  for (const side of [-1, 1]) {
+    const slot = (back: number) =>
+      new Raycaster(
+        new Vector3(0, 0.013, back / 1000),
+        new Vector3(side, 0, 0),
+      ).intersectObject(body)[0].distance * 1000;
+    expect(slot(26)).toBeCloseTo(4.54, 2);
+    expect(slot(27.5)).toBeCloseTo(4.81, 2);
+    expect(slot(27.9)).toBeCloseTo(5.33, 2);
+    expect(halfWidth(body, side, -27.9, 13) - slot(27.9)).toBeGreaterThan(3.8);
+  }
+  // Rear-facing rays hit the blind slot, then the channel and the plain land.
+  const rear = (x: number, up: number) =>
+    new Raycaster(
+      new Vector3(x, up, 100).multiplyScalar(0.001),
+      new Vector3(0, 0, -1),
+    ).intersectObject(body)[0].point.z * 1000;
+  expect(rear(0, 13)).toBeCloseTo(6.77, 2);
+  for (const side of [-1, 1]) {
+    const inset = (up: number) => rear(side * 4.75, up) - rear(0, up);
+    expect(inset(9)).toBeCloseTo(1, 1);
+    expect(inset(6)).toBeCloseTo(0.7, 1);
+    expect(inset(4)).toBeCloseTo(0.26, 1);
+  }
+  expect(rear(0, -0.1)).toBeCloseTo(40.95, 2);
+});
+
+it("keeps all six raised ratchet teeth on the moving extractor", () => {
+  const mesh = new Mesh(kestrel.Extractor);
+  const ray = new Raycaster(new Vector3(), new Vector3(0, 0, -1));
+  function height(angle: number) {
+    ray.ray.origin.set(
+      0.0045 * Math.cos(angle),
+      0.0045 * Math.sin(angle),
+      0.01,
+    );
+    return ray.intersectObject(mesh)[0].point.z * 1000;
+  }
+  for (let i = 0; i < 6; i++) {
+    const start = (i * Math.PI) / 3;
+    const crest = height(start + Math.PI / 4);
+    const valley = height(start + Math.PI / 72);
+    expect(crest - valley).toBeCloseTo(0.24, 2);
+  }
+});
+
 it("aligns six full-depth chambers and the bore to the rimmed game round", () => {
   const axis = new Vector3(0, 0, -1);
   const drum = new Mesh(kestrel.Cylinder);
@@ -109,6 +281,7 @@ it("aligns six full-depth chambers and the bore to the rimmed game round", () =>
   expect(mm("Case").z).toBeCloseTo(32.64, 2);
   expect(mm("Round").x).toBeCloseTo(13.06);
   expect(mm("Cylinder").x).toBeCloseTo(44.62, 2);
+  expect(mm("Cylinder").y).toBeCloseTo(47.4, 2);
   for (let i = 0; i < 6; i++) {
     const t = (i * Math.PI) / 3;
     const origin = new Vector3(
@@ -118,6 +291,9 @@ it("aligns six full-depth chambers and the bore to the rimmed game round", () =>
     );
     expect(new Raycaster(origin, axis).intersectObject(drum)).toHaveLength(0);
     const ray = new Raycaster(origin, new Vector3(Math.sin(t), Math.cos(t), 0));
+    // Probe the wide step just inside the chamber mouth.
+    ray.ray.origin.z = -0.001;
+    expect(ray.intersectObject(drum)[0].distance).toBeGreaterThan(0.00653);
     ray.ray.origin.z = -0.02;
     expect(ray.intersectObject(drum)[0].distance).toBeCloseTo(0.005897, 6);
     ray.ray.origin.z = -0.04;
@@ -127,7 +303,14 @@ it("aligns six full-depth chambers and the bore to the rimmed game round", () =>
     new Vector3(0, 0.01805, -0.08),
     new Vector3(1, 0, 0),
   );
-  expect(muzzle.intersectObject(body)[0].distance).toBeCloseTo(0.00545, 5);
+  // The taper must leave both ends and the intermediate sections concentric.
+  for (const forward of [0.06, 0.08, 0.125, 0.19]) {
+    muzzle.ray.origin.z = -forward;
+    for (const side of [-1, 1]) {
+      muzzle.ray.direction.x = side;
+      expect(muzzle.intersectObject(body)[0].distance).toBeCloseTo(0.00545, 5);
+    }
+  }
   expect(
     new Raycaster(new Vector3(0, 0.01805, -0.0556), axis).intersectObject(body),
   ).toHaveLength(0);
@@ -214,8 +397,9 @@ it("keeps the open chambers in view across the full FOV range and budgets all co
       (n, p) => n + (p.visible ? p.geometry.index!.count / 3 : 0),
       0,
     );
-  // Include the loader and every live round at the handover frame.
-  expect(triangles()).toBeLessThan(20000);
+  // Count the loader and all six detailed heads at handover. The separate
+  // 20k limit for unique parts in models.test.ts counts each mesh once.
+  expect(triangles()).toBeLessThan(22_500);
   for (const fov of [50, 65, 100])
     for (const aspect of [16 / 9, 9 / 16]) {
       const camera = new PerspectiveCamera(fov, aspect, 0.1, 200);

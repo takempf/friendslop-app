@@ -45,7 +45,7 @@ function fixture(weapon: WeaponId) {
 // Sample the shader's projected bounds with the actual per-shot uniforms.
 // Points are in mm from the muzzle, positive Z towards the shooter.
 it.each([
-  ["kestrel", 15, 24, 14],
+  ["kestrel", 13, 24, 14],
   ["falcon9", 12, 14, 12],
   ["dragon", 13, 71, 54],
   ["b36", 13, 38, 82],

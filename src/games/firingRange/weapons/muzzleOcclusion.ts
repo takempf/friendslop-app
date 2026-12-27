@@ -14,7 +14,7 @@ export const flashOffset = 0.075;
 // onto the muzzle plane (mm). The lower edge includes the lug and lower frame.
 // Leave the front sight and the outer bevels outside the blocker.
 const profiles: Record<WeaponId, [number, number, number]> = {
-  kestrel: [15, 17, 41],
+  kestrel: [13, 17, 41],
   falcon9: [12, 10, 48],
   dragon: [13, 14, 42],
   b36: [13, 13, 16],
