@@ -70,7 +70,10 @@ function* reload(
     const time = frame / 120;
     if (frame % 2 === 0) {
       gun.time = time;
-      const press = interrupt && frame === 102;
+      const press =
+        interrupt &&
+        frame ===
+          Math.round((SWING.open + SWING.extraction + SWING.line) * 120);
       advanceWeapon(state, key, time, press, press);
     }
     pose.solve(def, gun, camera, forward, range, () => 10, time - gun.time);
@@ -152,7 +155,8 @@ it.each([
       let edge = 0,
         near = Infinity,
         face = 1,
-        top = -Infinity;
+        top = -Infinity,
+        entry = -Infinity;
       for (const { time, state, pose } of reload(
         "kestrel",
         camera,
@@ -179,12 +183,13 @@ it.each([
         const axial =
           loading &&
           (r.phase === "loader"
-            ? age >= 0.59 * SWING.release && age <= SWING.release + 0.06
-            : age >= 0.59 * SWING.seat);
+            ? age >= SWING.aligned && age <= SWING.clear
+            : age >= SWING.line);
         const open =
           loading ||
-          (r.phase === "open" && age >= 0.215) ||
-          (r.phase === "close" && age <= SWING.latch - 0.1);
+          r.phase === "eject" ||
+          (r.phase === "open" && age >= SWING.pop) ||
+          (r.phase === "close" && age <= SWING.swingIn);
         if (open)
           face = Math.min(
             face,
@@ -198,6 +203,18 @@ it.each([
             part.matrixWorld,
           );
           box.copy(part.geometry.boundingBox!).applyMatrix4(projection);
+          // A wider arc must still start clear of the screen on the
+          // first frame, before the loader or a loose round rises into view.
+          if (
+            loading &&
+            age < 1e-7 &&
+            (part === rig.loader ||
+              (r.phase === "loader"
+                ? rig.rounds.includes(part)
+                : part ===
+                  rig.rounds[(r.head + state.ammo) % rig.rounds.length]))
+          )
+            entry = Math.max(entry, Math.min(box.max.x, box.max.y));
           near = Math.min(near, box.min.z);
           if (open && (!loading || axial || part === rig.drum)) {
             edge = Math.max(edge, -box.min.x, box.max.x, -box.min.y);
@@ -206,6 +223,8 @@ it.each([
         }
       }
       const view = camera.fov + "° aspect " + camera.aspect;
+      expect(Number.isFinite(entry), view).toBe(true);
+      expect(entry, view).toBeLessThan(-1);
       expect(top, view).toBeLessThan(-0.04);
       expect(near, view).toBeGreaterThan(-1);
       expect(edge, view).toBeLessThan(1);

@@ -1,6 +1,6 @@
 import { settle, tap } from "@/gameplay/equipment/poseMotion";
 import { MathUtils, type Euler, type Vector3 } from "three";
-import { SWING } from "@/gameplay/equipment/revolver";
+import { SWING as S } from "@/gameplay/equipment/revolver";
 import { WEAPONS, type WeaponDefinition } from "@/gameplay/equipment/weapons";
 import type { EquippedGun } from "./gunPose";
 
@@ -70,11 +70,6 @@ export function kestrelViewKick(age: number, rotation: Euler) {
   return rotation.set(0.024 * hit, 0, -0.005 * hit, "YXZ");
 }
 
-// The hand still has weight behind the round when the next action starts.
-function pushRound(t: number) {
-  return tap(t, SWING.seat - 0.092, SWING.seat + 0.012, SWING.insert + 0.105);
-}
-
 export function handPose(
   pivot: Vector3,
   angles: Euler,
@@ -131,91 +126,158 @@ export function handPose(
   if (!reload) return;
   const r = gun?.state.revolver;
   const wrist = r
-    ? settle(elapsed, 0.019, 0.217) *
-      settle(remaining, 0, SWING.close - SWING.latch)
+    ? settle(elapsed, S.wrist, S.lowered) * settle(remaining, 0, S.raise)
     : settle(elapsed, 0.026, 0.254) * settle(remaining, 0.015, 0.21);
   if (r) {
     const t = now - r.since;
-    // Carry the hand through phase boundaries. A trigger interrupt can
-    // shorten the queue, so never phase this motion by the total duration.
-    const draw = tap(elapsed, 0, 0.216, SWING.open + 0.19);
-    const open = r.phase === "open";
-    const flick = open ? tap(t, 0.04, 0.168, 0.417) : 0;
-    const eject = open ? tap(t, 0.256, SWING.eject, SWING.open) : 0;
-    const loading = r.phase === "loader";
-    const single = r.phase === "single";
-    const push = loading ? SWING.release : SWING.seat;
-    const brace = loading || single ? tap(t, 0, 0.48 * push, push) : 0;
-    const reach = loading || single ? tap(t, 0, 0.28 * push, 0.89 * push) : 0;
-    const seat = loading
-      ? 1.42 * tap(t, 0.414, SWING.release + 0.012, 0.814) -
-        0.58 * tap(t, 0.649, 0.751, SWING.loader)
-      : (single ? pushRound(t) : 0) +
-        (r.previous === "single" ? pushRound(t + SWING.insert) : 0);
-    const closing = r.phase === "close";
-    // Wind out, then roll the frame under the lagging drum. Hold the
-    // loading angle until contact so the latch reads before the lift.
-    const gather = closing ? tap(t, 0, 0.083, 0.206) : 0;
+    const { phase } = r;
+    // Pull left, reverse the wrist, then take the crane's weight.
+    const opening = phase === "open";
+    const wind = opening ? tap(t, S.drop, S.wind, S.throw) : 0;
+    const pop = opening ? tap(t, S.wind, S.throw, S.open) : 0;
+    const bump = opening ? tap(t, S.pop, S.rebound, S.open) : 0;
+    const draw = opening ? tap(t, 0, S.drop, S.open) : 0;
+
+    const extracting = phase === "eject";
+    const dip = extracting ? tap(t, 0, S.dip, S.punch) : 0;
+    const eject = extracting ? tap(t, S.dip, S.punch, S.extraction) : 0;
+    const punch = extracting ? tap(t, S.punch, S.eject, S.spring) : 0;
+
+    // Count the same chamber on both sides of the ammunition transfer.
+    const single = phase === "single",
+      loader = phase === "loader";
+    const variation = single
+      ? Math.sin((r.head + gun.state.ammo - Number(r.seated)) * 2.4)
+      : 0;
+    const reach = single
+      ? tap(t, 0, S.reach, S.push)
+      : loader
+        ? tap(t, 0, S.present, S.drive)
+        : 0;
+    const brace = single
+      ? tap(t, S.reach, S.line, S.seat)
+      : loader
+        ? tap(t, S.present, S.aligned, S.home)
+        : 0;
+    const seat = single
+      ? (1 + 0.16 * variation) * tap(t, S.push, S.seat, S.insert)
+      : loader
+        ? 1.4 * tap(t, S.drive, S.home, S.release)
+        : 0;
+    const index = single ? tap(t, S.index, S.detent, S.insert) : 0;
+    const twist = loader ? tap(t, S.twist, S.release, S.clear) : 0;
+    const pull = loader ? tap(t, S.pull, S.clear, S.loader) : 0;
+
+    const closing = phase === "close";
+    const gather = closing ? tap(t, 0, S.gather, S.snap) : 0;
     const snap = closing
-      ? MathUtils.smoothstep(t, 0.083, SWING.latch - 0.01)
+      ? MathUtils.smoothstep(t, S.gather, S.snap)
+      : Number(phase === "spin" || phase === "brake" || phase === "raise");
+    const catchFrame = closing ? tap(t, S.latch, S.jolt, S.close) : 0;
+    const braking = phase === "brake";
+    const spinning =
+      phase === "spin" || (braking && r.since - r.spinStart > S.flick + 1e-6);
+    const spin = braking ? now - r.spinStart : t;
+    const cock = spinning || braking ? tap(spin, 0, S.flick, S.launch) : 0;
+    // The wrist checks its motion well before the free-running drum stops.
+    const flick = spinning ? tap(spin, S.flick, S.launch, S.clicks[2]) : 0;
+    const coast = spinning ? tap(spin, S.launch, S.clicks[2], S.spin) : 0;
+    const catchSpin = spinning
+      ? tap(spin, S.clicks[4], S.clicks[5], S.spin)
       : 0;
-    const catchFrame = closing
-      ? tap(t, SWING.latch, SWING.latch + 0.019, SWING.latch + 0.094)
-      : 0;
-    const follow = closing ? tap(remaining, 0, 0.038, 0.115) : 0;
-    // Roll the drum towards the eye at chest height. At wide FOV it
-    // sits lower on screen, so pass to the left of the ammo counter.
+    const follow = tap(remaining, 0, S.follow, S.raise);
+
+    // Present the open face low between the stick and the action buttons.
+    const shift =
+      -0.029 * wind +
+      0.031 * pop -
+      0.008 * bump +
+      (0.004 + 0.003 * variation) * reach -
+      0.005 * twist +
+      0.01 * gather -
+      0.019 * snap +
+      0.007 * catchFrame +
+      0.014 * cock -
+      0.022 * flick -
+      0.007 * coast +
+      0.002 * catchSpin;
     pivot.x +=
-      (0.034 -
-        0.04 * Math.max(0, height - 1) +
-        (0.019 -
-          0.014 * flick +
-          0.004 * reach +
-          0.01 * gather -
-          0.019 * snap +
-          0.007 * catchFrame) *
-          width) *
+      (0.034 - 0.04 * Math.max(0, height - 1) + (0.019 + shift) * width) *
       reload;
     pivot.y +=
-      (0.009 * eject +
+      (-0.005 * draw -
+        0.004 * wind +
+        0.006 * pop -
+        0.004 * dip +
+        0.009 * eject -
+        0.005 * punch +
         0.004 * brace -
-        0.005 * seat -
+        0.005 * seat +
+        0.003 * pull -
         0.009 * gather +
         0.011 * snap -
-        0.005 * catchFrame +
+        0.005 * catchFrame -
+        0.006 * cock +
+        0.003 * flick +
         0.004 * follow) *
       Math.min(height, 1) *
       reload;
     pivot.z +=
-      (0.01 * eject +
-        0.004 * draw +
+      (0.004 * draw +
+        0.01 * eject -
+        0.009 * punch +
         0.004 * reach -
-        0.008 * seat -
+        0.008 * seat +
+        0.006 * pull -
         0.006 * snap) *
       reload;
     angles.x +=
       (-Math.atan(0.39 * height) +
+        0.064 * pop -
+        0.04 * dip +
         0.21 * Math.min(height, 1) * eject +
-        0.083 * flick +
+        0.05 * punch +
         0.031 * brace -
         0.038 * seat +
+        0.018 * pull +
         0.068 * snap -
         0.034 * gather -
-        0.035 * catchFrame) *
+        0.035 * catchFrame +
+        0.048 * flick +
+        0.014 * coast -
+        0.009 * catchSpin) *
         wrist +
       0.038 * follow;
     angles.y +=
-      (0.17 + (0.16 + 0.054 * flick + 0.026 * draw - 0.018 * seat) * width) *
+      (0.17 +
+        (0.16 +
+          0.026 * draw +
+          0.09 * wind -
+          0.076 * pop -
+          0.018 * seat +
+          0.022 * variation * reach +
+          0.096 * flick +
+          0.065 * coast) *
+          width) *
       wrist;
     angles.z +=
       (-0.78 -
-        0.137 * flick +
+        0.23 * wind +
+        0.22 * pop -
+        0.059 * bump +
         0.062 * eject -
-        0.041 * reach +
+        (0.041 + 0.018 * variation) * reach +
         0.047 * seat +
+        (0.035 + 0.013 * variation) * index -
+        0.108 * twist +
+        0.04 * pull +
         0.609 * snap -
         0.173 * gather -
-        0.055 * catchFrame) *
+        0.055 * catchFrame -
+        0.12 * cock +
+        0.205 * flick +
+        0.047 * coast -
+        0.016 * catchSpin) *
         wrist +
       0.035 * follow;
   } else {

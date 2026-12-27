@@ -170,6 +170,8 @@ export function useEquipmentController({
       secondsAhead,
       variant === "falcon9" || variant === "kestrel",
     );
+    if (delta > 0)
+      behaviors[EQUIPMENT[id].kind].heldStep?.(view, position, rotation);
     heldPose.current.set(id, position, rotation);
     heldPose.current.setAim(sight ?? direction, handling.spread);
   }

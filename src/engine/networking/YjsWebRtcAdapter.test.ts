@@ -151,6 +151,7 @@ it("coalesces cues, skips join history, ignores unchanged peers and rejects expi
         time: expect.closeTo((now + sync.world.offsetMs(id)) / 1000, 5),
       },
       false,
+      id,
     );
     packet.sent++;
     transport.change({ updated: [id] });

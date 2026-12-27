@@ -1,3 +1,4 @@
+import { metalF0 } from "@/assets/models/weapons/metals";
 import { readFileSync } from "node:fs";
 import {
   Box3,
@@ -332,7 +333,7 @@ it.each([1, 3, 6])(
     reloadWeapon(state, "kestrel", 3);
     for (let tick = 0; tick <= 180; tick++) {
       const time = 3 + tick / 60;
-      const interrupt = tick === 54;
+      const interrupt = tick === 79;
       advanceWeapon(state, "kestrel", time, interrupt, interrupt);
       const data = {
         ammo: state.ammo,
@@ -350,7 +351,11 @@ it.each([1, 3, 6])(
             o.geometry === kestrel.Round &&
             Math.abs(o.position.z - m.drum.position.z - 0.0015) < 0.00001,
         );
-        expect(live).toHaveLength(state.ammo);
+        // Between push and twist the loader still owns all six. Dropping
+        // the gun must remove them even though they meet the chamber faces.
+        const inLoader =
+          held && r.phase === "loader" && time - r.since + 1e-8 >= SWING.home;
+        expect(live).toHaveLength(inLoader ? 6 : state.ammo);
         expect(
           m.rounds.filter((o) => o.visible && o.geometry === kestrel.Case),
         ).toHaveLength(r.spent);
@@ -493,12 +498,13 @@ it("lags the closing wrist then stops at the latch for both viewers", () => {
       m.update(eye, local, true, 2, 1 + t, { swingPhase, swingAt: 1 });
       return m.crane.rotation.z;
     }
-    expect(swing("open", 0.08)).toBe(0);
-    expect(swing("open", 0.2)).toBeGreaterThan(1.5);
-    const out = swing("open", SWING.eject);
+    expect(swing("open", SWING.swing)).toBe(0);
+    expect(swing("open", SWING.pop)).toBeGreaterThan(1.5);
+    const out = swing("open", SWING.open);
+    expect(swing("open", SWING.rebound)).toBeLessThan(out);
     expect(swing("close", 8 / 60)).toBeCloseTo(out);
     let last = out;
-    for (let ms = 99; ms > 0; ms--) {
+    for (let ms = 83; ms > 0; ms--) {
       const a = swing("close", SWING.latch - ms / 1000);
       expect(a).toBeLessThan(last);
       expect(a).toBeGreaterThan(0);
@@ -523,7 +529,7 @@ it("lifts the star for the six-case extraction and resets it on drop and pickup"
     chamber: 0,
     spent: 6,
     ammo: 0,
-    swingPhase: "open",
+    swingPhase: "eject",
     swingAt: 1,
   };
   m.update(eye, true, true, 1, 1 + SWING.eject - 0.01, data);
@@ -587,8 +593,14 @@ it("leaves the steel and oxide at full texture value on both detail levels", () 
     expect(tints(part)).toEqual(new Set([0xffffff]));
   }
   // Only brass is tinted on the resting assembly and the loader.
-  const brass = 0xc95a11;
-  expect(tints("Round")).toContain(brass);
+  const tint = (rgb: readonly [number, number, number]) =>
+    new Color(...rgb).getHex(LinearSRGBColorSpace);
+  const brass = tint(metalF0.agedBrass);
+  const nickel = tint(metalF0.nickel);
+  expect(tints("Round")).toEqual(
+    new Set([brass, nickel, tint(metalF0.copper)]),
+  );
+  expect(tints("Case")).toEqual(new Set([brass, nickel]));
   expect(tints("Distant")).toEqual(new Set([0xffffff, brass]));
   expect(tints("Loader")).toEqual(new Set([0xffffff, brass]));
 });
@@ -709,4 +721,118 @@ it("keeps the kicked frame inside a narrow phone without sweeping over the retic
       expect(gap * 540).toBeGreaterThan(20);
     }
   }
+});
+
+it("spins once through the audible detents without changing any chamber", () => {
+  const m = rig(),
+    eye = new Vector3();
+  for (let head = 0; head < 6; head++)
+    for (let ammo = 0; ammo <= 6; ammo++) {
+      const state = freshWeapon("kestrel"),
+        r = state.revolver!;
+      state.ammo = ammo;
+      r.head = head;
+      r.spent = Math.min(2, 6 - ammo);
+      r.phase = "spin";
+      r.since = 1;
+      const data = {
+        chamber: head,
+        ammo,
+        spent: r.spent,
+        swingPhase: r.phase,
+        swingAt: 101,
+      };
+      const step = Math.PI / 3;
+      m.update(eye, true, true, Infinity, 1, undefined, state);
+      const original = m.rounds.map((o) => o.position.clone());
+      let previous = 0;
+      for (let tick = 0; tick <= 48; tick++) {
+        const t = tick / 60;
+        m.update(eye, true, true, Infinity, 1 + t, undefined, state);
+        const angle = m.drum.rotation.z;
+        const advance =
+          angle / step - head + (tick >= 44 && angle / step - head < 1 ? 6 : 0);
+        expect(advance).toBeGreaterThanOrEqual(previous - 1e-8);
+        previous = advance;
+        const click = SWING.clicks.findIndex(
+          (mark) => Math.round(60 * mark) === tick,
+        );
+        if (click >= 0) expect(advance).toBeCloseTo(click + 1, 7);
+        m.update(eye, false, true, Infinity, 1 + t, data, undefined, -100000);
+        expect(Math.cos(m.drum.rotation.z - angle)).toBeCloseTo(1, 9);
+      }
+      expect(m.drum.rotation.z).toBeCloseTo(head * step, 10);
+      m.rounds.forEach((o, i) => {
+        const slot = (i - head + 6) % 6;
+        const fired = slot >= 6 - r.spent;
+        expect(o.visible).toBe(slot < ammo || fired);
+        if (!o.visible) return;
+        expect(o.position.distanceTo(original[i])).toBeLessThan(1e-9);
+        expect(o.geometry).toBe(fired ? kestrel.Case : kestrel.Round);
+      });
+    }
+});
+
+it("preserves the drum angle at interruption and lands in the original detent during the lift", () => {
+  const m = rig(),
+    eye = new Vector3();
+  for (let tick = 1; tick < 48; tick++) {
+    const state = freshWeapon("kestrel"),
+      r = state.revolver!;
+    r.head = 2;
+    r.phase = "spin";
+    r.since = 1;
+    state.reloadUntil = 1 + SWING.spin + SWING.raise;
+    const now = 1 + tick / 60;
+    const sample = (t: number) => {
+      m.update(eye, true, true, Infinity, t, undefined, state);
+      return m.drum.rotation.z;
+    };
+    const a = sample(now);
+    advanceWeapon(state, "kestrel", now, true, true);
+    expect(sample(now)).toBeCloseTo(a, 9);
+    const data = {
+      chamber: r.head,
+      swingPhase: r.phase,
+      swingAt: now + 20,
+      reloadAt: 21,
+    };
+    for (let i = 1; i <= 16; i++) {
+      const t = now + i / 60;
+      const b = sample(t);
+      m.update(eye, false, true, Infinity, t, data, undefined, -20000);
+      expect(Math.cos(m.drum.rotation.z - b)).toBeCloseTo(1, 9);
+      if (i === 16 || tick <= 6) expect(b).toBeCloseTo((2 * Math.PI) / 3, 9);
+    }
+  }
+});
+
+it("presents successive empty chambers at the same loading port and homes before closing", () => {
+  const m = rig(),
+    eye = new Vector3();
+  const state = freshWeapon("kestrel"),
+    r = state.revolver!;
+  r.head = 5;
+  r.spent = 5;
+  state.ammo = 1;
+  reloadWeapon(state, "kestrel", 0);
+  const port = new Vector3();
+  let count = 0;
+  for (let i = 0; state.reloadUntil; i++) {
+    const t = i / 60;
+    advanceWeapon(state, "kestrel", t, false, false);
+    m.update(eye, true, true, Infinity, t, undefined, state);
+    if (r.cue === "single") {
+      const inserted = m.rounds[(r.head + state.ammo - 1) % 6];
+      expect(inserted.visible).toBe(true);
+      if (!count) port.copy(inserted.position);
+      expect(port.distanceTo(inserted.position)).toBeLessThan(1e-8);
+      count++;
+    }
+    if (r.phase === "close")
+      expect(m.drum.rotation.z - m.crane.rotation.z).toBeCloseTo(
+        (5 * Math.PI) / 3,
+      );
+  }
+  expect(count).toBe(5);
 });

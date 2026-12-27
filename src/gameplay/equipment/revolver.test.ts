@@ -60,49 +60,110 @@ it("indexes once per press, keeps cases and transfers the entire loader only on 
   expect(action).toMatchObject({ head: 0, spent: 6, phase: "ready" });
   expect(step(2.1, true)).toBe(0);
   reload(2.3);
-  expect(state.reloadUntil).toBeCloseTo(2.1 + 116 / 60);
-  step(2.549);
-  expect(action.spent).toBe(6);
-  step(2.55);
-  expect(action.ejected).toBe(6);
-  step(2.7);
-  expect(action).toMatchObject({ phase: "loader", spent: 0, ejected: 0 });
-  step(2.7 + 35 / 60 - 0.001, true);
-  expect(state.ammo).toBe(0);
-  step(2.7 + 35 / 60);
-  expect(state.ammo).toBe(6);
-  expect(action.cue).toBe("clip");
-  expect(step(2.1 + 116 / 60 - 0.001, true)).toBe(0);
-  expect(step(2.1 + 116 / 60, false, true)).toBe(0);
-  expect(step(2.1 + 117 / 60, true)).toBe(1);
+  expect(state.reloadUntil).toBeCloseTo(2.1 + 224 / 60);
+  expect(WEAPONS.kestrel.reloadSeconds).toBeCloseTo(224 / 60);
+  const beats = [],
+    contacts = [];
+  for (let i = 0; i <= 224; i++) {
+    const phase = action.phase;
+    step(2.1 + i / 60);
+    if (action.phase !== phase) beats.push([i, action.phase]);
+    if (action.cue) contacts.push([i, action.cue]);
+    expect(action.ejected).toBe(i === 52 ? 6 : 0);
+    expect(state.ammo).toBe(i < 112 ? 0 : 6);
+    step(2.1 + i / 60);
+    expect(action.cue).toBeUndefined();
+  }
+  expect(beats).toEqual([
+    [38, "eject"],
+    [64, "loader"],
+    [138, "close"],
+    [160, "spin"],
+    [208, "raise"],
+    [224, "ready"],
+  ]);
+  expect(contacts).toEqual([
+    [30, "pop"],
+    [52, "eject"],
+    [112, "clip"],
+    [153, "shut"],
+    ...[171, 175, 180, 186, 194, 204].map((i) => [i, "spin"]),
+  ]);
+  expect(step(6, true)).toBe(1);
 });
 
-it.each([
-  [0.32, 3],
-  [0.85, 4],
-  [0.99, 4],
-  [1.01, 5],
-])(
-  "closes on a press at %s and preserves the seated count",
-  (interrupt, ammo) => {
+it.each([0, 1, 2, 3, 4, 5])(
+  "omits the extraction beat after a handoff with %i live and no cases",
+  (ammo) => {
     const { step, state, action, reload } = cylinder();
-    for (const at of [0, 0.35, 0.7]) step(at, true);
-    reload(1);
-    let ejects = 0;
-    for (let i = 0; i < 300; i++) {
-      const t = i / 100;
-      expect(step(1 + t, t === interrupt, t >= interrupt)).toBe(0);
-      ejects += action.ejected;
+    state.ammo = ammo;
+    reload(0);
+    const end = ammo ? 124 + 36 * (6 - ammo) : 198;
+    expect(state.reloadUntil * 60).toBeCloseTo(end);
+    const seats = [];
+    for (let i = 0; i <= end; i++) {
+      step(i / 60);
+      expect(action.phase).not.toBe("eject");
+      if (action.cue === "single" || action.cue === "clip") seats.push(i);
     }
-    expect(ejects).toBe(3);
+    expect(seats).toEqual(
+      ammo ? Array.from({ length: 6 - ammo }, (_, i) => 62 + i * 36) : [86],
+    );
     expect(action.phase).toBe("ready");
-    expect(state.ammo).toBe(ammo);
-    expect(step(4, true)).toBe(1);
-    expect(action.spent).toBe(1);
-    reload(4.1);
-    step(4.55);
-    expect(action.ejected).toBe(1);
-    step(10);
     expect(state.ammo).toBe(6);
   },
 );
+
+it.each([0, 1, 4])(
+  "interrupts on every tick with %i live, completing only the stroke in hand",
+  (ammo) => {
+    const loadEnd = 64 + (ammo ? 36 * (6 - ammo) : 74);
+    const spin = loadEnd + 22,
+      end = spin + 48 + 16;
+    for (let when = 0; when < end; when++) {
+      const { step, state, action, reload } = cylinder();
+      state.ammo = ammo;
+      action.spent = 6 - ammo;
+      action.head = 3;
+      reload(0);
+      let ejected = 0,
+        latched = 0,
+        after = 0;
+      for (let i = 0; i <= end; i++) {
+        step(i / 60, i === when, i >= when);
+        ejected += action.ejected;
+        if (action.cue === "shut") latched++;
+        if (action.cue === "spin" && i >= when) after++;
+        if (!state.reloadUntil) {
+          expect(i).toBeLessThanOrEqual(end);
+          if (when > spin) expect(i - when).toBeLessThanOrEqual(16);
+          break;
+        }
+      }
+      // Until the loader is on its way, an empty gun ignores the press.
+      const ignored = !ammo && when <= 64;
+      expect(
+        [action.phase, action.head, latched, after],
+        "press " + when,
+      ).toEqual(["ready", 3, 1, ignored ? 6 : 0]);
+      expect(action.spent + ejected).toBe(6 - ammo);
+      expect(ejected).toBe(when <= 38 && !ignored ? 0 : 6 - ammo);
+      const loaded = !ammo ? 6 : when <= 64 ? 0 : Math.ceil((when - 64) / 36);
+      expect(state.ammo).toBe(Math.min(6, ammo + loaded));
+      if (state.ammo) {
+        expect(step(7, true)).toBe(1);
+        expect(action.head).toBe(4);
+      }
+    }
+  },
+);
+
+it("still loads an empty gun when the trigger is mashed", () => {
+  const { step, state, action } = cylinder();
+  state.ammo = 0;
+  action.spent = 6;
+  let shot = 0;
+  for (let i = 0; i < 300 && !shot; i++) shot = step(i / 60, i % 7 === 0);
+  expect(shot).toBe(1);
+  expect(state.ammo).toBe(5);
+});

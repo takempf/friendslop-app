@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { useEffect } from "react";
 import { extend } from "@react-three/fiber";
-import { CuboidCollider } from "@react-three/rapier";
+import { useRapier, CuboidCollider } from "@react-three/rapier";
 import {
   CylinderGeometry,
   IcosahedronGeometry,
@@ -9,6 +9,8 @@ import {
   Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  MeshPhysicalMaterial,
+  Texture,
   Quaternion,
   Vector3,
 } from "three";
@@ -25,12 +27,16 @@ import { createPhysicsScene } from "@/gameplay/test/createPhysicsScene";
 import { HeldAim } from "@/gameplay/equipment/HeldAim";
 import { FiringRangeProvider, useRangeSession } from "./FiringRangeProvider";
 import { useGunBehavior } from "./weapons/useGunBehavior";
+import { kestrel } from "@/assets/models/sceneModels";
+import { useKestrelFinish } from "./weapons/kestrelFinish";
+import { kestrelRig } from "./weapons/kestrel";
 import { RangeEffects } from "./RangeEffects";
 import {
   impactSpray,
   type ImpactParticles,
 } from "@/gameplay/impacts/ImpactParticles";
 import {
+  BRASS_SCOPE,
   IMPACT_SCOPE,
   SHOT_SCOPE,
   RELOAD_SCOPE,
@@ -38,7 +44,9 @@ import {
 import { RangeSession } from "./RangeSession";
 import { flightPosition, MAX_DISTANCE } from "./ballistics/ballistics";
 import { boreY, ejectionTime } from "./weapons/gunModels";
-import { WEAPONS } from "@/gameplay/equipment/weapons";
+import { GRAVITY } from "@/constants/physics";
+import { BrassMotion, releaseAge, portOffset } from "./weapons/brassMotion";
+import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
 import { audioManager } from "@/engine/audio/AudioManager";
 import { RANGE, TARGETS } from "@/constants/range";
 
@@ -548,12 +556,24 @@ it("waits for the B-36 rear stroke and ejects once at the new position", async (
 it("keeps rimmed cases through firing and ejects exactly the spent chambers once", async () => {
   let now = 1;
   const mount = await createPhysicsScene();
+  const environment = new Texture();
+  let model: ReturnType<typeof kestrelRig>;
+  let range!: RangeSession;
+  function Assembly() {
+    range = useRangeSession();
+    const finish = useKestrelFinish();
+    useEffect(() => {
+      model = kestrelRig(finish, environment);
+      return () => model.dispose();
+    }, [finish]);
+    return <RangeEffects environment={environment} />;
+  }
   const { scene, advance } = await mount(
     <FiringRangeProvider now={() => now}>
-      <RangeEffects />
+      <Assembly />
     </FiringRangeProvider>,
   );
-  const range = new RangeSession(() => now);
+  onTestFinished(() => environment.dispose());
   range.attach(sync.world, 1, "Test");
   const cue = vi.fn();
   const stop = sync.world.listen(RELOAD_SCOPE, cue);
@@ -586,6 +606,24 @@ it("keeps rimmed cases through firing and ejects exactly the spent chambers once
   range.ejectBrass(eye, new Quaternion(), 3);
   sync.world.receive(RELOAD_SCOPE, cue.mock.calls[0][0]);
   advance(0);
+  expect(cases.geometry).toBe(kestrel.Case);
+  const metal = cases.material as MeshPhysicalMaterial;
+  expect(metal).toBeInstanceOf(MeshPhysicalMaterial);
+  for (const field of [
+    "map",
+    "normalMap",
+    "roughnessMap",
+    "aoMap",
+    "metalnessMap",
+    "specularIntensityMap",
+    "envMap",
+    "metalness",
+    "roughness",
+    "vertexColors",
+    "envMapIntensity",
+  ] as const) {
+    expect(metal[field]).toBe(model!.drum.material[field]);
+  }
   expect(cases.count).toBe(3);
   const transform = new Matrix4();
   for (let i = 0; i < 3; i++) {
@@ -596,6 +634,39 @@ it("keeps rimmed cases through firing and ejects exactly the spent chambers once
     eye.toArray(),
     "eject",
   );
+  const beats = ["pop", "single", "clip", "shut", "spin", "spin"] as const;
+  for (const beat of beats) {
+    range.reloadAction("kestrel", eye, beat);
+    sync.world.receive(RELOAD_SCOPE, cue.mock.calls.at(-1)![0]);
+  }
+  expect(
+    vi.mocked(audioManager.playReload).mock.calls.map((call) => call[1]),
+  ).toEqual(["eject", ...beats]);
+
+  // A peer's event can arrive before the corresponding spent-count
+  // checkpoint. Follow the actual sender's moving rig, not the ID text.
+  const guide = model!.ejector;
+  guide.bind(range.ejectors, 42);
+  guide.age = 0;
+  guide.group.position.set(2, 1.4, 0);
+  sync.world.receive(
+    RELOAD_SCOPE,
+    { ...cue.mock.calls[0][0], id: "1:fake", time: now },
+    42,
+  );
+  advance(0);
+  expect(cases.count).toBe(6);
+  cases.getMatrixAt(0, transform);
+  const x = transform.elements[12];
+  expect(x).toBeGreaterThan(1.93);
+  guide.group.position.x += 0.4;
+  now += 0.01;
+  guide.age = 0.01;
+  advance(0.01);
+  cases.getMatrixAt(0, transform);
+  expect(transform.elements[12]).toBeCloseTo(x + 0.4, 5);
+  guide.bind(range.ejectors);
+  expect(range.ejectors.size).toBe(0);
 });
 
 it("hears and shows a local hit regardless of timestamp, and doesn't trust a peer's owner field", async () => {
@@ -818,4 +889,255 @@ it("does not let a peer pre-empt local feedback with a matching ID", async () =>
   );
   expect(audioManager.playReload).toHaveBeenCalledOnce();
   expect(audioManager.playWeaponSound).toHaveBeenCalledOnce();
+});
+
+// The first floor sweep is a full physics step even at 144 Hz. Read
+// the chord before the reusable ray is overwritten. This includes the
+// automatics whose brass is only heard, and exercises both bus paths.
+it.each([30, 60, 144])(
+  "carries the world-space port tangent into local and peer brass at %i Hz",
+  async (fps) => {
+    let now = 10,
+      clock = 0;
+    let physics!: ReturnType<typeof useRapier>["world"];
+    function Probe() {
+      physics = useRapier().rapier.World.prototype;
+      return <RangeEffects />;
+    }
+    const mount = await createPhysicsScene();
+    const { camera, advance } = await mount(
+      <FiringRangeProvider now={() => now}>
+        <Probe />
+      </FiringRangeProvider>,
+    );
+    advance(0);
+    let first: Vector3 | undefined;
+    let sweeps = 0;
+    const later = new Vector3();
+    const origin = new Vector3();
+    const cast = vi
+      .spyOn(physics, "castRayAndGetNormal")
+      .mockImplementation((ray) => {
+        if (!first) {
+          origin.copy(ray.origin);
+          first = new Vector3().copy(ray.dir).divideScalar(PHYSICS_STEP);
+          first.y -= (GRAVITY * PHYSICS_STEP) / 2;
+        }
+        if (sweeps++ === 6) {
+          later.copy(ray.dir).divideScalar(PHYSICS_STEP);
+          later.y -= GRAVITY * PHYSICS_STEP * 6.5;
+        }
+        return null;
+      });
+    onTestFinished(() => {
+      cast.mockRestore();
+      vi.clearAllMocks();
+    });
+    const at = new Vector3(0.12, -0.14, -0.37);
+    const turns = [
+      [0, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, -1, 0, 0],
+      [1, 0, 0, 0],
+      [-1, 0, 0, 0],
+      [0, 1, 3, 0],
+      [0, 1, 0, 4],
+      [0, -1, 0, -6],
+      // Stop or reverse a left flick precisely as the case detaches.
+      [0, 2, 0, 0, 0],
+      [0, 2, 0, 0, -2],
+    ];
+    const zero = [0, 0, 0];
+    for (const weapon of Object.keys(WEAPONS) as WeaponId[]) {
+      const drum = weapon === "kestrel",
+        bolt = weapon === "b36";
+      let impulse: Vector3 | undefined;
+      for (const [pitch, yaw, x, y, afterwards = yaw] of turns) {
+        const body = new Vector3(x, y, 0),
+          omega = new Vector3(pitch, yaw, 0).multiplyScalar(Math.PI);
+        const hand = new Vector3(0, 0.025, -0.04);
+        const motion = new BrassMotion();
+        for (let tick = -6; tick <= 0; tick++) {
+          const t = tick * PHYSICS_STEP;
+          camera.position.copy(body).multiplyScalar(t);
+          camera.rotation.set(omega.x * t, omega.y * t, 0);
+          if (tick)
+            motion.record(
+              tick,
+              camera,
+              at
+                .clone()
+                .addScaledVector(hand, t)
+                .applyQuaternion(camera.quaternion)
+                .add(camera.position),
+              camera.quaternion,
+            );
+        }
+        const carry = motion.at(0, camera, at, camera.quaternion, body, weapon);
+        const port = portOffset(weapon, new Vector3()).add(at);
+        const v = body
+          .clone()
+          .add(hand)
+          .add(new Vector3().crossVectors(omega, port));
+        expect(
+          new Vector3(...carry.shooterVelocity).distanceTo(v),
+        ).toBeLessThan(1e-7);
+        for (const peer of [false, true]) {
+          const stamp = (now += 7);
+          advance((clock += 1 / fps));
+          first = undefined;
+          sweeps = 0;
+          const emit = (scope: string, record: Record<string, unknown>) =>
+            peer
+              ? sync.world.receive(scope, record, 37)
+              : sync.world.emit(scope, record);
+          const common = {
+            id: "case",
+            weapon,
+            time: stamp,
+            from: port.toArray(),
+            action: "eject",
+            spent: 1,
+            forward: [0, 0, -1],
+            right: [1, 0, 0],
+          };
+          if (drum || bolt)
+            emit(RELOAD_SCOPE, {
+              ...common,
+              ...(bolt ? carry : { shooterVelocity: zero }),
+            });
+          else
+            emit(SHOT_SCOPE, {
+              ...common,
+              ...carry,
+              from: at
+                .clone()
+                .add(new Vector3(0, boreY, WEAPONS[weapon].muzzleZ))
+                .toArray(),
+              velocity: [0, 0, -300],
+            });
+          const delay = drum
+            ? releaseAge
+            : weapon === "falcon9"
+              ? ejectionTime
+              : 0;
+          for (let frame = 1; sweeps <= 6 && frame < fps; frame++) {
+            now = stamp + frame / fps;
+            const flight = frame / fps - delay;
+            camera.rotation.set(
+              omega.x * flight,
+              (flight < 0 ? yaw : afterwards) * Math.PI * flight,
+              0,
+            );
+            camera.position.copy(body).multiplyScalar(flight);
+            if (drum && frame === Math.ceil(releaseAge * fps)) {
+              const release = {
+                ...common,
+                ...carry,
+                time: stamp + releaseAge,
+                rotation: [0, 0, 0, 1],
+              };
+              if (peer)
+                sync.world.receive(
+                  BRASS_SCOPE,
+                  { ...release, shooterVelocity: [15, 0, 0] },
+                  42,
+                );
+              emit(BRASS_SCOPE, {
+                ...release,
+                shooterVelocity: [15, 0, 0],
+                angularVelocity: [1e6, 0, 0],
+              });
+              emit(BRASS_SCOPE, { ...release, shooterVelocity: [1e6, 0, 0] });
+              emit(BRASS_SCOPE, release);
+            }
+            advance((clock += 1 / fps));
+          }
+          expect(first).toBeDefined();
+          expect(sweeps).toBeGreaterThan(6);
+          expect(later.distanceTo(first!), weapon).toBeLessThan(1e-6);
+          // Subtract the seeded ejection impulse from the stationary reference.
+          // The rimmed case has already fallen for 22 ms in world gravity.
+          const point = drum
+            ? origin.clone().setY(origin.y - 0.5 * GRAVITY * 0.022 ** 2)
+            : port;
+          const expected = body
+            .clone()
+            .add(hand)
+            .add(new Vector3().crossVectors(omega, point));
+          impulse ??= new Vector3().subVectors(first!, expected);
+          expect(expected.add(impulse).distanceTo(first!), weapon).toBeLessThan(
+            1e-5,
+          );
+        }
+      }
+    }
+  },
+);
+
+it("converges on one free flight when the release beats the eject cue or arrives after prediction", async () => {
+  const mount = await createPhysicsScene();
+  let now = 50;
+  const { scene, advance } = await mount(
+    <FiringRangeProvider now={() => now}>
+      <RangeEffects />
+    </FiringRangeProvider>,
+  );
+  const mesh = scene.getObjectByName("range:rimmed") as InstancedMesh;
+  advance(0);
+  vi.clearAllMocks();
+  onTestFinished(() => {
+    vi.clearAllMocks();
+  });
+  let reference: number[] | undefined;
+  for (const delivery of ["ordered", "early", "late"]) {
+    const stamp = (now += 7);
+    advance(now);
+    const eject = () =>
+      sync.world.receive(
+        RELOAD_SCOPE,
+        {
+          id: "batch",
+          time: stamp,
+          action: "eject",
+          weapon: "kestrel",
+          spent: 1,
+          from: [0, 1, 0],
+          right: [1, 0, 0],
+          forward: [0, 0, -1],
+        },
+        12,
+      );
+    const release = (x = -1) =>
+      sync.world.receive(
+        BRASS_SCOPE,
+        {
+          id: "batch",
+          time: stamp + releaseAge,
+          from: [-0.04, 1, -0.03],
+          rotation: [0, 0, 0, 1],
+          shooterVelocity: [x, 0, 0],
+          angularVelocity: [0, 2, 0],
+        },
+        12,
+      );
+    if (delivery !== "early") eject();
+    now = stamp + releaseAge;
+    if (delivery === "late") {
+      now += 0.035;
+      advance(now);
+    }
+    release();
+    release(10);
+    if (delivery === "early") eject();
+    now = stamp + 0.25;
+    advance(now);
+    expect(mesh.count).toBe(1);
+    const m = new Matrix4();
+    mesh.getMatrixAt(0, m);
+    expect(m.elements[12]).toBeLessThan(-0.22);
+    reference ??= m.elements;
+    expect(m.elements).toEqual(reference);
+  }
+  expect(audioManager.playReload).toHaveBeenCalledTimes(3);
 });

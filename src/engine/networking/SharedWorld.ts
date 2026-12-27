@@ -119,7 +119,10 @@ export class SharedWorld implements ISharedWorld {
       sender !== undefined && typeof cue.time === "number"
         ? { ...cue, time: cue.time + this.offsetMs(sender) / 1000 }
         : cue;
-    this.listeners.get(scope)?.forEach((cb) => cb(event, false));
+    this.listeners.get(scope)?.forEach((cb) => {
+      if (sender === undefined) cb(event, false);
+      else cb(event, false, sender);
+    });
   }
   emit(scope: string, cue: SessionRecord) {
     this.listeners.get(scope)?.forEach((cb) => cb(cue, true));

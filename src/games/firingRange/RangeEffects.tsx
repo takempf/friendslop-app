@@ -1,18 +1,32 @@
 import { ownerAge } from "@/engine/networking/motion";
+import { kestrelMaterial, useKestrelFinish } from "./weapons/kestrelFinish";
 import { kestrel } from "@/assets/models/sceneModels";
 import { roundCount } from "@/gameplay/equipment/revolver";
 import { useRapier } from "@react-three/rapier";
-import { brassGeometry, casingCapacity, Casings } from "./weapons/casings";
+import { maxCarry, maxSpin } from "./weapons/brassMotion";
+import {
+  type BrassBatch,
+  brassGeometry,
+  casingCapacity,
+  Casings,
+} from "./weapons/casings";
 import { audioManager } from "@/engine/audio/AudioManager";
 import { isImpactSurface, isStone } from "@/gameplay/impacts/impactSurface";
 import { bumpSound } from "@/engine/audio/CollisionSounds";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { registerImpactDust } from "@/engine/rendering/impactDust";
-import { InstancedMesh, Object3D, Vector3, type Texture } from "three";
+import {
+  Quaternion,
+  InstancedMesh,
+  Object3D,
+  Vector3,
+  type Texture,
+} from "three";
 import { useGameSync } from "@/engine/networking/GameSyncProvider";
 import { usePhysicsAnimation } from "@/engine/physics/usePhysicsAnimation";
 import {
+  BRASS_SCOPE,
   IMPACT_SCOPE,
   RELOAD_SCOPE,
   SHOT_SCOPE,
@@ -38,6 +52,8 @@ const shotProfiles = {
   kestrel: "revolver",
 } as const;
 type Effect = {
+  batch?: BrassBatch;
+  pendingUntil?: number;
   local: boolean;
   start?: number;
   origin: Vector3;
@@ -66,6 +82,9 @@ const head = new Vector3(),
   tail = new Vector3(),
   up = new Vector3(0, 1, 0);
 const transform = new Object3D();
+function clink(point: [number, number, number], speed: number, pitch: number) {
+  audioManager.playCasing(point, speed, pitch);
+}
 
 export function RangeEffects({ environment }: { environment?: Texture }) {
   const range = useRangeSession();
@@ -77,6 +96,12 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
   const { sync } = useGameSync();
   const effects = useRef(new Map<string, Effect>());
   const trails = useRef<InstancedMesh>(null);
+  const finish = useKestrelFinish();
+  const cases = useMemo(
+    () => kestrelMaterial(finish, environment),
+    [finish, environment],
+  );
+  useEffect(() => () => cases.material.dispose(), [cases]);
   const rimmed = useRef<InstancedMesh>(null);
   const brass = useRef<InstancedMesh>(null);
   const shell = useMemo(() => brassGeometry(), []);
@@ -140,6 +165,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           velocity,
           right,
           shooterVelocity,
+          angularVelocity,
           weapon,
           explosion,
         },
@@ -179,6 +205,9 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
               item.velocity,
               point(right) ? right : undefined,
               point(shooterVelocity) ? shooterVelocity : undefined,
+              0,
+              undefined,
+              point(angularVelocity) ? angularVelocity : undefined,
             );
           item.stop = Math.min(
             item.stop,
@@ -209,9 +238,11 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           forward,
           right,
           shooterVelocity,
+          angularVelocity,
           spent,
         },
         local,
+        sender,
       ) => {
         const age = cueAge(local, stamp);
         if (
@@ -225,12 +256,21 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
         const item = effect(id, local);
         if (!item || item.stop !== Infinity) return;
         const time = local ? range.emissionTime : range.effectTime() - age;
+        item.pendingUntil = undefined;
         item.stop = time + actionWindow;
         if (weapon !== "b36" && weapon !== "kestrel")
           return audioManager.playReload(from, weapon === "falcon9");
         if (action === "eject" && point(forward) && point(right)) {
           const count = weapon === "kestrel" ? roundCount(spent) : 1;
           if (!count) return;
+          const shooter = local ? range.myId : sender;
+          const guide =
+            shooter === undefined ? undefined : range.ejectors.get(shooter);
+          if (
+            weapon === "kestrel" &&
+            (!item.batch || item.batch.sender !== sender)
+          )
+            item.batch = { sender };
           for (let i = 1; i <= count; i++)
             casings.eject(
               weapon === "kestrel" ? id + "-" + i : id,
@@ -241,9 +281,14 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
               right,
               point(shooterVelocity) ? shooterVelocity : undefined,
               -i,
+              guide,
+              point(angularVelocity) ? angularVelocity : undefined,
+              item.batch,
             );
           audioManager.playReload(from, "eject");
         } else if (
+          action === "pop" ||
+          action === "spin" ||
           action === "single" ||
           action === "align" ||
           action === "clip" ||
@@ -251,6 +296,43 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
           action === "shut"
         )
           audioManager.playReload(from, action);
+      },
+    );
+    const released = world.listen(
+      BRASS_SCOPE,
+      (
+        { id, time, from, rotation, angularVelocity, shooterVelocity },
+        local,
+        sender,
+      ) => {
+        if (
+          typeof id !== "string" ||
+          cueAge(local, time) > actionWindow ||
+          !point(from) ||
+          cameraPosition.distanceToSquared(head.fromArray(from)) >= 24 ** 2 ||
+          !Array.isArray(rotation) ||
+          rotation.length !== 4 ||
+          !rotation.every(Number.isFinite) ||
+          Math.abs(Math.hypot(...rotation) - 1) > 0.001 ||
+          !point(angularVelocity) ||
+          Math.hypot(...angularVelocity) > maxSpin + 1e-6 ||
+          !point(shooterVelocity) ||
+          Math.hypot(...shooterVelocity) > maxCarry + 1e-6
+        )
+          return;
+        const item = effect(id, local);
+        if (!item) return;
+        const batch = (item.batch ??= { sender });
+        if (batch.sender !== sender || batch.release) return;
+        // Bound a reordered release even if the matching eject packet is lost.
+        if (item.stop === Infinity)
+          item.pendingUntil = range.effectTime() + actionWindow;
+        batch.release = {
+          position: new Vector3(...from),
+          rotation: new Quaternion().fromArray(rotation).normalize(),
+          angularVelocity,
+          shooterVelocity,
+        };
       },
     );
     const stop = world.listen(
@@ -303,6 +385,7 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
     return () => {
       start();
       reload();
+      released();
       stop();
       active.clear();
     };
@@ -314,17 +397,22 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
     if (!streaks || !sparks) return;
     streaks.count = sparks.count = 0;
     particles.begin();
+    // One instanced batch for all six cases. Use the observer’s room.
+    cases.locate(camera.position);
     const now = range.effectTime();
     casings.advance(
       now,
-      (point, speed, pitch) => audioManager.playCasing(point, speed, pitch),
+      clink,
       brass.current ?? undefined,
       rimmed.current ?? undefined,
     );
     for (const [id, fx] of effects.current) {
       const age = impactAge(fx, now);
       const duration = fx.spray?.lifetime ?? (fx.explosion ? 0.45 : 0.105);
-      if (age >= duration) {
+      if (
+        age >= duration ||
+        (fx.pendingUntil !== undefined && now > fx.pendingUntil)
+      ) {
         effects.current.delete(id);
         continue;
       }
@@ -382,16 +470,9 @@ export function RangeEffects({ environment }: { environment?: Texture }) {
       <instancedMesh
         name="range:rimmed"
         ref={rimmed}
-        args={[kestrel.Case, undefined, casingCapacity]}
+        args={[kestrel.Case, cases.material, casingCapacity]}
         frustumCulled={false}
-      >
-        <meshStandardMaterial
-          vertexColors
-          envMap={environment}
-          metalness={0.89}
-          roughness={0.31}
-        />
-      </instancedMesh>
+      />
       <instancedMesh
         name="range:brass"
         ref={brass}

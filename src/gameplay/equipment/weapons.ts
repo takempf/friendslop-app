@@ -1,4 +1,4 @@
-import { CHAMBERS, Revolver, SWING } from "./revolver";
+import { CHAMBERS, Revolver, reloadDuration } from "./revolver";
 import type { Handling } from "@/gameplay/equipment/HeldAim";
 import { BoltAction, CYCLE_SECONDS, CLIP_RELOAD } from "./boltAction";
 
@@ -84,7 +84,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     name: "Kestrel",
     magazine: CHAMBERS,
     interval: 0.35,
-    reloadSeconds: SWING.open + SWING.loader + SWING.close,
+    reloadSeconds: reloadDuration(0, CHAMBERS),
     automatic: false,
     restSpread: 0.0024,
     speed: 295,

@@ -398,7 +398,7 @@ it("keeps the gun alone at the bottom of the view across aspect ratios, sprint a
   }
 });
 
-it("lowers every barrel while pointing at a screen and lifts it smoothly on exit", async () => {
+it("lowers every barrel only after dwelling on one screen and lifts it smoothly on exit", async () => {
   let behavior!: ReturnType<typeof useGunBehavior>;
   let api!: ReturnType<typeof useEquipment>;
   function Fixture() {
@@ -445,6 +445,14 @@ it("lowers every barrel while pointing at a screen and lifts it smoothly on exit
     const ready = sample(0);
     const start = position.clone();
     api.screens.hovered = panel;
+    expect(sample(0.08), variant).toBeCloseTo(ready);
+    expect(sample(0)).toBeCloseTo(ready);
+    api.screens.hovered = { ...panel };
+    expect(sample(0.08)).toBeCloseTo(ready);
+    api.screens.hovered = null;
+    expect(sample(0.01)).toBeCloseTo(ready);
+    api.screens.hovered = panel;
+    expect(sample(0.12)).toBeCloseTo(ready);
     const halfway = sample(0.08);
     expect(halfway).toBeLessThan(ready);
     expect(sample(0)).toBeCloseTo(halfway);

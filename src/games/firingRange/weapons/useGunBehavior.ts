@@ -1,3 +1,4 @@
+import { BrassMotion, releaseTicks } from "./brassMotion";
 import { ownerAge } from "@/engine/networking/motion";
 import { chamberIndex, roundCount } from "@/gameplay/equipment/revolver";
 import { inRange } from "@/constants/range";
@@ -37,6 +38,8 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
     useEquipment();
   const range = useRangeSession();
   const cast = useRangeCast();
+  const [motion] = useState(() => new BrassMotion());
+  const release = useRef<{ id: string; tick: number } | null>(null);
   const [pose] = useState(() => new GunPose());
   const [recoil] = useState(() => new Recoil());
   const [ray] = useState(() => new Vector3());
@@ -45,6 +48,8 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
   // them from the shared ammunition, even after a drop and pickup in one frame.
   const equipped = useRef<EquippedGun | null>(null);
   const lowered = useRef(0);
+  const panel = useRef<typeof screens.hovered>(null);
+  const dwell = useRef(0);
   const [impulse] = useState(() => new ViewImpulse());
   const [kickRotation] = useState(() => new Euler());
   const [reduced] = useState(() =>
@@ -77,6 +82,30 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
     preserveStateOnTransfer: true,
     aimTargetKind: "shooting-target",
     aimMagnification: (id) => (EQUIPMENT[id].variant === "dragon" ? 2 : 1),
+    heldStep(camera, position, rotation) {
+      const gun = equipped.current;
+      if (!gun || gun.id !== heldEntityRef.current) return;
+      const tick = Math.round(gun.time / PHYSICS_STEP);
+      const pending = release.current;
+      if (pending && tick >= pending.tick) {
+        release.current = null;
+        if (tick === pending.tick)
+          range.releaseBrass(
+            pending.id,
+            position,
+            rotation,
+            motion.at(
+              tick,
+              camera,
+              position,
+              rotation,
+              range.playerVelocity,
+              "kestrel",
+            ),
+          );
+      }
+      motion.record(tick, camera, position, rotation);
+    },
     hold(ctx, position, rotation) {
       const gun =
         equipped.current?.id === heldEntityRef.current &&
@@ -89,9 +118,18 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
       range.preview(gun, ctx.secondsAhead);
       if (!ctx.delta && gun?.state.revolver)
         shotAge.current = range.previewTime - gun.state.lastShot;
-      // Every gun clears the pointer, even when the screen isn't focused.
-      // Only fixed steps advance the transition. Preview the remainder.
-      const rate = screens.hovered ? 1 / 0.16 : -1 / 0.18;
+      // Hover still owns input immediately. Only lower after lingering on
+      // one screen outside a reload. Render previews never accumulate time.
+      const hovered = gun?.state.reloadUntil ? null : screens.hovered;
+      if (ctx.delta) {
+        if (hovered !== panel.current) dwell.current = 0;
+        panel.current = hovered;
+        if (hovered) dwell.current += ctx.delta;
+      }
+      const rate =
+        hovered && hovered === panel.current && dwell.current > 0.12
+          ? 1 / 0.16
+          : -1 / 0.18;
       lowered.current = MathUtils.clamp(
         lowered.current + ctx.delta * rate,
         0,
@@ -132,7 +170,8 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
         previous.ownerVersion !== ownership ||
         previous.reset !== range.resetWeapon
       ) {
-        if (!previous || previous.id !== ctx.id) lowered.current = 0;
+        lowered.current = dwell.current = 0;
+        panel.current = null;
         const data = entityGameData.current.get(ctx.id);
         const fresh = freshWeapon(weapon);
         if (
@@ -162,6 +201,8 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
             ownerAge(rangeTime, data.boltAt),
           );
         }
+        motion.reset();
+        release.current = null;
         equipped.current = {
           id: ctx.id,
           ownerVersion: ownership,
@@ -374,6 +415,16 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
             weapon === "falcon9"
               ? ray.set(1, 0, 0).applyQuaternion(pose.rotation)
               : undefined,
+            !bolt && !revolver
+              ? motion.at(
+                  ctx.tick,
+                  ctx.camera,
+                  pose.position,
+                  pose.rotation,
+                  range.playerVelocity,
+                  weapon,
+                )
+              : undefined,
           );
           const kick = recoil.kick(
             ctx.handling,
@@ -399,7 +450,20 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           ctx.constrain,
           MathUtils.smoothstep(lowered.current, 0, 1),
         );
-        range.ejectBrass(pose.position, pose.rotation, revolver?.ejected);
+        const id = range.ejectBrass(
+          pose.position,
+          pose.rotation,
+          revolver?.ejected,
+          motion.at(
+            ctx.tick,
+            ctx.camera,
+            pose.position,
+            pose.rotation,
+            range.playerVelocity,
+            weapon,
+          ),
+        );
+        if (revolver) release.current = { id, tick: ctx.tick + releaseTicks };
       } else if (cue) {
         range.reloadAction(weapon, ctx.camera.position, cue);
       }
@@ -444,6 +508,11 @@ export function useGunBehavior(armStrength?: number): EquipmentBehavior {
           next.swingPhase = revolver.phase;
           next.swingAt = rangeTime - (now - revolver.since);
           next.seated = revolver.seated;
+          // Braking needs two instants. Reuse the reload start field
+          // for the spin stroke and swingAt for the trigger press.
+          if (revolver.phase === "brake")
+            next.reloadAt = rangeTime - (now - revolver.spinStart);
+          else delete next.reloadAt;
         }
         if (reloadChanged) {
           if (state.reloadUntil) next.reloadAt = rangeTime;

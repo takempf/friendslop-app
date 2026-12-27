@@ -35,6 +35,7 @@ import {
   EquipmentProvider,
   useEquipment,
 } from "@/gameplay/equipment/EquipmentContext";
+import { recoverSnapshot } from "@/gameplay/equipment/replication";
 import { EquipmentSync } from "@/gameplay/equipment/EquipmentSync";
 import type { HeldPose } from "@/gameplay/equipment/HeldPose";
 import { gameConfig } from "@/config";
@@ -290,7 +291,10 @@ async function replay(
   if (device === "gamepad") pressed.add(2);
   advance(0);
   // Allow a full checkpoint interval after the movement replay’s final shot.
-  const seconds = trial?.followTargets ? 12 : trial?.floor ? 5 : 4;
+  const seconds = Math.max(
+    trial?.followTargets ? 12 : trial?.floor ? 5 : 4,
+    Math.ceil((route.at(-1)?.[0] ?? 0) / 1000),
+  );
   for (let frame = 1; frame <= fps * seconds; frame++) {
     ms = (frame * 1000) / fps;
     if (
@@ -338,6 +342,17 @@ async function replay(
     // the owner disconnects before the next presence update.
     if (weapon === "b36" && reloads.at(-1) === tick)
       expect(replica.getEntities().get(id)?.gameData?.ammo).toBe(lastAmmo);
+    if (weapon === "kestrel" && reloads.at(-1) === tick) {
+      const saved = replica.getEntities().get(id)!;
+      const recovered = recoverSnapshot(saved, 2);
+      expect(recovered.held).toBe(false);
+      expect(recovered.gameData).toMatchObject({
+        ammo: lastAmmo,
+        spent: 0,
+        chamber: shots.length % 6,
+      });
+      expect(recovered.gameData).not.toHaveProperty("swingPhase");
+    }
     const view = displayCamera(camera);
     if (view !== camera)
       maxViewKick = Math.max(
@@ -1042,7 +1057,7 @@ it("replicates the rising Kestrel bore through six fastest presses, including ca
 
 it("can clear both stationary waves with paced Kestrel shots and one speedloader", async () => {
   const keys = [
-    500, 1500, 2500, 3500, 4500, 5500, 5700, 7900, 8900, 9900, 10900,
+    500, 1500, 2500, 3500, 4500, 5500, 5700, 9500, 10500, 11500, 12500,
   ].flatMap((ms) => tap(ms, "KeyQ"));
   const run = await replay("kestrel", keys, 60, false, {
     startMs: 0,
@@ -1067,15 +1082,15 @@ it.each(rates)(
         ...tap(380, "KeyQ"),
         ...tap(730, "KeyQ"),
         ...tap(820, "KeyR"),
-        ...tap(1660, "KeyQ"),
-        ...tap(2500, "KeyQ"),
+        ...tap(2100, "KeyQ"),
+        ...tap(3300, "KeyQ"),
       ],
       fps,
       true,
     );
-    expect(run.shots).toEqual([2, 23, 44, 150]);
-    expect(run.reloads).toEqual([105]);
-    expect(run.reloadActions).toEqual([77, 105, 124]);
+    expect(run.shots).toEqual([2, 23, 44, 198]);
+    expect(run.reloads).toEqual([138]);
+    expect(run.reloadActions).toEqual([80, 102, 138, 165]);
     expect(run.remote?.gameData).toMatchObject({
       ammo: 3,
       spent: 1,
@@ -1087,8 +1102,8 @@ it.each(rates)(
 );
 it.each([
   [870, 4, 2],
-  [1360, 4, 0],
-  [1710, 5, 0],
+  [1460, 4, 0],
+  [2050, 5, 0],
 ])(
   "resumes the Kestrel on transfer at %i ms with only seated cartridges",
   async (drop, ammo, spent) => {
@@ -1121,16 +1136,18 @@ it.each(rates)(
           tap(18 + 355 * i, "KeyQ"),
         ).flat(),
         ...tap(1850, "KeyR"),
-        ...tap(3820, "KeyQ"),
+        ...tap(5700, "KeyQ"),
       ],
       fps,
       true,
       { startMs: 0, floor: true },
     );
     // Reload starts at tick 111. The loader seats all six at once.
-    expect(run.reloadActions).toEqual([138, 182, 218]);
-    expect(run.reloads).toEqual([182]);
-    expect(run.shots.at(-1)).toBe(230);
+    expect(run.reloadActions).toEqual([
+      141, 163, 223, 264, 282, 286, 291, 297, 305, 315,
+    ]);
+    expect(run.reloads).toEqual([223]);
+    expect(run.shots.at(-1)).toBe(342);
     expect(run.remote?.gameData).toMatchObject({
       ammo: 5,
       spent: 1,
@@ -1141,8 +1158,8 @@ it.each(rates)(
 );
 
 it.each([
-  [3000, 0],
-  [3050, 6],
+  [3680, 0],
+  [3760, 6],
 ])(
   "transfers all or none of the speedloader on a drop at %i ms",
   async (drop, ammo) => {
@@ -1154,7 +1171,7 @@ it.each([
         ).flat(),
         ...tap(1850, "KeyR"),
         ...tap(drop, "KeyE"),
-        ...tap(3780, "KeyE"),
+        ...tap(3880, "KeyE"),
       ],
       60,
       true,

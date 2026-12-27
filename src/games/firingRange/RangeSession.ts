@@ -1,3 +1,6 @@
+import { portOffset, type Momentum } from "./weapons/brassMotion";
+import type { Ejector } from "./weapons/kestrel";
+import type { RevolverCue } from "@/gameplay/equipment/revolver";
 import type { EquippedGun } from "./weapons/gunPose";
 import type { BoltCue } from "@/gameplay/equipment/boltAction";
 import { LAB_SCOPE, inLab } from "@/constants/lab";
@@ -18,6 +21,7 @@ import {
 } from "./ballistics/ballistics";
 
 import {
+  BRASS_SCOPE,
   SHOT_SCOPE,
   IMPACT_SCOPE,
   RELOAD_SCOPE,
@@ -33,6 +37,8 @@ type GunPreview = Pick<
 export class RangeSession extends RangeTrials {
   // The held-pose pass runs before the meshes. Share its exact preview,
   // including frames where no physics tick ran.
+  // Live draw transforms, keyed by the transport identity of the holder.
+  readonly ejectors = new Map<number, Ejector>();
   previewGun: GunPreview | null = null;
   previewTime = 0;
   preview(gun: GunPreview | null, secondsAhead = 0) {
@@ -95,27 +101,51 @@ export class RangeSession extends RangeTrials {
     return hit;
   }
 
-  ejectBrass(position: Vector3, rotation: Quaternion, spent?: number) {
+  ejectBrass(
+    position: Vector3,
+    rotation: Quaternion,
+    spent?: number,
+    momentum?: Momentum,
+  ) {
+    const id = `${this.myId}:${++this.effectSequence}:${this.stepTime}`;
     this.world?.emit(RELOAD_SCOPE, {
-      id: `${this.myId}:${++this.effectSequence}:${this.stepTime}`,
+      id,
       time: this.stepTime,
       weapon: spent ? "kestrel" : "b36",
       ...(spent ? { spent } : {}),
       action: "eject",
-      from: (spent ? new Vector3() : new Vector3(0.009, 0.035, -0.14))
+      from: portOffset(spent ? "kestrel" : "b36", new Vector3())
         .applyQuaternion(rotation)
         .add(position)
         .toArray(),
       forward: new Vector3(0, 0, -1).applyQuaternion(rotation).toArray(),
       right: new Vector3(1, 0, 0).applyQuaternion(rotation).toArray(),
-      shooterVelocity: this.playerVelocity.toArray(),
+      ...(momentum ?? { shooterVelocity: this.playerVelocity.toArray() }),
+    });
+    return id;
+  }
+
+  // The eject sound precedes free flight. A player can reverse direction
+  // in between, so send one silent correction for the entire batch.
+  releaseBrass(
+    id: string,
+    position: Vector3,
+    rotation: Quaternion,
+    momentum: Momentum,
+  ) {
+    this.world?.emit(BRASS_SCOPE, {
+      id,
+      time: this.stepTime,
+      from: position.toArray(),
+      rotation: rotation.toArray(),
+      ...momentum,
     });
   }
 
   reloadAction(
     weapon: WeaponId,
     position: Vector3,
-    action?: Exclude<BoltCue, "eject">,
+    action?: Exclude<BoltCue | RevolverCue, "eject">,
   ) {
     this.world?.emit(RELOAD_SCOPE, {
       id: `${this.myId}:${++this.effectSequence}:${this.stepTime}`,
@@ -134,6 +164,7 @@ export class RangeSession extends RangeTrials {
     direction: Vector3,
     cast: Cast,
     right?: Vector3,
+    momentum?: Momentum,
   ) {
     const time = this.stepTime;
     const scoring = this.attempt(weapon, time, shotId);
@@ -147,10 +178,9 @@ export class RangeSession extends RangeTrials {
       weapon,
       from: muzzle.toArray(),
       velocity: velocity.toArray(),
-      ...(right && {
-        right: right.toArray(),
-        shooterVelocity: this.playerVelocity.toArray(),
-      }),
+      ...(right && { right: right.toArray() }),
+      ...(momentum ??
+        (right && { shooterVelocity: this.playerVelocity.toArray() })),
     });
     // Check the eye-to-muzzle segment too, including moving cover.
     const reach = muzzle.clone().sub(eye);

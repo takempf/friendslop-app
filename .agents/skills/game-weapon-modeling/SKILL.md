@@ -37,6 +37,8 @@ Write a short parts plan from the [manufacturing guide](../../../docs/weapon-man
 
 ## Finish and verify
 
+Start metals from the [measured linear reflectance table](../../../src/assets/models/weapons/metals.ts) and its [sources and calibration notes](../../../docs/weapons/hadley-kestrel.md#measured-metal-finishes). Name the substrate and any film. Keep metalness at one on conductors, zero on rubber and paint. Mix exposed and oxidised reflectance in linear light. Cut brushing, stamps and contact polish into normals and roughness. Share alloy values across both mesh distances, live rounds and ejected cases. Verify the decoded maps times vertex tint. Compare the same pose turned toward the light and away, including the game’s tone mapping. Count direct area lights once when building an HDR reflection probe.
+
 Sweep a long light across the export and compare it with the source. Also check the game’s lighting and reflection map. Use the maker's material and graphic choices, from an unmarked tool to a bold commercial product. Relate roughness, grain and any wear to the substrate, process and use, following the [finish notes](../../../docs/weapon-manufacturing.md#finishes-and-wear). Separate neighbouring materials with small shifts in value and roughness before reaching for contrasting trim. Drive live indicators from actual game state.
 
 Measure [markings](../../../docs/weapon-modeling.md#marking-scale) at final export scale. Aim for 1–2 mm capitals on labels and other words, 2–3 mm for the maker, 3–5 mm across a logo and about 6 × 15 mm for a small decal. Check actual glyphs and ink bounds up close, then check for shimmer in motion. Let tiny marks disappear at gameplay distance. Keep rack identification on the sign.

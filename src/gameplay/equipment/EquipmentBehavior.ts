@@ -62,6 +62,8 @@ interface HeldBehavior {
   aimTargetKind?: string;
   /** Optical magnification requested while manually aiming this item. */
   aimMagnification?: (heldId: number) => number;
+  /** Final simulated grip, after collision and pickup. Never a display preview. */
+  heldStep?(camera: Camera, position: Vector3, rotation: Quaternion): void;
   /** Return the corrected eye ray if the grip itself deflects the bore. */
   hold: (
     context: HoldContext,

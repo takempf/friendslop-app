@@ -259,8 +259,7 @@ export class GunPose {
     const rifleReload = remaining > 0 && (def === WEAPONS.dragon || b36);
     const reload = handgun
       ? state?.revolver
-        ? settle(elapsed, 0, 0.204) *
-          settle(remaining, 0, SWING.close - SWING.latch)
+        ? settle(elapsed, 0, SWING.drop) * settle(remaining, 0, SWING.raise)
         : settle(elapsed, 0, 0.235) * settle(remaining, 0, 0.245)
       : rifleReload
         ? MathUtils.smoothstep(elapsed, 0, 0.18) *

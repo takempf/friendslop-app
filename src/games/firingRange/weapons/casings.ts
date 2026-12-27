@@ -9,13 +9,25 @@ import {
 import { GRAVITY, GROUND_RAY_COLLISION_GROUPS } from "@/constants/physics";
 import { PHYSICS_STEP } from "@/engine/physics/frameOrder";
 import { flightPosition } from "@/games/firingRange/ballistics/ballistics";
-import { ejectionTime, slideTravel } from "./gunModels";
-import { recoilTravel } from "./gunPose";
+import { boreY, ejectionTime } from "./gunModels";
+import {
+  maxCarry,
+  maxSpin,
+  portOffset,
+  releaseAge,
+  type Momentum,
+} from "./brassMotion";
 import { WEAPONS, type WeaponId } from "@/gameplay/equipment/weapons";
-import { caseHalfLength, ejectionOrigin } from "./kestrel";
+import {
+  type Ejector,
+  axialTime,
+  clearGun,
+  caseHalfLength,
+  ejectionOrigin,
+  exitSpeed,
+} from "./kestrel";
 import { WeaponMesh } from "./weaponMesh";
 
-const release = new Vector3(0.011, 0.005, -0.029);
 export const casingCapacity = 48;
 
 // A rolled mouth, hollow interior, extractor groove and recessed primer.
@@ -48,10 +60,34 @@ export function brassGeometry() {
   return kit.finish();
 }
 
+// One shared correction, keyed by the eject cue and transport sender.
+// A peer can receive this after it has already predicted the release.
+export type BrassBatch = {
+  sender?: number;
+  release?: Momentum & { position: Vector3; rotation: Quaternion };
+};
+const takeUp = 0.03;
+const dropStart = releaseAge - 0.022;
+type Launch = {
+  previous: number;
+  base: Matrix4;
+  origin: Vector3;
+  fan: Vector3;
+  angular: Vector3;
+  turn: Vector3;
+  batch?: BrassBatch;
+  releasedAt?: number;
+  motion: Vector3;
+};
+
 type Casing = {
+  launch?: Launch;
+  guide?: Ejector;
+  owner?: number;
   point: Vector3;
   velocity: Vector3;
-  rotation?: Quaternion;
+  rotation: Quaternion;
+  visible: boolean;
   tumble: Vector3;
   spin: number;
   pitch: number;
@@ -79,6 +115,7 @@ export class Casings {
   private readonly ray: Ray;
   private readonly active: Casing[] = [];
   private readonly delta = new Vector3();
+  private readonly gravity = new Vector3();
   private readonly transform = new Object3D();
   private readonly spin = new Quaternion();
 
@@ -96,6 +133,9 @@ export class Casings {
     shotRight?: [number, number, number],
     shooterVelocity?: [number, number, number],
     slot = 0,
+    guide?: Ejector,
+    angularVelocity?: [number, number, number],
+    batch?: BrassBatch,
   ) {
     const forward = flight.clone().normalize();
     if (!forward.lengthSq()) return;
@@ -116,68 +156,210 @@ export class Casings {
     const rimmed = weapon === "kestrel";
     const pistol = weapon === "falcon9";
     const rifle = weapon === "b36";
-    const def = WEAPONS[weapon];
     const point = muzzle.clone();
-    let rotation;
-    if (pistol || rifle || rimmed) {
-      // The B-36 sends the port position on extraction, after the shot.
-      if (pistol) {
-        time += ejectionTime;
-        const z =
-          release.z +
-          slideTravel(ejectionTime) +
-          recoilTravel(def, ejectionTime);
-        point
-          .addScaledVector(forward, def.muzzleZ - z)
-          .addScaledVector(right, release.x)
-          .addScaledVector(up, release.y);
-      }
-      rotation = new Quaternion().setFromRotationMatrix(
-        new Matrix4().makeBasis(right, up, forward.clone().negate()),
-      );
-      if (rimmed) point.add(ejectionOrigin(slot).applyQuaternion(rotation));
+    const rotation = new Quaternion().setFromRotationMatrix(
+      new Matrix4().makeBasis(right, up, forward.clone().negate()),
+    );
+    const motion = new Vector3();
+    if (shooterVelocity) motion.fromArray(shooterVelocity);
+    if (!(motion.lengthSq() <= (maxCarry + 1e-6) ** 2)) motion.setScalar(0);
+    const angular = new Vector3();
+    if (angularVelocity) angular.fromArray(angularVelocity);
+    if (!(angular.lengthSq() <= (maxSpin + 1e-6) ** 2)) angular.setScalar(0);
+    const velocity = new Vector3();
+    let launch: Launch | undefined;
+    if (rimmed) {
+      const fan = new Vector3();
+      const origin = ejectionOrigin(slot, fan);
+      seed = Math.imul(seed ^ (seed >>> 16), 0x9e3779b1);
+      // With the wrist rolled, the two upper chambers point towards
+      // local (-X,+Y). Shorten their arc and scale tip speed with it.
+      const upper = fan.y - fan.x > 0.8;
+      const radial = (0.075 + random() * 0.15) * (upper ? 0.43 : 1);
+      fan.multiplyScalar(radial);
+      // Drift out past the open side. The rolled gun's local -X points
+      // partly upwards, so balance it with -Y. Very little rear travel.
+      fan.x -= 0.51;
+      fan.y -= 0.315;
+      fan.z = -0.008 + random() * 0.095;
+      launch = {
+        previous: 0,
+        origin,
+        fan,
+        angular,
+        motion,
+        batch,
+        turn: new Vector3(
+          random() - 0.5,
+          random() - 0.5,
+          (random() - 0.5) * 0.48,
+        )
+          .normalize()
+          .multiplyScalar(
+            (radial / (2 * caseHalfLength)) * (0.68 + 0.31 * random()),
+          ),
+        base: new Matrix4()
+          .makeRotationFromQuaternion(rotation)
+          .setPosition(point),
+      };
     } else {
-      point
-        .addScaledVector(forward, def.muzzleZ + 0.05)
-        .addScaledVector(right, 0.035);
-    }
-    const velocity = right
-      .clone()
-      .multiplyScalar(1.9 + random() * 0.95)
-      .addScaledVector(forward, -0.7 + random() * 0.55);
-    const lift = 1.15 + random() * 0.65;
-    if (pistol || rifle || rimmed) {
-      if (rimmed) {
-        velocity
-          .copy(forward)
-          .multiplyScalar(-0.65 - random() * 0.35)
-          .addScaledVector(right, -0.3 - random() * 0.36)
-          .addScaledVector(up, 0.1 + random() * 0.3);
-      } else velocity.addScaledVector(up, lift);
-      if (shooterVelocity) {
-        const motion = this.delta.fromArray(shooterVelocity);
-        if (motion.lengthSq() <= 16 ** 2) {
-          if (pistol) point.addScaledVector(motion, ejectionTime);
-          velocity.add(motion);
+      // The B-36 event already contains the port at the rear stroke.
+      if (!rifle) {
+        const port = portOffset(weapon, this.delta);
+        point
+          .addScaledVector(forward, WEAPONS[weapon].muzzleZ - port.z)
+          .addScaledVector(right, port.x)
+          .addScaledVector(up, port.y - boreY);
+        if (pistol) {
+          time += ejectionTime;
+          point.addScaledVector(motion, ejectionTime);
         }
       }
-    } else velocity.y = lift;
+      velocity
+        .copy(right)
+        .multiplyScalar(1.9 + random() * 0.95)
+        .addScaledVector(forward, -0.7 + random() * 0.55);
+      const lift = 1.15 + random() * 0.65;
+      if (pistol || rifle) velocity.addScaledVector(up, lift);
+      else velocity.y = lift;
+      velocity.add(motion);
+    }
+    const pitch = (rifle ? 0.88 : 1.26) + random() * 0.16;
+    const tumble = new Vector3();
+    if (!rimmed) {
+      tumble
+        .set(random() - 0.5, 1, random() - 0.5)
+        .normalize()
+        .multiplyScalar(33 + random() * 24);
+      // The integrator postmultiplies, so store the inherited spin in
+      // case coordinates. Keep the seeded ejection torque independent.
+      tumble.addScaledVector(
+        angular.applyQuaternion(this.spin.copy(rotation).invert()),
+        0.55,
+      );
+    }
+    const spin = tumble.length();
     if (this.active.length >= casingCapacity) this.active.shift();
     this.active.push({
       point,
+      launch,
+      guide: rimmed ? guide : undefined,
+      owner: guide?.owner,
       velocity,
       rotation,
       rifle,
       rimmed,
       time,
       until: time,
-      expires: time + (rotation ? 6 : 2),
-      pitch: (rifle ? 0.88 : 1.26) + random() * 0.16,
-      tumble: new Vector3(random() - 0.5, 1, random() - 0.5).normalize(),
-      spin: 33 + random() * 24,
+      // The two automatics have always simulated only the clinks.
+      visible: pistol || rifle || rimmed,
+      expires: time + (pistol || rifle || rimmed ? 6 : 2),
+      pitch,
+      tumble: tumble.normalize(),
+      spin,
       contacts: 0,
       resting: false,
     });
+  }
+
+  // Draw in the moving cylinder's coordinates, then seed the existing
+  // ballistic integrator with the endpoint and derivative of this path.
+  private extract(casing: Casing, launch: Launch, now: number) {
+    const { base, origin, fan, turn, motion, angular } = launch;
+    const release = launch.batch?.release;
+    const guide = casing.guide;
+    let age = now - casing.time;
+    const predicted = launch.releasedAt;
+    if (predicted !== undefined) {
+      if (casing.contacts || now - predicted > 0.3) {
+        casing.launch = undefined;
+        return true;
+      }
+      if (!release) return true;
+      age = releaseAge + now - predicted;
+    }
+    const tracking =
+      predicted === undefined &&
+      guide &&
+      guide.owner === casing.owner &&
+      Number.isFinite(guide.age);
+    if (tracking) {
+      age = guide.age;
+      if (age < -1e-6) return false;
+      guide.group.updateWorldMatrix(true, false);
+      const current = guide.group.matrixWorld;
+      if (age > releaseAge) {
+        // A draw can straddle release. Interpolate back to the crossing
+        // rather than adding the holder's travel twice for this frame.
+        const u = (releaseAge - launch.previous) / (age - launch.previous);
+        this.delta
+          .setFromMatrixPosition(base)
+          .lerp(this.gravity.setFromMatrixPosition(current), u);
+        this.spin
+          .setFromRotationMatrix(base)
+          .slerp(this.transform.quaternion.setFromRotationMatrix(current), u);
+        base.makeRotationFromQuaternion(this.spin).setPosition(this.delta);
+      } else {
+        base.copy(current);
+        launch.previous = age;
+      }
+    }
+    const leaving = age >= releaseAge - 1e-8;
+    if (leaving && release) {
+      base
+        .makeRotationFromQuaternion(release.rotation)
+        .setPosition(release.position);
+      motion.fromArray(release.shooterVelocity);
+      angular.fromArray(release.angularVelocity);
+    }
+    // Integrate the axial-to-outward transition. Each adjacent centre
+    // gains half its radial displacement along their common chord.
+    // Limit each tip to that gain (sin a <= a) until the cases part.
+    const t = leaving ? releaseAge : Math.max(0, age);
+    const free = Math.max(0, t - axialTime);
+    const loose =
+      free < takeUp ? (free * free) / (2 * takeUp) : free - takeUp / 2;
+    const p = this.transform.position,
+      q = this.transform.quaternion;
+    q.setFromRotationMatrix(base);
+    p.copy(origin).addScaledVector(fan, loose);
+    p.z += exitSpeed * (t - loose);
+    p.applyQuaternion(q);
+    const fall = Math.max(0, t - dropStart);
+    if (leaving) {
+      casing.velocity
+        .copy(fan)
+        .applyQuaternion(q)
+        .add(motion)
+        .add(this.delta.crossVectors(angular, p));
+      casing.velocity.y += GRAVITY * fall;
+    }
+    p.add(this.delta.setFromMatrixPosition(base));
+    if (!tracking && !(release && leaving))
+      p.addScaledVector(motion, t - launch.previous);
+    p.y += 0.5 * GRAVITY * fall * fall;
+    q.multiply(
+      this.spin.setFromAxisAngle(
+        this.delta.copy(turn).normalize(),
+        turn.length() * loose,
+      ),
+    );
+    if (leaving) {
+      casing.point.copy(p);
+      casing.rotation.copy(q);
+      casing.tumble
+        .copy(turn)
+        .addScaledVector(
+          this.delta.copy(angular).applyQuaternion(this.spin.copy(q).invert()),
+          0.55,
+        );
+      casing.spin = casing.tumble.length();
+      casing.tumble.normalize();
+      casing.time = casing.until = launch.releasedAt = now - (age - releaseAge);
+      casing.normal = undefined;
+      if (release || !launch.batch) casing.launch = undefined;
+    }
+    return true;
   }
 
   private sweep(casing: Casing) {
@@ -208,7 +390,7 @@ export class Casings {
     if (normal.y > 0.55 && (speed < 0.45 || casing.contacts >= 3)) {
       // Lay the long axis along the surface, in the direction of the skid.
       if (velocity.lengthSq())
-        rotation?.setFromUnitVectors(axis, velocity.normalize());
+        rotation.setFromUnitVectors(axis, velocity.normalize());
       casing.resting = true;
       return;
     }
@@ -232,15 +414,15 @@ export class Casings {
         continue;
       }
       if (now < casing.time) continue;
-      while (!casing.resting && casing.time < now) {
+      if (casing.launch && !this.extract(casing, casing.launch, now)) continue;
+      const guided = casing.launch && casing.launch.releasedAt === undefined;
+      while (!guided && !casing.resting && casing.time < now) {
         if (casing.until <= casing.time) this.sweep(casing);
         if (now < casing.until) break;
         const dt = casing.until - casing.time;
         flightPosition(point, velocity, dt, point);
         velocity.y += GRAVITY * dt;
-        rotation?.multiply(
-          this.spin.setFromAxisAngle(tumble, casing.spin * dt),
-        );
+        rotation.multiply(this.spin.setFromAxisAngle(tumble, casing.spin * dt));
         casing.time = casing.until;
         if (casing.normal) {
           // The ray hits on the chord between the two ballistic endpoints.
@@ -251,17 +433,25 @@ export class Casings {
         // Bound work even when caught between intersecting colliders.
         if (casing.contacts >= 8) casing.resting = true;
       }
-      if (!rotation && casing.resting) this.active.splice(i, 1);
+      if (!casing.visible && casing.resting) this.active.splice(i, 1);
       const brass = casing.rimmed ? rimmed : regular;
-      if (!brass || !rotation) continue;
-      const dt = casing.resting ? 0 : now - casing.time;
+      if (!brass || !casing.visible) continue;
       const { transform } = this;
-      flightPosition(point, velocity, dt, transform.position);
+      if (!guided) {
+        const dt = casing.resting ? 0 : now - casing.time;
+        flightPosition(point, velocity, dt, transform.position);
+        transform.quaternion
+          .copy(rotation)
+          .multiply(this.spin.setFromAxisAngle(tumble, casing.spin * dt));
+        if (
+          casing.guide &&
+          casing.guide.owner === casing.owner &&
+          !casing.resting
+        )
+          clearGun(transform.position, casing.guide);
+      }
       if (casing.rifle) transform.scale.set(1.3, 1.3, 2.4);
       else transform.scale.setScalar(1);
-      transform.quaternion
-        .copy(rotation)
-        .multiply(this.spin.setFromAxisAngle(tumble, casing.spin * dt));
       if (casing.rimmed) transform.translateZ(caseHalfLength);
       transform.updateMatrix();
       brass.setMatrixAt(brass.count++, transform.matrix);

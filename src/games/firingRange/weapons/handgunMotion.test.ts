@@ -329,7 +329,7 @@ it("blends out the last shot as the Kestrel swings open", () => {
   reloadWeapon(fast.state, "kestrel", start);
   reloadWeapon(rested.state, "kestrel", start);
   expect(fast.sample(start)).toEqual(before);
-  for (const age of [0.215, SWING.eject]) {
+  for (const age of [SWING.pop, SWING.open]) {
     expect(fast.sample(start + age)).toEqual(rested.sample(start + age));
   }
 });
@@ -397,39 +397,38 @@ it.each(["falcon9", "kestrel"] as const)(
   },
 );
 
-it.each([0, 2, 4, 5])(
-  "keeps pose and velocity continuous through a reload with %i live, including an early close",
-  (ammo) => {
+it.each([
+  [0, -1],
+  [2, 79],
+  [4, -1],
+  [5, 145],
+  [5, 167],
+  [4, 161],
+])(
+  "keeps the hand continuous at every contact and tick with %i live, press at %i",
+  (ammo, press) => {
     const { sample, state } = fixture();
     state.ammo = ammo;
+    state.revolver!.spent = 6 - ammo;
     reloadWeapon(state, "kestrel", 0);
-    const stop = ammo === 2;
-    const at = (t: number) => {
-      const x = sample(t);
-      advanceWeapon(
-        state,
-        "kestrel",
-        t,
-        stop && t === 0.83,
-        stop && t === 0.83,
-      );
-      const y = sample(t);
-      y.forEach((v, i) => expect(v).toBeCloseTo(x[i], 7));
-      const h = 0.000001,
+    const h = 1e-7;
+    for (let i = 1; state.reloadUntil; i++) {
+      const t = i / 60,
         prev = sample(t - h),
+        before = sample(t);
+      advanceWeapon(state, "kestrel", t, i === press, i === press);
+      const y = sample(t),
         next = sample(t + h);
-      y.forEach((v, i) =>
-        expect(Math.abs((prev[i] + next[i] - 2 * v) / h)).toBeLessThan(0.002),
-      );
-    };
-    at(SWING.eject);
-    at(SWING.open);
-    if (stop) at(0.83);
-    at(SWING.open + (ammo ? SWING.seat : SWING.release));
-    if (ammo === 4) at(SWING.open + SWING.insert);
-    at(state.reloadUntil - SWING.close);
-    at(state.reloadUntil - SWING.close + SWING.latch);
-    at(state.reloadUntil);
+      for (let j = 0; j < y.length; j++) {
+        if (
+          Math.abs(before[j] - y[j]) > 1e-7 ||
+          Math.abs(prev[j] + next[j] - 2 * y[j]) / h > 0.002
+        )
+          throw new Error(
+            "pose or velocity discontinuity at tick " + i + ", component " + j,
+          );
+      }
+    }
   },
 );
 
@@ -455,9 +454,9 @@ it.each([0, 4, 2])(
     reloadWeapon(state, "kestrel", 0);
     const rolls: number[] = [];
     const shut: number[] = [];
-    for (let tick = 0; tick < 120; tick++) {
+    for (let tick = 0; state.reloadUntil; tick++) {
       const t = tick / 60;
-      const stop = ammo === 2 && tick === 47;
+      const stop = ammo === 2 && tick === 53;
       advanceWeapon(state, "kestrel", t, stop, stop);
       const r = state.revolver!;
       if (r.phase === "close") {
@@ -466,12 +465,66 @@ it.each([0, 4, 2])(
         rolls.push(new Euler().setFromQuaternion(pose.rotation, "YXZ").z);
       }
     }
-    expect(rolls).toHaveLength(23);
-    expect(shut).toEqual([14]);
-    expect(rolls[5]).toBeLessThan(rolls[0] - 0.15);
-    expect(rolls[8]).toBeGreaterThan(rolls[5] + 0.19);
-    expect(rolls[14]).toBeGreaterThan(rolls[5] + 0.55);
-    expect(rolls[15]).toBeLessThan(rolls[14] - 0.04);
-    expect(rolls[21]).toBeGreaterThan(rolls[22]);
+    expect(rolls).toHaveLength(22);
+    expect(shut).toEqual([15]);
+    expect(rolls[7]).toBeLessThan(rolls[0] - 0.15);
+    expect(rolls[10]).toBeGreaterThan(rolls[7] + 0.19);
+    expect(rolls[15]).toBeGreaterThan(rolls[7] + 0.55);
+    expect(rolls[16]).toBeLessThan(rolls[15] - 0.04);
   },
 );
+
+it("leads the opening crane with a left-right wrist snap, then tips up to eject", () => {
+  const { sample, pose, state } = fixture();
+  state.ammo = 3;
+  state.revolver!.spent = 3;
+  reloadWeapon(state, "kestrel", 0);
+  function wrist(t: number) {
+    advanceWeapon(state, "kestrel", t, false, false);
+    sample(t);
+    return new Euler().setFromQuaternion(pose.rotation, "YXZ");
+  }
+  const low = wrist(SWING.drop),
+    wind = wrist(SWING.wind),
+    start = wrist(SWING.swing),
+    snap = wrist(SWING.throw);
+  expect(wind.z).toBeLessThan(low.z - 0.15);
+  expect(start.z).toBeGreaterThan(wind.z + 0.15);
+  expect(snap.z).toBeGreaterThan(wind.z + 0.4);
+  const rest = wrist(SWING.open);
+  expect(wrist(SWING.open + SWING.eject).x).toBeGreaterThan(rest.x + 0.15);
+});
+
+it("hands recoil to the drop and the lift to a sprint without a velocity step", () => {
+  const { sample, gun, state } = fixture();
+  const h = 1e-7;
+  advanceWeapon(state, "kestrel", 0, true, true);
+  const start = 1 / 60;
+  const before = sample(start - h),
+    hit = sample(start);
+  reloadWeapon(state, "kestrel", start);
+  expect(sample(start)).toEqual(hit);
+  const drop = sample(start + h);
+  hit.forEach((v, j) =>
+    expect(Math.abs(before[j] + drop[j] - 2 * v) / h).toBeLessThan(0.003),
+  );
+  const finish = state.reloadUntil;
+  const carry = (gun.carry = new HandgunCarry());
+  const velocity = new Vector3(0, 0, -4);
+  carry.advance(velocity, 1 / 60, 1.7);
+  for (let i = 2; i < Math.round(finish * 60); i++) {
+    const t = i / 60;
+    advanceWeapon(state, "kestrel", t, false, false);
+    carry.advance(velocity, 1 / 60, 1.7);
+  }
+  carry.sprint.goal = 1;
+  const left = sample(finish - 1 / 60, 1 / 60 - h);
+  const center = sample(finish - 1 / 60, 1 / 60);
+  carry.advance(velocity, 1 / 60, 1.7);
+  advanceWeapon(state, "kestrel", finish, false, false);
+  const right = sample(finish, h);
+  center.forEach((v, j) => {
+    expect(sample(finish)[j]).toBeCloseTo(v, 8);
+    expect(Math.abs(left[j] + right[j] - 2 * v) / h).toBeLessThan(0.003);
+  });
+});

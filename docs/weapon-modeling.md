@@ -33,6 +33,10 @@ Apply the checks that fit the chosen concept. For a different supply or recovery
 3. **Separate the markings by audience.** Give the rack sign or HUD the model name and any information players need at a glance. Put service marks on the relevant cover and control labels near the hand using them. Check direction and mirroring from the reader's viewpoint. Only label modes the design actually has.
 4. **Show how each surface was made and used.** Build broad variations in slope or polish, then local roughness changes and fine grain. Follow the brush direction on metal and mold pattern on rubber. Compare the clean finish with the object's history. A handled pad may polish while the sheltered recess beside it stays matte. Avoid uniform damage across unrelated materials. Look for harsh noise, repeating patterns and sparkle as the camera moves.
 
+### Metal finishes
+
+Start metals from the [measured linear reflectance table](../src/assets/models/weapons/metals.ts) and its [sources and calibration notes](./weapons/hadley-kestrel.md#measured-metal-finishes). Name the substrate and any film. Keep metalness at one on conductors, zero on rubber and paint. Mix exposed and oxidised reflectance in linear light. Cut brushing, stamps and contact polish into normals and roughness. Share alloy values across both mesh distances, live rounds and ejected cases. Verify the decoded maps times vertex tint. Compare the same pose turned toward the light and away, including the game’s tone mapping. Count direct area lights once when building an HDR reflection probe.
+
 ### Marking scale
 
 Start with a bare surface or a single small manufacturer's stamp. These are art targets for a life-size game prop. Measure the visible ink, engraving or relief on the final mesh after scaling. For words, measure the height of a flat-topped capital such as H. Font point size and texture padding give misleading measurements.

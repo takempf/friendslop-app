@@ -93,6 +93,10 @@ function Gun({
         : undefined,
     [weapon, parts.kestrelFinish, environment],
   );
+  useLayoutEffect(
+    () => () => revolver?.ejector.bind(range.ejectors),
+    [range, revolver],
+  );
   const rig = boltRig ?? automatic ?? revolver;
   useEffect(() => rig?.dispose, [rig]);
   const [position] = useState(() => new Vector3());
@@ -153,6 +157,10 @@ function Gun({
       bodyRefs.current[id]?.collider(0).collisionGroups() ===
         HELD_BALL_COLLISION_GROUPS;
     if (revolver) {
+      revolver.ejector.bind(
+        range.ejectors,
+        local ? range.myId : held ? owner : undefined,
+      );
       revolver.update(
         camera.position,
         local,

@@ -24,7 +24,13 @@ import { FiringRangeProvider, useRangeSession } from "../FiringRangeProvider";
 import { HeldAim } from "@/gameplay/equipment/HeldAim";
 import { SharedWorld } from "@/engine/networking/SharedWorld";
 import * as Y from "yjs";
-import { RELOAD_SCOPE } from "@/gameplay/impacts/events";
+import { releaseTicks } from "./brassMotion";
+import { SWING } from "@/gameplay/equipment/revolver";
+import {
+  BRASS_SCOPE,
+  RELOAD_SCOPE,
+  SHOT_SCOPE,
+} from "@/gameplay/impacts/events";
 
 extend({ Group, Mesh, MeshBasicMaterial, MeshStandardMaterial });
 
@@ -70,6 +76,8 @@ async function timingScene() {
         equipment.visualRefs.current[id]!.getObjectByName(name)!,
       handling,
       direction,
+      position,
+      rotation,
       step(
         tick: number,
         action?: "fire" | "reload" | "secondary",
@@ -97,6 +105,24 @@ async function timingScene() {
           constrain() {},
           release() {},
         });
+      },
+      capture() {
+        gun.hold(
+          {
+            camera,
+            direction: handling.direction,
+            delta: PHYSICS_STEP,
+            moving: false,
+            moveX: 0,
+            charging: false,
+            chargeSeconds: 0,
+            bodyY: 0,
+            relativeRotation: rotation,
+          },
+          position,
+          rotation,
+        );
+        gun.heldStep?.(camera, position, rotation);
       },
       draw(t: number, skew: number) {
         epoch = 100 + t + skew;
@@ -135,6 +161,40 @@ async function timingScene() {
   };
 }
 
+it.each([true, false])(
+  "keeps every reload steady across terminal hover (manual %s)",
+  async (manual) => {
+    const { equip, equipment } = await timingScene();
+    const panel = {
+      face: new Mesh(),
+      width: 1,
+      height: 1,
+      buttonAt: () => null,
+    };
+    for (const weapon of Object.keys(WEAPONS) as (keyof typeof WEAPONS)[]) {
+      function reload(hover: boolean) {
+        const g = equip(weapon, 0);
+        equipment.ownerVersions.current.set(g.id, hover ? 2 : 1);
+        equipment.screens.hovered = null;
+        const samples: number[] = [];
+        for (
+          let i = 0;
+          i < Math.ceil(WEAPONS[weapon].reloadSeconds / PHYSICS_STEP);
+          i++
+        ) {
+          if (i === 2 && hover) equipment.screens.hovered = panel;
+          g.step(i, i === 0 ? "reload" : undefined, -1, manual, !manual);
+          g.capture();
+          samples.push(...g.position.toArray(), ...g.rotation.toArray());
+        }
+        return samples;
+      }
+      const normal = reload(false);
+      expect(reload(true), weapon).toEqual(normal);
+    }
+  },
+);
+
 const jumps = [-3600, -20, 0.6, 20, 3600];
 it.each([20, 30, 60, 144])(
   "draws the local reload from fixed ticks plus the hand preview at %i fps",
@@ -150,22 +210,22 @@ it.each([20, 30, 60, 144])(
       sixth = part("Chamber 6");
     let tick = -1;
     const seen = new Set<string>();
-    for (let i = 0; i <= 2 * fps; i++) {
+    for (let i = 0; i <= 4 * fps; i++) {
       const t = i / fps;
       while (tick < Math.floor(t * 60 + 1e-7))
         step(++tick, tick === 0 ? "reload" : undefined);
       const skew = jumps[i % jumps.length];
       wall.mockReturnValue((t + skew) * 1000);
       draw(t, skew);
-      if (t > 0.3 && t < 1.4) expect(crane.rotation.z).toBeCloseTo(1.55);
-      if (t >= 1.8) expect(crane.rotation.z).toBeCloseTo(0);
-      if (t > 0.45 && t < 0.6 && !fifth.visible && !sixth.visible)
+      if (tick >= 38 && tick < 136) expect(crane.rotation.z).toBeCloseTo(1.55);
+      if (tick >= 151) expect(crane.rotation.z).toBeCloseTo(0);
+      if (tick >= 52 && tick < 64 && !fifth.visible && !sixth.visible)
         seen.add("ejected");
-      if (t > 0.6 && t < 1 && fifth.visible && !sixth.visible)
+      if (tick >= 64 && tick < 100 && fifth.visible && !sixth.visible)
         seen.add("first");
-      if (t > 1 && t < 1.4 && fifth.visible && sixth.visible)
+      if (tick >= 100 && tick < 136 && fifth.visible && sixth.visible)
         seen.add("second");
-      if (t > 1.4 && crane.rotation.z > 0 && crane.rotation.z < 1.55)
+      if (tick >= 136 && crane.rotation.z > 0 && crane.rotation.z < 1.55)
         seen.add("closing");
       const angle = crane.rotation.z,
         z = fifth.position.z;
@@ -174,7 +234,14 @@ it.each([20, 30, 60, 144])(
       expect(fifth.position.z).toBe(z);
     }
     expect([...seen]).toEqual(["ejected", "first", "second", "closing"]);
-    expect(cues).toEqual(["eject", "single", "single", "shut"]);
+    expect(cues).toEqual([
+      "pop",
+      "eject",
+      "single",
+      "single",
+      "shut",
+      ...Array(6).fill("spin"),
+    ]);
   },
 );
 
@@ -271,37 +338,54 @@ it.each([-3600, 3600])(
   },
 );
 
-it("catches up 400 ms of loader motion without losing the release and resets to full without replay", async () => {
-  const { equip, world, equipment, range } = await timingScene();
-  const { step, draw, part, id } = equip("kestrel", 0);
-  const actions: unknown[] = [];
-  world.listen(RELOAD_SCOPE, (c) => actions.push(c.action));
-  step(0, "reload");
-  for (let i = 1; i <= 59; i++) step(i);
-  draw(59 / 60, 20);
-  expect(part("Speedloader").visible).toBe(true);
-  expect(part("Speedloader").position.z).toBeGreaterThan(0.01);
-  for (let i = 60; i <= 83; i++) step(i);
-  draw(83 / 60, -3600);
-  expect(part("Speedloader").position.x).toBeLessThan(-0.05);
-  expect(equipment.entityGameData.current.get(id)?.ammo).toBe(6);
-  expect(actions).toEqual(["eject", "clip"]);
-  for (let i = 84; i <= 120; i++) step(i);
-  draw(2, 3600);
-  expect(part("Speedloader").visible).toBe(false);
-  expect(part("Crane").rotation.z).toBe(0);
-  expect(actions).toEqual(["eject", "clip", "shut"]);
-  step(121, "fire");
-  draw(121 / 60, 0);
-  expect(part("Muzzle flash").visible).toBe(true);
-  range.restock();
-  step(122);
-  draw(122 / 60, 0);
-  expect(part("Muzzle flash").visible).toBe(false);
-  expect(equipment.entityGameData.current.get(id)).not.toHaveProperty(
-    "lastFire",
-  );
-});
+it.each([30, 60, 144])(
+  "emits the loader and detent cues once at %i Hz through a 400 ms hitch",
+  async (fps) => {
+    const { equip, world, equipment, range } = await timingScene();
+    const { step, draw, part, id } = equip("kestrel", 0);
+    const actions: unknown[] = [];
+    let tick = -1;
+    world.listen(RELOAD_SCOPE, (c) => actions.push([tick, c.action]));
+    let aligned = false,
+      leaving = false;
+    for (let frame = 0; frame <= fps * 3.75; frame++) {
+      const t = frame / fps;
+      if (t > 1.5 && t < 1.9) continue;
+      while (tick < Math.floor(t * 60 + 1e-7))
+        step(++tick, tick === 0 ? "reload" : undefined);
+      draw(t, jumps[frame % jumps.length]);
+      if (tick === 52) {
+        const guide = range.ejectors.get(range.myId)!;
+        expect(guide.group.getObjectByName("Cylinder")).toBe(part("Cylinder"));
+        expect(guide.age).toBeCloseTo(t - 52 / 60, 6);
+      }
+      const loader = part("Speedloader");
+      if (tick === 90) aligned = loader.visible && loader.position.z > 0.01;
+      if (tick === 132) leaving = loader.visible && loader.position.x < -0.05;
+    }
+    expect(aligned && leaving).toBe(true);
+    expect(equipment.entityGameData.current.get(id)?.ammo).toBe(6);
+    expect(part("Speedloader").visible).toBe(false);
+    expect(part("Crane").rotation.z).toBe(0);
+    expect(actions).toEqual([
+      [30, "pop"],
+      [52, "eject"],
+      [112, "clip"],
+      [153, "shut"],
+      ...[171, 175, 180, 186, 194, 204].map((i) => [i, "spin"]),
+    ]);
+    step(226, "fire");
+    draw(226 / 60, 0);
+    expect(part("Muzzle flash").visible).toBe(true);
+    range.restock();
+    step(227);
+    draw(227 / 60, 0);
+    expect(part("Muzzle flash").visible).toBe(false);
+    expect(equipment.entityGameData.current.get(id)).not.toHaveProperty(
+      "lastFire",
+    );
+  },
+);
 
 it("doesn't replay the flash on a drop or regrab during the same discharge", async () => {
   const { equip, range, equipment, camera, advance, setEpoch } =
@@ -445,3 +529,58 @@ it("keeps the CMP follow lock through recoil and releases it when the plate brea
   for (let i = 43; i <= 80; i++) step(i, undefined, -1, false, true);
   expect(Math.abs(handling.direction.x)).toBeLessThan(0.001);
 });
+
+it("a Raven casing carries the tangent of a left turn even when the player is stationary", async () => {
+  const { camera, equip, world } = await timingScene();
+  const gun = equip("falcon9", 8);
+  let velocity: number[] = [];
+  world.listen(SHOT_SCOPE, (cue) => {
+    velocity = cue.shooterVelocity as number[];
+  });
+  for (let tick = 0; tick <= 12; tick++) {
+    camera.rotation.y = ((tick - 12) * Math.PI) / 60;
+    camera.getWorldDirection(gun.direction);
+    gun.step(tick, tick === 12 ? "fire" : undefined);
+    gun.capture();
+    gun.draw(tick / 60, 0);
+  }
+  expect(velocity[0]).toBeLessThan(-0.65);
+});
+
+it.each([30, 60, 144])(
+  "uses the turn at detachment, even if it reverses on the next tick at %i Hz",
+  async (fps) => {
+    const { camera, equip, world } = await timingScene();
+    const gun = equip("kestrel", 0);
+    const eject = Math.round((SWING.open + SWING.eject) / PHYSICS_STEP);
+    const release = eject + releaseTicks;
+    let id: unknown;
+    world.listen(RELOAD_SCOPE, (cue) => {
+      if (cue.action === "eject") id = cue.id;
+    });
+    const released = vi.fn();
+    world.listen(BRASS_SCOPE, released);
+    let tick = 0;
+    for (let frame = 0; frame < fps * 1.3; frame++) {
+      const t = frame / fps;
+      while (tick * PHYSICS_STEP <= t + 1e-8) {
+        camera.rotation.y =
+          -Math.min(releaseTicks, Math.abs(tick - release)) *
+          Math.PI *
+          PHYSICS_STEP;
+        camera.getWorldDirection(gun.direction);
+        gun.step(tick, tick === 0 ? "reload" : undefined);
+        gun.capture();
+        tick++;
+      }
+      gun.draw(t, 0);
+    }
+    expect(id).toBeDefined();
+    expect(released).toHaveBeenCalledOnce();
+    const [cue] = released.mock.calls[0];
+    expect(cue.id).toBe(id);
+    expect(cue.time).toBeCloseTo(100 + release * PHYSICS_STEP, 7);
+    expect(cue.shooterVelocity[0]).toBeLessThan(-0.8);
+    expect(cue.angularVelocity[1]).toBeGreaterThan(2);
+  },
+);

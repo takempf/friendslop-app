@@ -1,4 +1,5 @@
 import { loadModel } from "@/engine/rendering/loadModel";
+import { applyKestrelAlloys } from "./weapons/metals";
 import courierUrl from "./characters/Courier.glb?url";
 import dummyUrl from "./characters/Dummy.glb?url";
 import mountUrl from "./fixtures/ScreenMount.glb?url";
@@ -40,3 +41,5 @@ export const [courier, dummy, dragon, raven, drahov, kestrel, screenMount] =
     ),
     loadModel(mountUrl, "Ring", "Fork", "Shaft", "Swivel", "RingProxy"),
   ]);
+
+applyKestrelAlloys(kestrel);

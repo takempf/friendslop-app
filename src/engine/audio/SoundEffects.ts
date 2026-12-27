@@ -1,3 +1,4 @@
+import type { RevolverCue } from "@/gameplay/equipment/revolver";
 import type { BoltCue } from "@/gameplay/equipment/boltAction";
 import { isStone, type ImpactSurface } from "@/gameplay/impacts/impactSurface";
 import type { Bump } from "./CollisionSounds";
@@ -391,9 +392,16 @@ export class SoundEffects {
     );
   }
 
-  public playReload(position: Position, action: boolean | BoltCue) {
+  public playReload(
+    position: Position,
+    action: boolean | BoltCue | RevolverCue,
+  ) {
     if (typeof action === "boolean")
       this.rangeSounds?.play(action ? "slide" : "bolt", position);
+    else if (action === "pop")
+      this.rangeSounds?.play("bolt", position, { rate: 1.3, intensity: 0.76 });
+    else if (action === "spin")
+      this.rangeSounds?.play("tink", position, { rate: 1.65, intensity: 0.42 });
     else if (action === "align")
       this.rangeSounds?.play("tink", position, { rate: 1.4, intensity: 0.55 });
     else if (action === "reset")

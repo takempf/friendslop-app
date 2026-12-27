@@ -262,6 +262,8 @@ it("starts each mode from the counter without firing, displays results and reset
     const button = aimAtButton(i + 1);
     expect(button.textContent).toContain(mode.name);
     expect(ammo.hidden).toBe(true);
+    // Measure the lowered bore after dwelling, before the close-up.
+    step(false, 8 / 60);
     step(false, 0.2);
     const held = api.heldPose.current.get(16)!;
     const bore = new Vector3(0, 0, -1)
