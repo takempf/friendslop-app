@@ -106,7 +106,10 @@ export function drahovMotion(
   const reset = impact(age, clip.forward, clip.forward - clip.ram, 0.17);
   const turn = impact(age, clip.shut, clip.shut - clip.turn, 0.135);
   pivot.x += (0.036 * brace - 0.018 * reset) * width;
-  pivot.y += (0.105 * brace - 0.023 * push - 0.011 * turn) * height;
+  // The reach itself brings the port up in the frame. At narrow FOV
+  // leave room for the forward stroke without lifting above ready.
+  const lift = Math.min(0.105, 0.086 * height);
+  pivot.y += (lift * brace - 0.023 * push - 0.011 * turn) * height;
   pivot.z -= 0.06 * brace + 0.032 * reset;
   angles.x +=
     (0.035 * brace - 0.022 * push + 0.014 * reset - 0.018 * turn) * height;

@@ -307,6 +307,33 @@ it("lengthens recovery as the arm tires without a second bounce on the way down"
   expect(duration).toBeCloseTo(0.567, 3);
 });
 
+it("keeps walk bob continuous on the first frame of a reload", () => {
+  const { gun, state, sample } = fixture();
+  gun.carry = new HandgunCarry();
+  gun.carry.advance(new Vector3(4, 0, 0), 0.25, 1.7);
+  state.ammo = 4;
+  const start = 0.15;
+  const walking = sample(start);
+  reloadWeapon(state, "kestrel", start);
+  sample(start + 1e-6).forEach((v, i) => expect(v).toBeCloseTo(walking[i], 5));
+});
+
+it("blends out the last shot as the Kestrel swings open", () => {
+  const fast = fixture(),
+    rested = fixture();
+  fast.state.ammo = 1;
+  advanceWeapon(fast.state, "kestrel", 0, true, true, 0.1);
+  rested.state.ammo = 0;
+  const start = 1 / 60;
+  const before = fast.sample(start);
+  reloadWeapon(fast.state, "kestrel", start);
+  reloadWeapon(rested.state, "kestrel", start);
+  expect(fast.sample(start)).toEqual(before);
+  for (const age of [0.215, SWING.eject]) {
+    expect(fast.sample(start + age)).toEqual(rested.sample(start + age));
+  }
+});
+
 it.each([0, 4])(
   "keeps the hand moving through every loading stroke with %i live",
   (ammo) => {

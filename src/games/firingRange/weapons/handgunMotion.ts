@@ -81,7 +81,8 @@ export function handPose(
   def: WeaponDefinition,
   gun: EquippedGun | null,
   now: number,
-  boreY: number,
+  restY: number,
+  portrait: number,
   phase: number,
   width: number,
   height: number,
@@ -104,13 +105,6 @@ export function handPose(
   // The faster response to eye velocity leads the slower one. When the
   // feet hit the floor the grip dips briefly, then returns to its mark.
   const lag = 0.0022 * lift - 0.004 * catchUp;
-  // Keep the bottom of the grip below the crop even at wide vertical FOV.
-  const y =
-    (hold[1] + boreY) * height -
-    (def === WEAPONS.kestrel ? 0.049 : 0.036) * Math.max(0, height - 1);
-  // Make room for the touch controls by moving the hand, keeping
-  // the wrist at its authored angle regardless of the viewport.
-  const portrait = 1 - MathUtils.smoothstep(width, 0.38, 0.8);
   // Leave enough parallax to see into the Kestrel's left window.
   // The Raven can bring its slide farther inside the button column.
   const inward = (def === WEAPONS.kestrel ? 0.16 : 0.44) * portrait;
@@ -118,7 +112,7 @@ export function handPose(
     (hold[0] * (1 - inward) + 0.00085 * step * Math.cos(phase - 0.42)) *
     width *
     ready;
-  pivot.y = (y + 0.011 * height * portrait + bounce + lag) * ready;
+  pivot.y += (bounce + lag) * ready;
   angles.z =
     (MathUtils.degToRad(def.cant ?? 0) +
       0.0028 * step * Math.sin(phase - 0.74)) *
@@ -126,7 +120,9 @@ export function handPose(
   if (sprint) {
     pivot.x +=
       (0.106 - 0.045 * portrait + 0.017 * Math.sin(phase)) * width * sprint;
-    pivot.y += (y - 0.024 * height + bounce * 1.65 + lag) * sprint;
+    pivot.y +=
+      (restY - (0.024 + 0.011 * portrait) * height + bounce * 1.65 + lag) *
+      sprint;
     pivot.z += 0.027 * sprint;
     angles.x = (-0.115 + 0.024 * Math.sin(2 * phase - 0.4)) * height * sprint;
     angles.y = (0.38 - 0.045 * Math.sin(phase - 0.6)) * width * sprint;
@@ -167,38 +163,39 @@ export function handPose(
       ? tap(t, SWING.latch, SWING.latch + 0.019, SWING.latch + 0.094)
       : 0;
     const follow = closing ? tap(remaining, 0, 0.038, 0.115) : 0;
+    // Roll the drum towards the eye at chest height. At wide FOV it
+    // sits lower on screen, so pass to the left of the ammo counter.
     pivot.x +=
-      (0.067 -
-        0.014 * flick +
-        0.004 * reach +
-        0.01 * gather -
-        0.019 * snap +
-        0.007 * catchFrame) *
-      width *
+      (0.034 -
+        0.04 * Math.max(0, height - 1) +
+        (0.019 -
+          0.014 * flick +
+          0.004 * reach +
+          0.01 * gather -
+          0.019 * snap +
+          0.007 * catchFrame) *
+          width) *
       reload;
     pivot.y +=
-      (-0.069 * height +
-        0.016 * Math.max(0, 1 - height) +
-        0.01 * eject +
+      (0.009 * eject +
         0.004 * brace -
         0.005 * seat -
         0.009 * gather +
         0.011 * snap -
-        0.005 * catchFrame) *
-        reload +
-      0.007 * follow;
+        0.005 * catchFrame +
+        0.004 * follow) *
+      Math.min(height, 1) *
+      reload;
     pivot.z +=
-      (-0.256 -
-        hold[2] +
-        0.014 * eject +
+      (0.01 * eject +
         0.004 * draw +
         0.004 * reach -
         0.008 * seat -
         0.006 * snap) *
       reload;
     angles.x +=
-      (-0.346 * Math.min(height, 1.25) +
-        0.21 * eject +
+      (-Math.atan(0.39 * height) +
+        0.21 * Math.min(height, 1) * eject +
         0.083 * flick +
         0.031 * brace -
         0.038 * seat +
@@ -208,14 +205,15 @@ export function handPose(
         wrist +
       0.038 * follow;
     angles.y +=
-      (0.309 + 0.054 * flick + 0.026 * draw - 0.018 * seat) * width * wrist;
+      (0.17 + (0.16 + 0.054 * flick + 0.026 * draw - 0.018 * seat) * width) *
+      wrist;
     angles.z +=
-      (-0.58 -
+      (-0.78 -
         0.137 * flick +
         0.062 * eject -
         0.041 * reach +
         0.047 * seat +
-        0.409 * snap -
+        0.609 * snap -
         0.173 * gather -
         0.055 * catchFrame) *
         wrist +
@@ -226,9 +224,8 @@ export function handPose(
     const seat = tap(t, 0.49, 0.58, 0.74) - 0.36 * tap(t, 0.64, 0.69, 0.81);
     const lift = tug + 1.35 * seat;
     pivot.x += (0.092 - 0.064 * portrait + 0.008 * tug) * width * reload;
-    pivot.y +=
-      (y + (0.048 * portrait - 0.022) * height + 0.016 * lift) * reload;
-    pivot.z += (-0.336 - hold[2] - 0.009 * seat) * reload;
+    pivot.y += 0.016 * Math.min(height, 1) * lift * reload;
+    pivot.z += (0.062 * (1 - portrait) - 0.009 * seat) * reload;
     angles.x += (-0.12 + 0.046 * lift) * wrist;
     angles.y += (0.72 + 0.044 * seat) * width * wrist;
     angles.z += (-0.32 + 0.065 * tug - 0.061 * seat) * wrist;

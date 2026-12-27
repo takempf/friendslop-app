@@ -241,8 +241,13 @@ export class GunPose {
     const restX = b36
       ? MathUtils.clamp(0.22 / matrix[0] - 0.06, 0, hold[0])
       : hold[0] * width;
-    // Keep a narrow strip of stock below the bolt across the FOV range.
-    const restY = hold[1] * MathUtils.lerp(1, height, b36 ? 0.75 : 0.5);
+    // Keep the grip below the crop at wide FOV and leave a strip of
+    // stock below the bolt. Measure all carries at the same bore pivot.
+    const portrait = handgun ? 1 - MathUtils.smoothstep(width, 0.38, 0.8) : 0;
+    const restY = handgun
+      ? (hold[1] + axisY + 0.011 * portrait) * height -
+        (def === WEAPONS.kestrel ? 0.049 : 0.036) * Math.max(0, height - 1)
+      : hold[1] * MathUtils.lerp(1, height, b36 ? 0.75 : 0.5) + axisY;
     // Time the rifle strokes separately from the work between them. A
     // B-36 top-off can take several rounds or finish early on a trigger press.
     const remaining = state?.reloadUntil ? state.reloadUntil - now : 0;
@@ -271,9 +276,19 @@ export class GunPose {
     const ready = 1 - reload - sprint;
     const pivot = this.position.set(
       restX * ready,
-      (restY + bob + axisY) * ready,
-      hold[2] - Math.sin(swing * Math.PI) * 0.35,
+      (restY + (handgun ? 0 : bob)) * ready,
+      hold[2],
     );
+    // Start every reload below the ready hold at the same reach. Longer
+    // barrels need more room to turn. Keep the drop even at tight zoom.
+    if (reload) {
+      let low = restY - MathUtils.clamp(0.022 * height, 0.016, 0.022);
+      if (!handgun) {
+        const clearance = b36 ? 0.071 : Math.min(0.126, -def.muzzleZ * 0.3);
+        low = Math.min(low, (hold[1] - clearance) * height);
+      }
+      pivot.y += low * reload;
+    }
     const angles = this.euler.set(0, 0, 0);
     // A slight cant keeps the handle on the far side visible from the hip.
     if (b36) angles.z = 0.24 * ready;
@@ -284,7 +299,8 @@ export class GunPose {
         def,
         gun,
         now,
-        axisY,
+        restY,
+        portrait,
         stride,
         width,
         height,
@@ -318,7 +334,7 @@ export class GunPose {
         // A loose round needs less headroom than the tall strip. Keep
         // the loading port in sight through each dip of a top-off.
         const singles = state.bolt.phase !== "clip" && state.ammo > 0;
-        pivot.y -= (singles ? 0.245 : 0.331) * height * reload;
+        if (!singles) pivot.y -= 0.086 * height * reload;
         angles.x -= Math.atan(0.242 * height) * wrist;
         angles.y += 0.2 * width * reload;
         angles.z += (singles ? 0.16 : -0.12) * wrist;
@@ -328,9 +344,7 @@ export class GunPose {
         const tug = pulse(t, 0.25, 0.105);
         const seat = pulse(t, 0.58, 0.09);
         const lift = -tug + 1.35 * seat - 0.5 * pulse(t, 0.68, 0.075);
-        // At 2× the grip already starts low. Keep the dip below that hold.
-        const low = Math.min(restY, -0.35 * height);
-        pivot.y += (low + 0.015 * lift * height) * reload;
+        pivot.y += 0.015 * lift * height * reload;
         angles.x += (-Math.atan(0.235 * height) + 0.02 * height * lift) * wrist;
         angles.y += (0.245 + 0.03 * seat) * width * reload;
         angles.z -= (0.34 + 0.05 * tug + 0.04 * seat) * wrist;
@@ -341,8 +355,7 @@ export class GunPose {
       const seat = pulse(t, 0.58, 0.07) - 0.6 * pulse(t, 0.67, 0.06);
       const lift = tug + 1.35 * seat;
       pivot.x += hold[0] * width * (0.8 + 0.04 * tug) * reload;
-      pivot.y +=
-        (hold[1] * (1 - 0.07 * lift) + def.muzzleZ * 0.3) * height * reload;
+      pivot.y -= hold[1] * 0.07 * lift * height * reload;
       angles.x += (-0.28 + 0.026 * lift) * height * reload;
       angles.y += (0.2 + 0.035 * seat) * width * reload;
       angles.z += (-0.37 + 0.05 * tug - 0.045 * seat) * reload;
@@ -350,6 +363,15 @@ export class GunPose {
     const age = now - (state?.lastShot ?? -Infinity);
     if (state?.bolt)
       drahovMotion(pivot, angles, state.bolt, now, age, width, height, reload);
+    if (reload) {
+      // Limit the draw towards the face. Reaching forward (especially
+      // with a clip) mustn't raise the hand in projection either.
+      pivot.z = Math.min(pivot.z, 0.84 * hold[2]);
+      // Fade the limit with the carry so it doesn't cut off walk bob.
+      const ceiling = restY * Math.max(1, pivot.z / hold[2]);
+      pivot.y += Math.min(0, ceiling - pivot.y) * reload;
+    }
+    pivot.z -= Math.sin(swing * Math.PI) * 0.35;
     if (down) {
       // Tuck the grip towards the hip and cant the muzzle down, keeping
       // long barrels clear of the counter and the bottom row of controls.
@@ -359,7 +381,9 @@ export class GunPose {
     }
     pivot.applyQuaternion(view.quaternion).add(view.position);
 
-    const setback = recoilTravel(def, age);
+    // A reload can start on the very next tick after a shot. Hand over
+    // the remaining kick continuously as the hand takes the loading pose.
+    const setback = recoilTravel(def, age) * (1 - reload);
     let zero = 0;
     if (ready > 0 && down < 1) {
       // Zero the bore for parallax and drop at the handled ray's depth.
@@ -394,9 +418,17 @@ export class GunPose {
           now,
           previous,
           this.aim,
-          1 - MathUtils.smoothstep(age, 0, 0.12),
+          (1 - reload) * (1 - MathUtils.smoothstep(age, 0, 0.12)),
         );
-      kickWrist(pivot, angles, view.quaternion, now, stroke, this.aim);
+      kickWrist(
+        pivot,
+        angles,
+        view.quaternion,
+        now,
+        stroke,
+        this.aim,
+        1 - reload,
+      );
     }
     if (down) {
       angles.x = MathUtils.lerp(angles.x, -0.64, down);

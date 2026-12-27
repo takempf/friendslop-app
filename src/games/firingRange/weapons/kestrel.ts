@@ -50,6 +50,14 @@ export function ejectionOrigin(slot: number) {
   );
 }
 
+// Arc up from below the left edge, clear of the near plane. Square up
+// behind the drum before the axial push. The empty loader retraces the arc.
+function approach(p: Vector3, away: number) {
+  p.x -= 0.19 * away;
+  p.y -= 0.265 * away;
+  p.z -= 0.085 * away * away;
+}
+
 export function kestrelRig(
   finish: ReturnType<typeof kestrelFinish>,
   environment?: Texture,
@@ -177,7 +185,7 @@ export function kestrelRig(
       const duration = loading ? SWING.release : SWING.seat;
       const u = Math.min(t / duration, 1);
       const away = 1 - settle(u, 0, 0.59);
-      const travel = 0.045 * settle(1 - u, 0, 0.41) + 0.05 * away;
+      const travel = 0.045 * settle(1 - u, 0, 0.41);
       loader.visible = loading;
       if (loading) {
         const exit = settle(t, SWING.release + 0.018, SWING.loader);
@@ -185,8 +193,7 @@ export function kestrelRig(
           0.23 * settle(t, SWING.release - 0.048, SWING.release + 0.036);
         loader.position.copy(drum.position);
         loader.position.z += 0.0015 + (seated ? 0.07 * exit : travel);
-        loader.position.x -= 0.32 * (seated ? settle(exit, 0.33, 1) : away);
-        loader.position.y -= 0.28 * (seated ? settle(exit, 0.33, 1) : away);
+        approach(loader.position, seated ? settle(exit, 0.33, 1) : away);
       }
       for (let i = 0; i < CHAMBERS; i++) {
         const round = rounds[i];
@@ -209,8 +216,7 @@ export function kestrelRig(
           round.position.z += lift * (1 - settle(SWING.eject - t, 0, 0.089));
         if (inserting) {
           round.position.z += travel;
-          round.position.x -= 0.32 * away;
-          round.position.y -= 0.28 * away;
+          approach(round.position, away);
         }
       }
     },
