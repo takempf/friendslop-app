@@ -1,12 +1,18 @@
 """Run with blender --background --factory-startup --python-exit-code 1 --python scripts/export-vesper.py."""
 
 import struct
+import sys
 from pathlib import Path
 
 import bpy
+from mathutils import Matrix
 from mathutils.bvhtree import BVHTree
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "scripts"))
+import weapon_surfaces
+
 bpy.ops.wm.open_mainfile(filepath=str(ROOT / "art/vesper-32/Vesper-K32.blend"))
 scene = bpy.context.scene
 asset = bpy.data.collections["Vesper   /   K32"]
@@ -66,7 +72,7 @@ def check_reload():
 
 def game_axes(vector):
     # Authoring profile is +X toward the butt, Z up. Three looks down -Z.
-    return vector.y, vector.z, vector.x
+    return vector[1], vector[2], vector[0]
 
 
 def batch(name, distant=False):
@@ -79,16 +85,15 @@ def batch(name, distant=False):
             continue
         if not distant and obj["part"] != name:
             continue
-        evaluated = obj.evaluated_get(graph)
-        mesh = evaluated.data
-        transform = evaluated.matrix_world
-        normal_matrix = transform.to_3x3().inverted().transposed()
-        for tri in mesh.loop_triangles:
+        mesh = weapon_surfaces.evaluated_mesh(obj, graph)
+        weapon_surfaces.transfer(obj, mesh, Matrix.Identity(4))
+        mesh.transform(obj.evaluated_get(graph).matrix_world)
+        normals = weapon_surfaces.solve(mesh)
+        for i, tri in enumerate(mesh.loop_triangles):
             corners = []
             for j, idx in enumerate(tri.vertices):
-                pos = game_axes(transform @ mesh.vertices[idx].co)
-                normal = mesh.corner_normals[tri.loops[j]].vector
-                n = game_axes((normal_matrix @ normal).normalized())
+                pos = game_axes(mesh.vertices[idx].co)
+                n = game_axes(normals[3*i+j].tolist())
                 corners.append((
                     *(round(x * 100000) for x in pos),
                     *(round(x * 127) for x in n),
@@ -96,6 +101,7 @@ def batch(name, distant=False):
                 ))
             if len({c[:3] for c in corners}) == 3:
                 indices.extend(vertices.setdefault(c, len(vertices)) for c in corners)
+        bpy.data.meshes.remove(mesh)
     print(name, len(vertices), "vertices,", len(indices) // 3, "triangles")
     # Indexed triangles, 10 bytes per vertex. One palette index supplies
     # linear colour, metalness and roughness without splitting the batch.
@@ -106,6 +112,8 @@ def batch(name, distant=False):
     return result
 
 
+path = ROOT / "art/vesper-32/Vesper-K32.blend" if "--surfaces" in sys.argv else None
+weapon_surfaces.review(pieces, path)
 check_purposes()
 check_reload()
 palette = sorted({m for o in pieces for m in o.data.materials}, key=lambda m: m.name)

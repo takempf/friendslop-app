@@ -25,5 +25,6 @@ The [existing artwork](../../art/vesper-32/Vesper-K32.webp) and game establish t
 The [current model](../weapon-modeling.md#3-vesper-k32) predates this brief. These observations guide a future pass.
 
 - **Rack.** Keep the open space behind the grip legible in silhouette. Compare changes to the angle of the brace and the depth of the housing with the lettering hidden.
+- **Grip and brace.** Inspect the rear strap, heel and lower bend of the brace from behind and below. Keep the bends continuous between sections at both levels. The grip ribs and the corners of the bolt have their own edges.
 - **Ready.** The rear service cover occupies much of the visible weapon. Test its rolled highlight, the shadow beneath its lip and the two cyan rear references before spending detail on the side panels.
 - **Reload.** In the [held pose](../../src/games/firingRange/weapons/gunPose.ts) the fully withdrawn magazine falls below the frame at the default field of view. Judge whether the visible tilt, seating motion and sound communicate the reload. Check the magazine travel separately from a bystander's view.

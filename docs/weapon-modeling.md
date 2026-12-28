@@ -73,6 +73,65 @@ Review groups of parts before adding detail and again before export. Start with 
 7. **Review both cameras.** In first person check the near plane, reticle clearance, dominant rear surfaces, aspect ratios and FOV extremes through each action. In third person check hand contact where hands exist, shoulder clearance, lighting, shadow, recognisability and the timing of remote effects. Inspect the rack and a dropped prop too.
 8. **Integrate and verify.** Use simple collision bounds around the resting assembly. Test the floor, rack, wall clearance, pickup outline and effect origins. Share immutable geometry and textures, keep transforms per instance, avoid per-frame allocations and dispose resources on teardown. Render the actual asset, record the counts and keep regression tests for geometry and timing.
 
+### Control reflections before export
+
+A tiny bevel can bend the reflection across a whole flat panel. Pinning the panel alone can leave a bright seam on the next face. Treat the **two borders of a bevel separately**. Each rail takes its own neighbour’s normal. Check that the highlight travels steadily across the strip and stays straight along a straight run. A flat machined chamfer has its own normal. A loft that flows into a plane shares the plane tangent at the join.
+
+The [shared pass](../scripts/weapon_surfaces.py) starts from evaluated geometry each time. It finds flat patches, circular walls, surfaces of revolution and repeated sections. A flat needs real boundaries all around to be an independent plane. If the section bends away smoothly, continue the loft through the flat and share the tangent across the border, including across UV seams. Keep the support rows along the turn. Use `fair_radius` in millimetres only for local averaging on unreferenced lofts.
+
+**Look one section farther in both directions.** A flat quad can be a station on a curve, even when it covers a large area. If the sections on either side keep turning the same way, carry the highlight through it. Keep the tangent fixed only where the curve ends in a real land. Where two lands meet below 20°, mark a deliberate machined break with Blender’s Mark Sharp or give the turn a strip. Leave a moulded roll smooth. Set `surface_roll` to 35° or more on soft shoulders that continue the section across narrower bands.
+
+For a compound skin, fit a smooth reference to the accepted shape away from slots and edge strips. See **Construction • fairing references** in Kestrel. Each hidden mesh is a cubic B-spline control net. Edit local X only. Keep a regular Y,Z grid in vertex order with Z varying fastest, at least one spare row around the sample area and no parent. The reference object's `columns` gives the Z count and `side` gives the outward sign (±1). On the game object, point `reference_1` at the first net and set the integer face attribute `surface_ref` to 1 there. Continue numbering for other regions. Leave strips at zero. Use one net across a smooth opening surround. Export samples its gradient in part space before combining meshes, so changing a diagonal cannot change the reference tangent at a corner.
+
+Run either command from the project root. Adding `--surfaces` **saves the Blender master** with updated proposals. Omit that flag for a normal export. New faces get proposals automatically.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python scripts/export-models.py -- --surfaces weapons/Raven
+blender -b --factory-startup --python-exit-code 1 --python scripts/export-vesper.py -- --surfaces
+```
+
+Inspect the reported faces in Blender’s Spreadsheet. Select by `surface_patch` within the mesh. This ID can change when you edit. Check `surface_kind` and set `surface_override` only where needed. Use 0 for automatic, 1 for a plane, 2 for a circular wall, 3 for a straight extrusion and 4 for a free loft or bevel. Use 4 to protect a shallow crown. The solver also assigns 5 for a flat tangent within a loft and 6 for a turned taper. Resolve conflicting constraints before exporting.
+
+A tapered cartridge can look like twelve flat panels if each facet wins its own plane normal. Follow parallel chords around both ends of the band. Matching arcs share a tangent around the axis. Blend adjacent profile slopes through a smooth nose and keep actual shoulders distinct. For a rounded transition such as a rubber pad, add support rows and set the face integer `surface_roll` to the maximum turn in degrees the strip should bridge. Zero uses the default of about 29°. Higher values allow the strip to reach its neighbours while preserving locked tangents. Use a loft override on a strip that would otherwise lock as a separate plane.
+
+For a constant section such as a guard bow, set the integer face attribute `surface_sweep` along the straight direction in Blender part space (1 for X, 2 for Y, 3 for Z, 0 for automatic). The solver takes the normal from the cross section, preserves locked rails and excludes end caps. Use `surface_ref` instead when the section changes. The edge integer `profile_break` identifies reviewed features. Read the matching `profile_<number>` property on the object for the reason. These labels have no effect on shading or tests.
+
+Review turns above 20°, aspect ratios above 20:1 and alternate diagonal crossings that change an interpolated normal by more than 1° independently. Lock the better diagonal before baking. At 1080p aim for contour error within half a pixel on sights, drum, slide, hammer and muzzle, one pixel elsewhere. Check portrait and distance transitions too. On the assembled gun, compare two wide stripe directions with maps off, then sweep a broad light across the mapped finish in ready, aim and reload. Keep the turned rear drum effect.
+
+### Check both levels after export
+
+Run `npm test -- weaponTopology` on the shipped meshes. The [test](../src/games/firingRange/weapons/weaponTopology.test.ts) welds positions to 1 µm for edge pairing and checks the actual corner normals. It flags triangles below 0.00001 mm², repeated directed edges, unexpected boundaries and normals more than 72° from a face. For triangles longer than 30 times their altitude it also flags normal changes above 45° on every edge at least half the longest. This distinguishes a fold from a long straight bevel. Inspect the remaining curves with a reflected stripe and the game finish.
+
+The test reconstructs broad lands and regular straight circular walls from decoded positions at both levels. Plane error and export drift each have a 0.1° limit for GLBs and 0.40° for Vesper’s signed bytes. Wall inclination and drift must stay within 1°. On three consecutive regular sectors, check both rims for equal spacing, even when their radii differ. Adjacent normals must agree within 1° and stay perpendicular to the circumferential tangent within 1°. The ring check starts above six sectors per revolution to preserve hex sockets. Verify export drift separately by matching oriented triangle corners against evaluated normals. Inspect interrupted arcs, short bevels and shallow crowns visually. Isolate small moving parts under two light angles, then inspect them in reload poses. Check the distant assembly at the switch distance. Keep packed image paths relative to the master.
+
+Check **paint registration** before welding. A single corner from another UV chart can pull an unrelated stamp across a whole face. Transfer UVs per loop within the original chart. Keep separate corners on both sides of every seam, even where normals agree. Split a face in the master if a seam passes through it. On a smooth edge with one extra point for a seam, set the integer edge attribute `surface_subdivision` to 1 on both halves to interpolate the original endpoint normals. Clear it before bending or sharpening that edge. Raven’s chassis and Dragon’s pad keep their editable bevels in **Construction • before atlas seams**.
+
+The topology test checks all three decoded UVs against the atlas regions and repeating finish strips at both levels, including the drum and flute wraps. Update those boundaries when repacking. A complete face can still land in the wrong chart. Compare visible points against the accepted export on the same six axis grids. Flag UV shifts above 0.004 and compare the texels they read. At a flagged seam check which part the ray hit. Review the assembled Finish B views at full size from all six directions plus low front and low rear. Enlarge any suspicious patch and trace its corners in the master.
+
+Check the **borders** in the same test. For a turn up to 20° with at least 0.5 mm² on each side, either endpoint fails if the normals jump more than the larger of 6° and 1.5 times the turn plus 3°. At 4 mm² or larger a triangle must stay within 15° of its face direction unless two corner normals span the tilt and their bisector is within 15° of the face. This is a proxy for a turning strip. Inspect the rail directions and any abrupt tone change at full resolution in the mapped views, especially near the sights and the edges of the frame. A chart boundary can show up even with correct normals.
+
+Check gentle turns even when the normal jump is smaller than the geometric turn. The test pairs opposite borders with enough surface beyond both rails to continue the bend. A split over 1° along the whole border fails on a gentle bend. Where both turns exceed 2°, a station with every corner within 0.5° of its own face can also reveal a locked flat. Inspect isolated ends at three-way joins separately.
+
+**Review the assembled export at full size beside the previous release.** Use plain clay with a distinct highlight. Show rear, rear high, rear low, top, bottom, front three-quarter, left and right. Frame the front and stock halves of long guns separately. Repeat rear and rear high with the game finish. Look down each grip strap and across the comb and underside. A rectangular highlight can disappear entirely in profile.
+
+Compare the underside, low front and low rear in clay and the game finish. For each part at both levels, project both releases onto the same grid from all six axis directions. Compare the residuals after fitting a quadratic to each small window of normals. Trace each increase to the actual geometry, including overlapping parts. Inspect the entire highlight along every long flat for slow twist that a local fit can miss. At a narrow curved edge, check that each diagonal joins adjacent stations without folding the strip.
+
+Check the normals between stations as well as at the corners. One test casts parallel rays across the Kestrel barrel transition, both palm swells and the two rifle stocks. It compares the change in unit normal per millimetre on successive spans, in degrees/mm for small turns. Test each smooth run separately from any hard break. A straight bevel can pass a triangle check and still pull a zigzag highlight across a flat side.
+
+For Kestrel, the test also samples each side of the near body on a 0.25 mm grid. It removes a quadratic trend in 6 mm windows ahead of the cylinder and around the shield, skipping depth steps and real folds. Keep the mean residual in each region at or below 0.15°. Compare both sides with the previous finish at full size. Check the rear chamfer again from the player camera.
+
+When reworking a loft, fit its longitudinal curves and cross sections before sampling new rings. Derive normals from the two tangents and retain the chosen quad diagonals through export. Use the same chart for each new corner. Inspect the UV seams, projected outlines and contact faces at both ends of the run. Compare identical reflected stripes on the decoded meshes. A cleaner edit cage alone cannot demonstrate smoother shading.
+
+| Weapon      | Near triangles | Near vertices | Distant triangles | Distant vertices | Mesh bytes |
+| ----------- | -------------: | ------------: | ----------------: | ---------------: | ---------: |
+| Kestrel     |         19,998 |        21,250 |             2,496 |            3,485 |    474,648 |
+| Raven       |         19,998 |        16,606 |             2,174 |            2,392 |    392,736 |
+| Drahov B-36 |         19,291 |        18,835 |             2,320 |            3,034 |    456,108 |
+| Dragon      |         19,394 |        23,087 |             2,448 |            4,170 |    581,620 |
+| Vesper K32  |         15,646 |        18,382 |             3,158 |            3,132 |    328,204 |
+
+Each column counts unique exported parts, including spare ammunition and loading tools once each. Mesh bytes include both levels and exclude separate texture files. A repeated part can cost several draws in play.
+
 ## 3. Vesper K32
 
 [Model brief](weapons/vesper-k32.md) · [Manufacturer history](weapons/manufacturers/vesper.md)
@@ -100,7 +159,7 @@ The [weapon definition](../src/gameplay/equipment/weapons.ts) specifies 32 round
 
 - At frame 1, enable the **Fit study** collection in the Outliner and use X-ray to see the guides inside the grip and lower receiver. Only the magazine base projects below the grip.
 - Scrub to frame 3 for the trigger and bolt motion. The reload starts at frame 30, clears the grip at frame 87 and seats at frame 131. The timeline runs at 120 fps.
-- The grip and magazine retain live Boolean cutouts. Keep the **Construction** collection available for those modifiers. The hand and effect anchors are empties in **Actions**.
+- The grip and magazine retain live Boolean cutouts. The backing cutters give the control frame and shoe a separate inner surface. Keep the primary clearance guides intact. The 24 tread strips and two traction inlays have 764 intentional perimeter edges over a closed grip. The screw barrels shade smoothly with a hard boundary at the head. Keep the **Construction** collection available for those modifiers. The hand and effect anchors are empties in **Actions**.
 
 ### Export and test
 
