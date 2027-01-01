@@ -90,6 +90,7 @@ export const WEAPONS: Record<WeaponId, WeaponDefinition> = {
     speed: 295,
     massKg: 1.23,
     lengthM: 0.261,
+    trackingDelayScale: 2,
     impulse: 4.9,
     staminaCost: 0.33,
     recoverySeconds: 0.47,

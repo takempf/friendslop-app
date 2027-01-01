@@ -41,6 +41,20 @@ describe("held item motion", () => {
     expect(remaining({ ...WEAPONS.dragon, massKg: 1 })).toBeLessThan(rifle);
   });
 
+  it("doubles Kestrel tracking delay and turn lag via trackingDelayScale", () => {
+    const baselineProfile = { ...WEAPONS.kestrel, trackingDelayScale: 1 };
+    const baseline = aiming(baselineProfile);
+    const scaled = aiming(WEAPONS.kestrel);
+    expect(scaled.trackingDelay).toBeCloseTo(2 * baseline.trackingDelay, 8);
+    for (let i = 0; i < 3; i++) {
+      baseline.advance(right, PHYSICS_STEP);
+      scaled.advance(right, PHYSICS_STEP);
+    }
+    expect(scaled.direction.angleTo(right)).toBeGreaterThan(
+      baseline.direction.angleTo(right),
+    );
+  });
+
   it("keeps fast turns in view, even at 180 degrees, and clears motion on pickup", () => {
     const aim = aiming(WEAPONS.dragon);
     for (const goal of [

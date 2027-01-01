@@ -3,6 +3,8 @@ import { Quaternion, Vector3 } from "three";
 export interface Handling {
   massKg: number;
   lengthM: number;
+  /** Optional multiplier on the spring's tracking delay without changing physical mass or length. */
+  trackingDelayScale?: number;
 }
 
 // Keep a slung item in front of the player even on an instantaneous about-face.
@@ -37,9 +39,13 @@ export class HeldAim {
     return 2 / this.rate;
   }
 
-  reset({ massKg, lengthM }: Handling, orientation: Quaternion) {
+  reset(
+    { massKg, lengthM, trackingDelayScale = 1 }: Handling,
+    orientation: Quaternion,
+  ): void {
     // Seconds to peak response. Extra reach makes a long barrel slower to turn.
-    this.rate = 1 / (0.009 + 0.009 * massKg + 0.024 * lengthM);
+    this.rate =
+      1 / ((0.009 + 0.009 * massKg + 0.024 * lengthM) * trackingDelayScale);
     this.direction.set(0, 0, -1).applyQuaternion(orientation);
     this.spread = 0;
     this.goal.copy(this.direction);

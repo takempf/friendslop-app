@@ -137,17 +137,15 @@ function misses(ticks: number, firstShot = 0) {
 
 it("retains paced accuracy and only varies follow-ups within the fast string", () => {
   // Reference distances from the smooth recovery, rounded to 0.1 mm.
+  const expected: Record<number, number[]> = {
+    30: [414, 604, 503, 432, 591, 439],
+    42: [414, 576, 469, 453, 547, 479],
+    60: [414, 575, 468, 454, 545, 480],
+  };
   for (const ticks of [30, 42, 60]) {
     const paced = misses(ticks);
     expect(paced).toEqual(misses(ticks, 23));
-    expect(paced.map((d) => Math.round(d * 10000))).toEqual([
-      414,
-      575,
-      468,
-      454,
-      545,
-      ticks === 30 ? 479 : 480,
-    ]);
+    expect(paced.map((d) => Math.round(d * 10000))).toEqual(expected[ticks]);
   }
   const fast = Array.from({ length: 32 }, (_, i) => misses(21, i * 6));
   const mean = (i: number) =>
@@ -155,8 +153,8 @@ it("retains paced accuracy and only varies follow-ups within the fast string", (
   expect(new Set(fast.map((hits) => hits[1].toFixed(2))).size).toBeGreaterThan(
     6,
   );
-  expect(Math.abs(mean(1) - 0.8)).toBeLessThan(0.08);
-  expect(Math.abs(mean(5) - 2.2)).toBeLessThan(0.12);
+  expect(Math.abs(mean(1) - 0.82)).toBeLessThan(0.08);
+  expect(Math.abs(mean(5) - 2.62)).toBeLessThan(0.12);
 });
 
 it("kicks from the current look without accumulating or changing the input camera", () => {
@@ -232,8 +230,8 @@ it.each([
     });
     const rise = positions.map((y) => y - positions[0]);
     const peak = Math.max(...rise);
-    expect(peak / baseline).toBeGreaterThan(1.35);
-    expect(peak / baseline).toBeLessThan(1.5);
+    expect(peak / baseline).toBeGreaterThan(1.45);
+    expect(peak / baseline).toBeLessThan(1.55);
     expect(rise[16]).toBeGreaterThan(0.06 * height);
     expect(rise[50]).toBeGreaterThan(0.95 * peak);
     for (let phase = 0; phase < 34; phase++) {
