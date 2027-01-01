@@ -50,7 +50,7 @@ The game gives the B-36 no named caliber. The [revised cartridges](../../art/wea
 
 Each [range plate](../../src/games/firingRange/trials/trials.ts) has four health. A B-36 bullseye breaks a fresh plate in one shot. An outer hit deals two damage. Ring scores and hit sounds still reflect placement. A perfect run earns fewer points per plate because it takes fewer hits.
 
-The B-36 delivers twice the Dragon's push to loose props. A direct hit can break a crate panel or leave a wider fracture in stone. The debris limit stays at six chunks. [Aim tracking delay](../../src/gameplay/equipment/HeldAim.ts) is 142 ms against the Dragon’s 124 ms. The handling test for a live session is to break the 20 m plate and turn to the moving 50 m plate before the closing click.
+The B-36 delivers twice the Dragon's push to loose props. A direct hit can break a crate panel or leave a wider fracture in stone. The debris limit stays at six chunks. [Aim tracking delay](../../src/gameplay/equipment/HeldAim.ts) is 284 ms against the Dragon’s 124 ms (via `trackingDelayScale: 2`, keeping 3.8 kg mass and 1.16 m length). The handling test for a live session is to break the 20 m plate and turn to the moving 50 m plate before the closing click.
 
 ## Design studies
 

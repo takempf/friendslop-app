@@ -41,19 +41,22 @@ describe("held item motion", () => {
     expect(remaining({ ...WEAPONS.dragon, massKg: 1 })).toBeLessThan(rifle);
   });
 
-  it("doubles Kestrel tracking delay and turn lag via trackingDelayScale", () => {
-    const baselineProfile = { ...WEAPONS.kestrel, trackingDelayScale: 1 };
-    const baseline = aiming(baselineProfile);
-    const scaled = aiming(WEAPONS.kestrel);
-    expect(scaled.trackingDelay).toBeCloseTo(2 * baseline.trackingDelay, 8);
-    for (let i = 0; i < 3; i++) {
-      baseline.advance(right, PHYSICS_STEP);
-      scaled.advance(right, PHYSICS_STEP);
-    }
-    expect(scaled.direction.angleTo(right)).toBeGreaterThan(
-      baseline.direction.angleTo(right),
-    );
-  });
+  it.each(["kestrel", "b36"] as const)(
+    "doubles %s tracking delay and turn lag via trackingDelayScale",
+    (id) => {
+      const baselineProfile = { ...WEAPONS[id], trackingDelayScale: 1 };
+      const baseline = aiming(baselineProfile);
+      const scaled = aiming(WEAPONS[id]);
+      expect(scaled.trackingDelay).toBeCloseTo(2 * baseline.trackingDelay, 8);
+      for (let i = 0; i < 3; i++) {
+        baseline.advance(right, PHYSICS_STEP);
+        scaled.advance(right, PHYSICS_STEP);
+      }
+      expect(scaled.direction.angleTo(right)).toBeGreaterThan(
+        baseline.direction.angleTo(right),
+      );
+    },
+  );
 
   it("keeps fast turns in view, even at 180 degrees, and clears motion on pickup", () => {
     const aim = aiming(WEAPONS.dragon);
@@ -202,7 +205,7 @@ describe("held item motion", () => {
         const { path, time } = swing(profile, 0.99, true);
         const half = path.findIndex((left) => left < path[0] / 2) / path.length;
         expect(half).toBeLessThan(0.4);
-        expect(time).toBeLessThan(1.2);
+        expect(time).toBeLessThan(6.5 * aiming(profile).trackingDelay);
         // It never overshoots the target or doubles back.
         for (let i = 1; i < path.length; i++)
           expect(path[i]).toBeLessThanOrEqual(path[i - 1] + 1e-9);

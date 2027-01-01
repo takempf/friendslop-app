@@ -112,13 +112,16 @@ it("finishes a return stroke before topping off every missing round", () => {
   expect(bolt.phase).toBe("ready");
 });
 
-it("pushes twice as hard as the Dragon with similar tracking and bounded debris", () => {
+it("pushes twice as hard as the Dragon with 2× tracking delay and bounded debris", () => {
   const delay = (def: typeof WEAPONS.b36) => {
     const aim = new HeldAim();
     aim.reset(def, new Quaternion());
     return aim.trackingDelay;
   };
-  expect(delay(WEAPONS.b36)).toBeLessThan(1.15 * delay(WEAPONS.dragon));
+  expect(delay(WEAPONS.b36)).toBeCloseTo(
+    2 * delay({ ...WEAPONS.b36, trackingDelayScale: 1 }),
+    8,
+  );
   expect(shotImpulse("b36")).toBeCloseTo(2 * shotImpulse("dragon"));
   expect(stoneImpact("b36").fracture).toBeGreaterThan(
     stoneImpact("dragon").fracture,
